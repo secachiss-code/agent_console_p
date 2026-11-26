@@ -1,0 +1,116 @@
+D16 evidence: apply one token-usage fact with idempotent fingerprint
+
+environment
+python: 3.15.1 (free-threaded build)
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+sqlite: 3.53.1 (state revision 0006, token_usage_events)
+cwd: aconsole_prototype
+date: 2026-11-29
+
+artefacts
+src/application/use_cases/record_token_usage.py             git blob f2b239d1377e0acb50fe0928bef6d3d08892f28d
+src/application/use_cases/token_usage_event.py              git blob 5dee0a2aafea323d69151e7953ebe352c1d9697c
+src/application/use_cases/token_usage_protocol.py           git blob 9233847f2b71bf12d06d24744e8a065faf2d1c59
+src/application/use_cases/token_usage_reading.py            git blob 17f100e01098164bd1ab54daeadad45033801451
+src/application/use_cases/token_usage_validation.py         git blob 5c1b954af4bf719190c4c702a1b9720201b8dc66
+src/application/use_cases/usage_result.py                   git blob 63bfb9206f02c3250e56edc6ba63c708cd8bb343
+src/application/use_cases/usage_totals.py                   git blob eb33e43639828153fc7d490e25a5425aea74de3d
+src/infrastructure/persistence/token_usage_telemetry.py     git blob 20f67818cbc872a50ebecd37d1aaadc5739062c6
+src/infrastructure/persistence/token_usage_sql.py           git blob 9be56972d67e81d4dcdbd8405ffbd1f32ae4f21e
+tests/acceptance/g2/test_d16.py                             git blob c8e5252e3251f4ced3d2ae746f243d6262274438
+
+implementation
+- RecordTokenUsage.execute(project_id, event) checks the project binding and
+  all non-negative counters before I/O. A foreign project raises SCOPE_VIOLATION.
+- TokenUsageEvent fingerprint = SHA256(provider | project_id | tab_id |
+  provider_session | upstream_event_id-or-source-cursor). Local event_id,
+  receive time, and fingerprint are not payload fields.
+- The telemetry port inserts with ON CONFLICT(event_fingerprint) DO NOTHING in
+  the project writer transaction. inserted=True means one new row.
+- A duplicate fingerprint reads the committed row and compares project,
+  work/session/plan/attempt, tab, agent, model, source, six counters, and cost.
+  An equal payload is idempotent; a different payload raises INVALID_PARAMS.
+- The aggregate is read from committed rows. Repeat delivery therefore returns
+  event_count=1, fresh_input=100, cache_read=25, cache_read_pct=25.0.
+- fresh_input_tokens and cache_read_tokens stay separate. cache_read_pct uses
+  fresh input as denominator and returns None at zero input.
+- QuotaPolicy is evaluated after deduplication on the committed cache-read
+  share (25.0% -> OK for codex/5h), not on a per-delivery increment.
+- SqliteTokenUsageTelemetry implements the port with the project writer and
+  read pool. A failed writer transaction rolls back the row and fingerprint;
+  the retry is accepted.
+
+commands and results
+/run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python \
+  -m pytest tests/acceptance/g2/test_d16.py -q
+exit: 0
+tests: 6 passed
+
+/run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python \
+  -m pytest tests/acceptance/g2 -q
+exit: 0
+tests: 30 passed
+
+/run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python -m pytest -q
+exit: 0
+tests: 224 passed (one expected sqlcipher3 GIL warning)
+
+../.venv/bin/ruff check <D16 src files> tests/acceptance/g2/test_d16.py
+exit: 0
+All checks passed.
+
+../.venv/bin/ruff format --check <D16 src files> tests/acceptance/g2/test_d16.py
+exit: 0
+10 files already formatted
+
+../.venv/bin/basedpyright <D16 src files> tests/acceptance/g2/test_d16.py
+exit: 0
+0 errors, 0 warnings, 0 notes
+
+../.venv/bin/lint-imports
+exit: 0
+Contracts: 2 kept, 0 broken.
+
+python scripts/check_granularity.py
+- no findings for the D16 files (max 200 lines, one public class per file,
+  no Any/cast). Pre-existing findings elsewhere are unchanged.
+
+python scripts/check_no_raw_sql.py
+- no findings for the D16 files. SQL stays in
+  infrastructure/persistence/token_usage_sql.py.
+
+acceptance facts
+test_replay_is_one_row_and_one_aggregate
+- first delivery inserts; identical replay with another local event_id does not.
+- one row, event_count=1, fresh_input=100, cache_read=25, pct=25.0.
+- independent provider event adds exactly one more contribution: 2 rows,
+  fresh_input=200, cache_read=50, pct=25.0.
+- verdict equals QuotaPolicy().evaluate(QuotaWindowState("codex", "5h", 25.0), False).
+
+test_concurrent_packets_with_one_id_commit_once
+- two concurrent packets with one fingerprint commit once; the other returns
+  inserted=False. Row count stays 1; both projections report 100 and 25.0%.
+
+test_same_upstream_id_in_another_session_gets_its_own_row
+- provider-session-a and provider-session-a2 with upstream turn-1 have different
+  fingerprints and different local event ids. The second row keeps ses-a2; it
+  cannot read or overwrite the first session row.
+
+test_conflicting_payload_is_rejected_without_changing_the_aggregate
+- same fingerprint + fresh_input=101 raises INVALID_PARAMS with
+  fields=("fresh_input_tokens",). Aggregate stays 100/25.
+- foreign project raises SCOPE_VIOLATION; negative counter raises INVALID_PARAMS.
+
+test_zero_denominator_returns_the_missing_share
+- fresh_input=0, cache_read=25 -> cache_read_pct=None; policy sees 0.0% and OK.
+
+test_rollback_leaves_the_fingerprint_free_for_the_retry
+- a writer transaction inserts then raises; the writer rolls back. Row count is
+  0 and the same event is accepted on the retry, then row count is 1.
+
+handoff
+- T06 may call RecordTokenUsage.execute with the authenticated tab's project
+  and decoded payload; a repeated hook returns the committed aggregate.
+- W13 reads the same UsageTotals through its UsageQuery projection: provider,
+  session, project, and period slices come from these committed counters.
+- G2 repeat-telemetry acceptance now has the D16 one-aggregate proof.

@@ -1,0 +1,120 @@
+K01 evidence: save a concept revision through CAS
+
+environment
+python: 3.15.1 (free-threaded build)
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+sqlite: via sqlcipher3 import path
+cwd: aconsole_prototype
+date: 2026-11-29
+
+artefacts
+src/application/use_cases/save_concept_revision.py              git blob 4e80e1fedfabbdc98d0e3cf7140995f67783dcee
+src/application/use_cases/concept_body.py                       git blob cf619d267d597925ecebd371d9166e2ab54f9fa7
+src/application/use_cases/concept_source.py                     git blob d40870709d939ac9cd0712331290d680a47cdf8c
+src/application/use_cases/concept_revision.py                   git blob ab022ea87faa1b5d83d5f2b1347ff89a17d21348
+src/application/use_cases/concept_revision_protocol.py          git blob 7a57e8fe58da7a783f0bac48006fbd1f78ae7c51
+src/application/use_cases/concept_revision_validation.py        git blob 2ce75fb6875ac6ea39553d49bec563f8a9adebaf
+src/infrastructure/persistence/concept_revision_store.py        git blob 30484df0a29a847b46434cf24f1439ce7a0947de
+src/infrastructure/persistence/concept_revision_codec.py        git blob ecd93400890e286d0b43b83186d153be0695fca0
+src/infrastructure/persistence/concept_revision_sql.py          git blob df721e1b51c7213b1830e69c1b70a067e4399889
+src/core/errors/error_code.py                                   git blob 91ce1d229c4f9cb7e47d1b5473a396c6ca4b22bd
+tests/acceptance/g5/test_k01.py                                 git blob 4f2aee061847aa5240220cb9e3b70cb0cb1fe754
+
+implementation
+- SaveConceptRevision.execute(project_id, slug, expected_revision, body)
+  validates the project, one safe slug component, expected_revision >= 0,
+  and the schema-bound body before any persistence call.
+- A path-like slug ("../outside") is a SCOPE_VIOLATION before the unit of
+  work is invoked; the test proves append_revision is not called.
+- ConceptRevisionUnitOfWork is project-scoped and exposes
+  append_revision(slug, expected_revision, body). The use case refuses a
+  unit of work bound to another project.
+- SqliteConceptRevisionUnitOfWork submits one callback to the published
+  SqliteWriterThread. The writer wraps it in BEGIN IMMEDIATE / COMMIT /
+  ROLLBACK. The callback reads concept_documents.current_revision in that
+  transaction, compares it with expected_revision (0 means create), inserts
+  the immutable concept_revisions row, inserts a new document on creation, or
+  advances current_revision with a conditional update on an existing slug.
+- A failed conditional head update raises CONCEPT_REVISION_CONFLICT and rolls
+  back the revision row inserted earlier in the same transaction.
+- ErrorCode.CONCEPT_REVISION_CONFLICT = 5006 follows the Gate 5 canonical
+  error table for an expected_revision conflict.
+- Read helpers use SqliteReadPool: read_head, read_history, read_revision.
+  History rows are joined to concept_documents so project scope is enforced.
+
+commands and results
+PATH=/run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin:$PATH \
+  python -m pytest tests/acceptance/g5/test_k01.py -q
+exit: 0
+tests: 3 passed
+
+../.venv/bin/python -m pytest tests/acceptance/g5 -q
+exit: 0
+tests: 4 passed
+
+../.venv/bin/python -m pytest -q
+exit: 0
+tests: 256 passed (one expected sqlcipher3 GIL warning)
+
+../.venv/bin/ruff check \
+  src/application/use_cases/save_concept_revision.py \
+  src/application/use_cases/concept_body.py \
+  src/application/use_cases/concept_source.py \
+  src/application/use_cases/concept_revision.py \
+  src/application/use_cases/concept_revision_protocol.py \
+  src/application/use_cases/concept_revision_validation.py \
+  src/infrastructure/persistence/concept_revision_store.py \
+  src/infrastructure/persistence/concept_revision_codec.py \
+  src/infrastructure/persistence/concept_revision_sql.py \
+  src/core/errors/error_code.py tests/acceptance/g5/test_k01.py
+exit: 0
+All checks passed.
+
+../.venv/bin/ruff format --check <same files>
+exit: 0
+11 files already formatted
+
+../.venv/bin/basedpyright <same files>
+exit: 0
+0 errors, 0 warnings, 0 notes
+
+../.venv/bin/python scripts/check_no_raw_sql.py
+exit: 0
+
+../.venv/bin/python scripts/check_granularity.py
+exit: 1 for pre-existing files outside K01; no K01 file is reported.
+K01 files are <= 200 lines, one public class per file, and use no cast/Any.
+
+acceptance facts
+test_expected_one_race_commits_one_revision_and_keeps_history
+- Revision 1 is created with expected=0; a second expected=0 create is a
+  CONCEPT_REVISION_CONFLICT with current_revision=1.
+- Two concurrent editors save different texts with expected=1. Exactly one
+  commits revision 2; the other receives CONCEPT_REVISION_CONFLICT with
+  expected_revision=1 and current_revision=2.
+- History after the race is exactly [1, 2]; revision 1 keeps its original
+  text and revision 2 equals the winner's text and revision_id.
+- Two concurrent editors then save with expected=2. Exactly one commits
+  revision 3; the other conflicts at current_revision=3. History is [1, 2, 3].
+- The neighbouring concept parser-baseline still has only revision 1 and its
+  original text. A unit of work scoped to another project cannot touch the
+  slug: SCOPE_VIOLATION, and the head remains 3.
+
+test_failed_head_shift_rolls_back_the_inserted_body
+- A BEFORE UPDATE trigger aborts the head shift after the new revision row
+  has been inserted. The writer rolls back both writes.
+- read_head stays 1, history is [1], and the attempted body is absent.
+
+test_path_slug_is_rejected_before_io
+- SaveConceptRevision over a counting unit of work rejects "../outside" with
+  SCOPE_VIOLATION and append_revision is not called.
+- The same slug over the real adapter leaves concept_documents and
+  concept_revisions empty.
+
+handoff
+- K05 can carry sources through ConceptBody.sources and read them back from
+  ConceptRevision.sources.
+- I13 can pin a ConceptRevision by (project_id, slug, revision_num).
+- I20 can compare the revision head before a vault reconcile.
+- W12 can render slug, current revision, body, and sources from the returned
+  ConceptRevision.

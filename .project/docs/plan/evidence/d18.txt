@@ -1,0 +1,127 @@
+D18 evidence: restore and save a frozen plan graph
+
+environment
+python: 3.15.1 (free-threaded build)
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+sqlite: 3.53.1 (state revision 0006, plan graph from 0002)
+cwd: aconsole_prototype
+date: 2026-11-29
+
+artefacts
+src/infrastructure/persistence/plan_repository.py    git blob 972cb8fcfef0d75b831049436c0ba7ff43e68a46
+src/infrastructure/persistence/plan_mappers.py       git blob f736d2a23e27f6da551e685cac5b5d285d1d28c5
+src/infrastructure/persistence/plan_queries.py       git blob 24cd30d4e6fb6dad7fbd8b21ff5ee69e5e8413e5
+src/infrastructure/persistence/plan_validation.py    git blob 019856439ac75cb5e9f158b98763c18860d2e650
+src/infrastructure/persistence/plan_write_values.py   git blob 7184d40381c4fef97401345e3fafdb2d471294b4
+src/infrastructure/persistence/plan_writer.py        git blob 68bce9c9d9922605f093d9e028ae1e18f486a81e
+src/infrastructure/persistence/plan_sql.py           git blob 11232a9f312ebdd4aa770da6d0cdaf5a16718abc
+src/domain/entities/plan_aggregate.py                git blob 0350dd9b3f8cc9bdc55339ed2f3f5a5357870ac3
+src/domain/entities/plan_edge.py                     git blob fa62a9fa505250510d3611ceb88e73b4b96855f0
+src/domain/entities/plan_node.py                     git blob 98e340f6dad6ed084a129d3c40492430cf975b20
+tests/acceptance/g2/test_d18.py                      git blob fb283a9e8e5a2a13ba30f26f1f417795625979a4
+
+implementation
+- PlanRepository.load(project_id, plan_id) performs one read transaction and
+  selects the topology by both ids. A plan owned by another project returns
+  None. Nodes and edges are read in the same transaction.
+- load_plan passes the three row sets to assemble_plan. Nodes are sorted by
+  stable node_id, edges by (src_node_id, dst_node_id). Node keys remain a
+  separate logical identity and never replace node_id.
+- The mapper restores TopologyPhase and NodeStatus enums, 0/1 flags, nullable
+  lease/report fields, priority, timestamps, JSON path arrays, gate profile,
+  parent_node_id, and every recovery field (lease, fence, attempts, accepted
+  commit/report, superseded id, model override).
+- Every parent must be another node in the same plan. Both edge endpoints must
+  be plan nodes. A foreign endpoint or parent raises sqlite3.IntegrityError.
+  Unknown status/phase/kind, a bad flag, a bad row shape, or invalid JSON is
+  also an integrity error.
+- PlanRepository.save(connection, plan, project_id=None) writes topology first,
+  then parent-before-child node upserts, then replaces edges, all on the
+  caller's connection. It never commits. Edge and parent references are
+  checked before the first write. A guarded topology/node upsert returns zero
+  rows when an id belongs to another project and raises integrity error.
+- A failure on the final edge leaves the original graph because the writer
+  callback rolls the whole transaction back. Save of a restored aggregate is
+  idempotent for ids, parents, endpoints, statuses, and freeze parameters.
+- Module aliases PlanGraphRepository, SqlitePlanRepository, and
+  FrozenPlanRepository expose the same reader. save_async submits the same
+  writer callback and awaits its future.
+
+commands and results
+/run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python \
+  -m pytest tests/acceptance/g2/test_d18.py -q
+exit: 0
+tests: 4 passed
+
+/run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python \
+  -m pytest tests/acceptance/g2 -q
+exit: 0
+tests: 39 passed
+
+/run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python -m pytest -q
+exit: 0
+tests: 233 passed (one expected sqlcipher3 GIL warning)
+
+../.venv/bin/ruff check <D18 files and test>
+exit: 0
+All checks passed.
+
+../.venv/bin/ruff format --check <D18 files and test>
+exit: 0
+11 files already formatted
+
+../.venv/bin/basedpyright <D18 files and test>
+exit: 0
+0 errors, 0 warnings, 0 notes
+
+../.venv/bin/lint-imports
+exit: 0
+Contracts: 2 kept, 0 broken.
+
+python scripts/check_granularity.py
+- no findings for the D18 files; each new file is at most 199 lines and has at
+  most one public class. The mapper, validation, query, and writer helpers were
+  split to stay under the 200-line ceiling. Pre-existing findings elsewhere
+  are unchanged.
+
+python scripts/check_no_raw_sql.py
+- no finding for any D18 file; SQL stays in
+  infrastructure/persistence/plan_sql.py. The only reported item is the
+  pre-existing literal in infrastructure/index/file_scanner.py.
+
+acceptance facts
+test_frozen_graph_round_trips_after_commit
+- one saved L0, two L1 nodes, and two edges reload from a fresh read-only
+  connection after the writer commits.
+- node ids, node keys, parent links, endpoint ids, edge kinds, statuses, and
+  all recovery fields match the saved aggregate.
+- freeze parameters (phase, baseline, gross growth, ratio, contract hash,
+  gates hash, frozen_at_epoch_ms) are unchanged.
+- a second save of the loaded aggregate and a read through SqliteReadPool
+  produce the same nodes, edges, and topology.
+- the same plan id under another project returns None; saving it under another
+  project raises sqlite3.IntegrityError without changing the row.
+
+test_foreign_edge_endpoint_is_rejected
+- a second plan in the same database supplies one node. An edge from the first
+  plan to that foreign node is visible to the edge query and load raises
+  sqlite3.IntegrityError mentioning the endpoint.
+
+test_last_edge_failure_keeps_the_original_graph
+- a trigger installed on plan_edges aborts the third insert. The writer
+  transaction adds a new node and starts replacing edges, then rolls back.
+- the reloaded plan still has exactly the original two nodes and two edges; the
+  added node and edge are absent.
+
+test_unknown_status_is_an_integrity_error
+- after temporarily bypassing the CHECK constraint, status='paused' is rejected
+  by load with sqlite3.IntegrityError mentioning the unknown value.
+
+handoff
+- D19 can load a PlanAggregate and read stable node ids, recovery fields, and
+  plan ownership before its version-guarded update.
+- H01 can load the draft/frozen topology and graph through PlanRepository and
+  save the frozen snapshot with topology first, then nodes and edges.
+- H24 can load the current draft graph, preserve existing node keys and stable
+  ids, and save revision changes through the same writer callback.
+- G2 has the D18 row-to-graph and last-edge rollback proof.

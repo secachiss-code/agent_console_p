@@ -1,0 +1,118 @@
+I02 evidence: Python symbols and imports
+
+environment
+python: 3.15.1 (free-threaded build)
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+cwd: aconsole_prototype
+date: 2026-11-29
+
+artefacts
+src/infrastructure/index/python_symbol_parser.py  git blob 284b79c603214c64a7cfdb2895cebb619ff66975
+tests/acceptance/g7/test_i02.py                  git blob ef18ce230e448e9f87b54ed32dc958d87fcd9117
+
+implementation
+- parse_python(path, source) calls ast.parse(source, filename=path) exactly once.
+- A qualname stack collects FunctionDef, AsyncFunctionDef, and ClassDef at every
+  nesting level. kind is function, async_function, or class; qualname is the
+  dotted declaration path (for example Service.fetch).
+- Symbol carries id, path, kind, qualname, signature, start_byte, end_byte,
+  start_line, and end_line. id is path::qualname::start_byte, so a body or
+  signature edit keeps the declaration identity while a redefinition at a new
+  byte offset receives a different id.
+- signature is rendered with ast.unparse on a shallow copy whose body is "..." and
+  whose decorators are removed. It keeps parameters, defaults, annotations, and
+  the return type on one normalized line, without the trailing colon.
+- Lines are 1-based. start_byte and end_byte are zero-based UTF-8 byte offsets and
+  the range is half-open. Python AST columns are UTF-8 byte columns, so an
+  absolute offset is the byte start of the node's line plus that column. The line
+  table counts LF, CRLF, and CR endings.
+- Import and ImportFrom are collected at module, class, and function scope. Each
+  binding becomes an ImportRef with specifier, name, alias, level, module,
+  resolved_path, start_byte, end_byte, and line. is_relative is level > 0.
+- A relative ImportFrom is resolved against the package that owns path: level 1
+  anchors at the current package, level n climbs n-1 directories. A "from . import
+  name" binding treats name as a submodule candidate. A level above the project
+  root leaves module and resolved_path as None instead of inventing a path.
+- SyntaxError and ValueError (for example a NUL byte) produce one Diagnostic and
+  empty symbols/imports. Diagnostic carries path, kind=python_syntax_error,
+  message, line, column, end_line, end_column, start_byte, and end_byte.
+  ParseResult.is_valid is false, so I06 must keep the previous generation.
+  SyntaxError columns are character based and are converted to UTF-8 bytes with
+  the line table.
+
+commands and results
+../.venv/bin/python -m pytest tests/acceptance/g7/test_i02.py -q
+exit: 0
+tests: 5 passed
+
+../.venv/bin/python -m pytest tests/acceptance/g7 -q
+exit: 0
+tests: 12 passed (I01 + I02)
+
+../.venv/bin/python -m pytest -q
+exit: 0
+tests: 193 passed (one expected sqlcipher3 GIL warning)
+
+../.venv/bin/ruff check \
+  src/infrastructure/index/python_symbol_parser.py tests/acceptance/g7/test_i02.py
+exit: 0
+All checks passed.
+
+../.venv/bin/ruff format --check \
+  src/infrastructure/index/python_symbol_parser.py tests/acceptance/g7/test_i02.py
+exit: 0
+2 files already formatted
+
+../.venv/bin/basedpyright \
+  src/infrastructure/index/python_symbol_parser.py tests/acceptance/g7/test_i02.py
+exit: 0
+0 errors, 0 warnings, 0 notes
+
+acceptance facts
+test_valid_module_yields_symbol_with_exact_byte_range
+- pkg/leaf.py produces one symbol: greet, kind function, lines 1..5.
+- source_bytes[start_byte:end_byte] equals the full declaration minus its final
+  newline, including the multiline parameters and the return statement.
+- signature starts with "def greet(", keeps loud: bool, and ends with "-> str".
+
+test_two_import_forms_make_one_edge_between_index_records
+- pkg/main.py yields two relative ImportRefs at level 1: "from . import leaf" and
+  "from .leaf import greet".
+- Both resolve to module pkg.leaf and path pkg/leaf.py.
+- Combining the pkg/main.py and pkg/leaf.py records collapses the two bindings
+  into exactly one edge: pkg/main.py -> pkg/leaf.py.
+- Each ImportRef span slices exactly its own statement from the source bytes.
+
+test_unicode_before_name_and_nested_async_method_use_byte_offsets
+- A file with π and Сервис before/inside declarations yields class Сервис and
+  async function Сервис.fetch, lines 2..4 and 3..4.
+- fetch.start_byte is computed from encoded line lengths, not character counts,
+  and the half-open range decodes to the async declaration and its body.
+- A top-level function named привет after a line containing π starts at the
+  UTF-8 byte length of that line and its range slices "def привет(".
+
+test_syntax_error_returns_only_a_diagnostic
+- A fixture with "import os" followed by a function whose body is not indented
+  yields no symbols and no imports: the valid prefix is never published.
+- The single diagnostic has kind=python_syntax_error, line 5, message about the
+  missing indented block, and a byte offset.
+- A Unicode line before an unmatched ")" converts the SyntaxError character
+  column to the exact UTF-8 byte offset.
+
+test_relative_imports_climb_packages_and_stop_outside_the_root
+- pkg/sub/main.py with "from .. import leaf" resolves to pkg.leaf / pkg/leaf.py.
+- pkg/sub/main.py with "from .sibling import thing" resolves to pkg.sub.sibling /
+  pkg/sub/sibling.py.
+- "from ... import missing" in pkg/main.py climbs beyond the root: module and
+  resolved_path stay None while the result remains syntactically valid.
+
+handoff
+- I06 consumes ParseResult.symbols, ParseResult.imports, and
+  ParseResult.diagnostics. It must replace a file only when is_valid is true;
+  otherwise the previous symbol, edge, hash, and FTS generation stays in place.
+- resolved_path is a tentative module path. I06 confirms it against the scanned
+  inventory and converts module targets to file identities, including package
+  __init__.py lookup.
+- I08 receives symbol qualnames, kinds, signatures, and half-open byte ranges.
+  The declaration range covers def/class through the end of the body, so a d=0
+  slice keeps the complete target source.

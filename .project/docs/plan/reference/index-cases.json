@@ -1,0 +1,35 @@
+{
+  "python": {
+    "files": {"pkg/__init__.py":"","pkg/main.py":"from . import leaf\nfrom .leaf import greet\n","pkg/leaf.py":"def greet(\n    name: str,\n    *, loud: bool = False,\n) -> str:\n    return name.upper() if loud else name\n"},
+    "edges": [["pkg/main.py","pkg/leaf.py"]],
+    "symbol": "greet",
+    "range": [1,5],
+    "body_edit": "return name.strip()",
+    "signature_edit": "name: bytes"
+  },
+  "typescript": {
+    "files": {"src/main.ts":"import { leaf } from \"@lib/leaf\";\nvoid import(\"./util\");\nexport function run(): number { return leaf(); }\n","src/leaf.ts":"export function leaf(): number { return 1; }\n","src/util.ts":"export function util(): number { return 2; }\n"},
+    "tsconfig": {"compilerOptions":{"baseUrl":".","paths":{"@lib/*":["src/*"]}}},
+    "edges": [["src/main.ts","src/leaf.ts"],["src/main.ts","src/util.ts"]],
+    "symbol": "run",
+    "range": [3,3]
+  },
+  "rust": {
+    "files": {"src/lib.rs":"mod leaf;\nuse crate::leaf::greet;\npub fn run() { greet(); }\n","src/leaf.rs":"pub fn greet() {}\n"},
+    "edges": [["src/lib.rs","src/leaf.rs"]],
+    "symbol": "run",
+    "range": [3,3]
+  },
+  "csharp": {
+    "files": {"Main.cs":"using Example.Helpers;\nnamespace Example;\nclass Main { public void Run() { Helper.Go(); } }\n","Helper.cs":"namespace Example.Helpers;\npublic class Helper { public static void Go() {} }\n"},
+    "edges": [["Main.cs","Helper.cs"]],
+    "symbol": "Main.Run",
+    "range": [3,3]
+  },
+  "blast": {
+    "edges": [["b","a"],["c","b"],["d","c"],["e","d"],["b","c"]],
+    "changed": "a",
+    "expected_including_seed": ["a","b","c","d"],
+    "excluded_fourth_hop": "e"
+  }
+}

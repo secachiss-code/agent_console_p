@@ -1,0 +1,114 @@
+# Индекс репозитория AConsole
+
+Единая карта. Что означает этот каталог — в [DESCRIPTION.md](DESCRIPTION.md). Устройство приложения — в [../aconsole_prototype/INDEX.md](../aconsole_prototype/INDEX.md). Как агенту работать с проектом — в [PROJECT.md](PROJECT.md): окружение, команды, правила и критерий готовности.
+
+## Реализация 0.2.0
+
+[Архитектура, аудит, DAG-H и тест-дизайн](docs/00_INDEX.md) · [Дашборд](docs/plan/DASHBOARD.md) · [Предупреждения](docs/WARNING.md).
+
+## Как работать агенту
+
+[PROJECT.md](PROJECT.md) — точка входа для AI-агента. Там описаны обязательная активация `.venv`, команды `pytest`, `ruff`, `basedpyright` и `ci.sh`, границы правок и формат отчёта. Прямой системный `python` может не содержать `pytest`; из `aconsole_prototype/` используй `source ../.venv/bin/activate` или `../.venv/bin/python`.
+
+## Корень
+
+| Путь | Роль |
+|---|---|
+| `.project/` | Контейнер работы: этот индекс, инструкция агенту `PROJECT.md`, полное описание, досье версий, реестр `docs/` |
+| `aconsole_prototype/` | Приложение: исходники, тесты, скрипты, `pyproject.toml`, собранные пакеты |
+| `data/` | Базы прототипа. Состав — в разделе «Базы» |
+| `LICENSE.md` | Лицензия |
+| `.venv/` | Локальное окружение CPython 3.15t. В git не входит |
+| `.gitignore` | В том числе кэши инструментов и содержимое `aconsole_prototype/pack/` |
+
+Каталоги `.hypothesis/`, `.import_linter_cache/`, `.pytest_cache/`, `.ruff_cache/` — временные кэши прогонов. В структуру проекта они не входят и в git не коммитятся.
+
+## Базы
+
+`data/` — постоянные базы демона (ARCH-03, Gate 2, Note DB Architecture). Файлы `.db` в этом каталоге остаются в git.
+
+| Путь | Контур |
+|---|---|
+| `data/settings.db` | Контур 1, SQLCipher, E0: настройки, реестр проектов, профили агентов, квоты |
+| `data/projects/<id>/state.db` | Контур 2, SQLite WAL, E1: сессии, H-DAG, квитанции, граф кода, база знаний |
+| `$XDG_RUNTIME_DIR/aconsole/cache.db` | Контур 3, tmpfs, потолок 64 МиБ: AST-скелеты, кэш линтеров и ворот. На диск `data/` не пишется |
+
+Каталог `data/projects/` заготовлен. Самих файлов баз ещё нет: DDL фазы 2 в коде не развёрнут.
+
+## Приложение
+
+Исходники лежат в `aconsole_prototype/src/`. Импорт совпадает с папкой слоя: `domain`, `core`, `bootstrap`, `contracts`, `application`, `infrastructure`, `presentation`. Отдельного каталога `aconsole` нет.
+
+| Путь | Что там | Откуда требование |
+|---|---|---|
+| `aconsole_prototype/src/core/` | Shared Kernel: ошибки AIP-193, IdGenerator, PathSanitizer, JsonSerializer | ARCH-01, FGate 1+6 |
+| `aconsole_prototype/src/domain/` | Чистый домен: 5 автоматов, H-DAG, политики, ActionableFinding | ARCH-02, ARCH-04, FGate 1+6 |
+| `aconsole_prototype/src/application/` | Порты inbound/outbound, каталог сценариев | FGate 1+6, стиль MediatR |
+| `aconsole_prototype/src/infrastructure/` | Реализации портов. Сейчас каркас `persistence/` | ARCH-03 |
+| `aconsole_prototype/src/contracts/` | Схемы msgspec, каталоги RPC и MCP, источник генерации TypeScript | CTR-01…CTR-05 |
+| `aconsole_prototype/src/bootstrap/` | Composition root и эшелоны E0–E3 | ARCH-05 |
+| `aconsole_prototype/src/presentation/interfaces/` | Контракты MVP: IViewChannel, IPresenter, IMcpTool, IEventRing | FGate 1+6, Note UI |
+| `aconsole_prototype/src/presentation/client/` | Passive View: Vite, strict TypeScript, xterm.js | Note UI, Gate 10 |
+| `aconsole_prototype/tests/unit/` | Модульные тесты слоёв core, domain, contracts, bootstrap | Gate 0, Gate 1+6 |
+| `aconsole_prototype/scripts/ci.sh` | Прогон CI в формате журнала GitHub Actions | FGate 1+6, пункт F1-10 в `description.html` |
+| `aconsole_prototype/scripts/check.sh` | Тот же прогон и запись `.project/docs/iterations/ITER-F1.md` | F1-10 |
+| `aconsole_prototype/scripts/build.sh` | Wheel и сборка клиента в `pack/` | каталог `pack/` |
+| `aconsole_prototype/scripts/clear_cache.py` | Снятие кэша. Автовызов из `aconsole_prototype/main.py` | — |
+| `aconsole_prototype/pack/` | Собранные пакеты. В git остаётся только `.gitkeep` | — |
+| `aconsole_prototype/pyproject.toml` | Пакет `aconsole`, зависимости, ruff, basedpyright, pytest, import-linter, сборка wheel | — |
+| `aconsole_prototype/main.py` | Запуск демона. На старте и в `finally` вызывает `clear_cache.run` | — |
+
+Зависимости идут к `domain` и `core`. `presentation` и `infrastructure` друг друга не импортируют. `domain` не импортирует внешние слои и сторонние библиотеки. Оба правила записаны в import-linter. `bootstrap` собирает граф объектов.
+
+## Досье `.project/version 0.1.x`
+
+| Файл | Содержание |
+|---|---|
+| `note.md` | Архитектура, процесс и взаимодействие 0.1.5+a |
+| `0.2-answers.md` | Ответы на вопросы разбора донора |
+| `0.2-decisions.md` | Решения 0.2 по донору |
+| `0.2-schemas.md` | Схемы и API донора, снимки MCP tools/list |
+| `0.2-ui.md` | Аудит UI 0.1.5+a |
+| `0.2-ux-audit.md` | UX-аудит 0.1.5+a |
+
+## Досье `.project/version 0.2.x`
+
+| Файл | Содержание |
+|---|---|
+| `description.html` | Фаза 1: каркас, структура, домен. Исходное дерево со старыми путями |
+| `Gate 0 Checklist.md` | Базис, аудит техдолга, контрактный фриз |
+| `Gate 1 Definition.md` | Ранняя спецификация пяти автоматов |
+| `FGate 1 + 6.md` | Сводный текст фаз 1 и 6: слои, пять автоматов, H-DAG, эшелоны E0–E3 |
+| `Gate 2 Checklist.md` | Три контура хранения, телеметрия токенов, QuotaPolicy |
+| `Gate 3 Checklist.md` | Протоколы: схемы и реализация |
+| `FGate 3 + 9.md` | WebSocket, PTY, нормализатор потока, адаптеры CLI |
+| `Gate 4 Checklist.md` | ExecutionTarget, доверенный Git, барьер рисков |
+| `Gate 5 Checklist.md` | Obscura, Perplexity, ChatGPT Web Instant, концепции |
+| `Gate 6 Criteria.md` | H-DAG и снятие тупиков TD-HDG-RECOVERY-1. Сведено в FGate 1+6 |
+| `Gate 7 Criteria.md` | step_begin, сжатие AST, стабилизация prompt cache |
+| `Gate 8 Criteria.md` | Lean MCP и GateBlast |
+| `FGate 8.md` | Качество, bwrap, локальный CI, Tachyon, CodeGraph, Obsidian Canvas |
+| `Gate 9 Criteria.md` | Транспорт WebSocket и мультиплексор PTY |
+| `Gate 10 Criteria.md` | Веб-интерфейс Vite + TypeScript + xterm.js |
+| `Note UI.md` | Манифест 0.2.x: слои, экраны, эталонный код |
+| `Note CLI Agents.md` | Подсистема CLI-агентов |
+| `Note DB Architecture.md` | Архитектура баз |
+| `Note Control Panel.md` | Индексация, хранилище, Obsidian, кэш |
+
+Реестр кодов документов, на которые ссылаются ворота: [docs/00_INDEX.md](docs/00_INDEX.md). Отчёт прогона: [docs/iterations/ITER-F1.md](docs/iterations/ITER-F1.md).
+
+## Старые пути в досье и где это лежит сейчас
+
+| Как написано в досье | Живой путь | Импорт |
+|---|---|---|
+| `src/aconsole/<слой>/` | `aconsole_prototype/src/<слой>/` | `<слой>` |
+| `ui/` | `aconsole_prototype/src/presentation/client/` | — |
+| `ui/src/contracts/` | `aconsole_prototype/src/presentation/client/src/contracts/` | генерирует `scripts/gen_ts_contracts.py` |
+| `tools/check.sh` и `tools/check_*.py` | `aconsole_prototype/scripts/` | пакет `scripts` для тестов |
+| `tools/gen_ts_contracts.py` | `aconsole_prototype/scripts/gen_ts_contracts.py` | `scripts.gen_ts_contracts` |
+| `tests/` | `aconsole_prototype/tests/` | — |
+| `docs/` | `.project/docs/` | — |
+| `pyproject.toml` в корне | `aconsole_prototype/pyproject.toml` | — |
+| `src/aconsole/core/tools/` | `aconsole_prototype/src/core/tools/` | `core.tools` |
+
+`core/tools` — утилиты ядра. `scripts/` — сборка и проверки, к работе демона не относятся.

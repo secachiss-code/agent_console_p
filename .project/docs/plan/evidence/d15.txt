@@ -1,0 +1,80 @@
+D15 evidence: serialized first open of a project
+
+environment
+python: 3.15.1 (free-threaded build)
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+sqlite: 3.53.1 via sqlcipher3 import path
+cwd: aconsole_prototype
+date: 2026-11-29
+
+artefacts
+src/infrastructure/persistence/project_db_registry.py  git blob 733f1ec2bc8b9b4a6435811b49761559e3167939
+tests/acceptance/g2/test_d15.py                         git blob 3e5f8522da01bdc343a56b56043c86e6d17d73e0
+
+implementation
+- ProjectDbRegistry.open(project_id) holds one asyncio.Lock per project id.
+- The first caller resolves the canonical state path, calls D24 migrate(path),
+  starts SqliteWriterThread(open_project_writer), proves the worker connection
+  with a submitted ping, creates SqliteReadPool(size, open_project_reader), and
+  calls open_cache(runtime_dir). Only then is ProjectResources published.
+- A second concurrent open sees the published object; it does not migrate or
+  start another writer.
+- ProjectDbRegistry.close(project_id) takes the same lock, removes the published
+  object, closes the cache on its owner loop/thread, closes the read pool, then
+  awaits writer.aclose(timeout=...). The next open publishes a new generation.
+- A failed build rolls back cache -> read pool -> writer and leaves published
+  neighbours untouched. The original build exception is re-raised.
+- D23 integration is exposed as state_path_resolver(finder, access), which
+  returns root_path/state.db after the verified-access lookup.
+
+commands and results
+PATH=/run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin:$PATH \
+  python -m pytest tests/acceptance/g2/test_d15.py -q
+exit: 0
+tests: 2 passed
+
+../.venv/bin/python -m pytest tests/acceptance/g2 -q
+exit: 0
+tests: 23 passed
+
+../.venv/bin/python -m pytest -q
+exit: 0
+tests: 188 passed (one expected sqlcipher3 GIL warning)
+
+../.venv/bin/ruff check \
+  src/infrastructure/persistence/project_db_registry.py tests/acceptance/g2/test_d15.py
+exit: 0
+All checks passed.
+
+../.venv/bin/ruff format --check \
+  src/infrastructure/persistence/project_db_registry.py tests/acceptance/g2/test_d15.py
+exit: 0
+2 files already formatted
+
+../.venv/bin/basedpyright \
+  src/infrastructure/persistence/project_db_registry.py tests/acceptance/g2/test_d15.py
+exit: 0
+0 errors, 0 warnings, 0 notes
+
+acceptance facts
+test_two_opens_share_one_writer_and_a_failed_build_is_rolled_back
+- A is held inside its first migration; a second open A waits on the project lock
+  while B opens and remains usable.
+- Both A callers receive the same ProjectResources object, generation 1, with
+  exactly one migration call, one writer, and one read pool.
+- close(A) drains its writer, closes its pool, removes its cache, and leaves B
+  readable and writable. Reopening A builds generation 2 with a new writer.
+- C's read-pool factory raises after C's writer has started. The writer is
+  stopped, C is not published, A and B stay usable, and a retry publishes C.
+
+test_open_during_close_waits_for_the_next_generation
+- A writer job is held open. close(A) begins and stops accepting writes.
+- open(A) is started while close is draining; it waits on the project lock.
+- After the held job is released, close completes first, then open publishes a
+  different object in a later generation. The old writer stays stopped.
+
+handoff
+- D16, D17, D18, D21, D22 can take writer/read_pool/cache from ProjectResources.
+- B02 can delegate to ProjectDbRegistry.open/close and use state_path_resolver
+  with the D23 verified access context.
+- T04, K01, K02, I06 read the same published contour; close is the E1 release.

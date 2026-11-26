@@ -1,0 +1,1 @@
+"""Single status dictionary."""

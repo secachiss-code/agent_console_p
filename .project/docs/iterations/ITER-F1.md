@@ -1,0 +1,18 @@
+# ITER-F1
+
+Phase 1 gate for AConsole 0.2.x. `aconsole_prototype/scripts/ci.sh` runs, in order:
+
+1. free-threaded GIL check
+2. ruff
+3. basedpyright (typeCheckingMode = all)
+4. lint-imports
+5. aconsole_prototype/scripts/check_granularity.py
+6. aconsole_prototype/scripts/check_no_raw_sql.py
+7. aconsole_prototype/scripts/check_no_js.py
+8. tsc --noEmit --strict
+9. pytest --parallel-threads=auto
+
+A zero exit closes Gate 0 and Gate 1+6: one free-threaded CPython 3.15t
+environment, a pure `domain/` package, five aggregates, msgspec contracts
+generated into `aconsole_prototype/src/presentation/client/src/contracts/`,
+and an E0 import that does not load a project database or a CLI adapter.

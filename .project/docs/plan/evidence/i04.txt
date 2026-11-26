@@ -1,0 +1,80 @@
+I04 evidence: Rust symbols, modules, and use edges
+
+environment
+python: 3.15.1 (free-threaded build)
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+cwd: aconsole_prototype
+date: 2026-11-29
+
+artefacts
+src/infrastructure/index/rust_symbol_parser.py  git blob b004ee9dcd54d5aa5dbafb3b2db5f7fd3f17cba4
+tests/acceptance/g7/test_i04.py                  git blob 8e3ef1a8b37b390cf6e5f6e9b5d8c50d636bed63
+
+implementation
+- parse_rust(path, source) builds one tree-sitter Rust tree. root_node.has_error
+  produces one rust_syntax_error Diagnostic with no symbols, imports, or
+  namespaces, so I06 keeps the previous generation.
+- The walker handles modules, use declarations, impl blocks, traits, and
+  function items plus trait function signatures. A function symbol carries id,
+  path, kind, qualname, signature, start_byte, end_byte, start_line, and
+  end_line. id is path::qualname::start_byte.
+- Qualnames start with the file's crate-relative module path (empty for
+  src/lib.rs and src/main.rs, leaf for src/leaf.rs, foo.bar for
+  src/foo/bar.rs). An impl block appends its type and then its trait, so
+  impl First for S and impl Second for S yield S.First.m and S.Second.m.
+  Inline modules extend the module path. Functions in different impl blocks
+  therefore have different qualnames and ids.
+- Signature text is the declaration header from the node start to the body
+  start, or to the node end for a trait declaration; the trailing semicolon is
+  removed. Attributes stay outside the function node range.
+- use a::{b as c, d} expands to two ImportRefs: a::b with alias c and a::d
+  without an alias. Both keep the whole use_declaration span. use self entries
+  and nested lists are expanded recursively. A wildcard keeps name="*",
+  specifier path::* and resolved_path=None.
+- mod name; declarations are recorded in ParseResult.namespaces and as
+  ImportRefs that point at name.rs or name/mod.rs. When the same file is also
+  the target of a use path, the mod reference is dropped so the dependency
+  yields one edge rather than two.
+- crate, self and super paths are expanded against the file's module context.
+  The longest declared module prefix selects the dependency file. External
+  paths and modules that are not declared or present in the batch keep
+  resolved_path=None instead of inventing a local file. resolve_local_imports
+  repeats that resolution across a batch and confirms only files in the batch.
+- module_index maps known Rust module paths to their owning files.
+
+commands and results
+../.venv/bin/python -m pytest tests/acceptance/g7/test_i04.py -q
+exit: 0
+tests: 8 passed
+
+../.venv/bin/python -m pytest tests/acceptance/g7 -q
+exit: 0
+tests: 28 passed (I01 + I02 + I03 + I04)
+
+../.venv/bin/python -m pytest -q
+exit: 0
+tests: 209 passed (one expected sqlcipher3 GIL warning)
+
+../.venv/bin/ruff check \
+  src/infrastructure/index/rust_symbol_parser.py tests/acceptance/g7/test_i04.py
+exit: 0
+All checks passed.
+
+../.venv/bin/basedpyright \
+  src/infrastructure/index/rust_symbol_parser.py tests/acceptance/g7/test_i04.py
+exit: 0
+0 errors, 0 warnings, 0 notes
+
+boundary evidence
+- src/lib.rs fixture: run is the only symbol and spans line 3 exactly;
+  LIB[run.start_byte:run.end_byte] == b"pub fn run() { greet(); }".
+- mod leaf; and use crate::leaf::greet; produce exactly one confirmed edge:
+  ("src/lib.rs", "src/leaf.rs").
+- use a::{b as c, d}; yields the two expected refs and both refs cover the
+  complete use statement.
+- impl First for S and impl Second for S keep separate S.First.m and S.Second.m
+  symbols with distinct ids.
+- use crate::missing::thing; stays valid and external with resolved_path None;
+  a wildcard also stays unconfirmed.
+- test_i04 runs the grammar import in a child interpreter with PYTHON_GIL=0
+  and asserts sys._is_gil_enabled() is false.

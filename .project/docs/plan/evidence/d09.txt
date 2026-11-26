@@ -1,0 +1,61 @@
+D09 evidence: state revision 0005 (code graph, knowledge graph, quality, file FTS)
+
+environment
+python: 3.15.1
+sqlite: 3.53.1 (FTS5 enabled)
+cwd: aconsole_prototype
+command: python -m pytest tests/acceptance/g2/test_d09.py -q
+result: 1 passed
+full suite: python -m pytest -q, exit 0
+static: ruff check, ruff format --check, basedpyright, 0 errors
+
+revision chain
+0004 -> 0005 -> repeat 0005 (no-op, rows kept)
+0005 -> downgrade 0004 on a separate database copy
+0005 creates: code_files, code_symbols, code_edges, files_fts, kb_nodes, kb_edges, quality_runs
+0005 also creates: idx_code_symbols_file(file_path)
+downgrade 0004 removes all seven tables and the index; the 0004 concepts remain
+
+concept control rows
+concept_documents: index-strategy (project prj_d09, status draft, current_revision 2)
+concept_revision_ids before 0005: rev-index-1, rev-index-2
+concept_revision_ids after 0005:  rev-index-1, rev-index-2
+concept_revision_ids after downgrade: rev-index-1, rev-index-2
+all fields of both saved rows match the 0004 snapshot before and after 0005
+
+schema facts
+ordinary STRICT tables: code_files, code_symbols, code_edges, kb_nodes, kb_edges, quality_runs
+files_fts: virtual FTS5 table, columns (path, content_snippet), tokenize='unicode61'
+code graph FK: code_symbols.file_path -> code_files.path ON DELETE CASCADE
+code graph FK: code_edges.{src,dst}_symbol_id -> code_symbols.symbol_id ON DELETE CASCADE
+knowledge graph FK: kb_edges.{src,dst}_kb_id -> kb_nodes.kb_id ON DELETE CASCADE
+kb_nodes.vault_rel_path is UNIQUE
+quality_runs tier accepts 0..3; tier 3 written, tier 4 rejected
+quality_runs passed accepts 0/1; passed 2 rejected
+
+graph checks
+files: pkg/main.py, pkg/leaf.py from python.files in index-cases.json
+symbols: py:main:import:greet (pkg/main.py) and py:leaf:greet (pkg/leaf.py)
+edge: py:main:import:greet --imports--> py:leaf:greet
+missing endpoint: rejected with FOREIGN KEY constraint failed
+delete pkg/leaf.py: cascades py:leaf:greet and the imports edge; pkg/main.py symbol remains
+code symbol ID py:main:import:greet in kb_edges: rejected with FOREIGN KEY constraint failed
+duplicate kb_nodes.vault_rel_path: rejected with UNIQUE constraint failed: kb_nodes.vault_rel_path
+PRAGMA foreign_key_check: empty on every valid state
+
+FTS evidence
+SELECT path FROM files_fts WHERE files_fts MATCH 'greet'
+result: [('pkg/leaf.py',)]
+INSERT path/content_snippet for pkg/main.py ('from . import leaf') and pkg/leaf.py (python.files source)
+PRAGMA index_info('idx_code_symbols_file') -> (0, 1, 'file_path')
+
+handoff
+D10: head revision is 0005; 0006_usage must set down_revision = "0005".
+I01: code_files.path is the project-relative POSIX path. Inventory rows carry path, language,
+     interface_hash, body_hash, loc, complexity_cc, last_indexed_epoch_ms; symbols carry
+     symbol_id, file_path, name, kind, line_start, line_end.
+I06: replace a file by deleting the old FTS row for the exact path, then inserting the new
+     (path, content_snippet) row in the same writer transaction. No trigger maintains files_fts.
+I23: scoped reads query this project's files_fts with a parameterized MATCH on content_snippet;
+     path is returned from the same row and limits stay at or below 100.
+FTS5 absence raises during upgrade; the revision savepoint rolls back all DDL of 0005.

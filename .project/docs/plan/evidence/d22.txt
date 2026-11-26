@@ -1,0 +1,140 @@
+D22 evidence: atomically move one async job from queued to running
+
+environment
+python: 3.15.1 (free-threaded build)
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+sqlite: 3.53.1 (state revision 0004 async_jobs table)
+cwd: aconsole_prototype
+date: 2026-11-29
+
+artefacts
+src/infrastructure/persistence/job_repository.py   git blob a66b60ce3b7b956936fba32fd883b87ba5a9a3f2
+src/infrastructure/persistence/job_access.py       git blob d5b336dd2df0c3fbf5ff909caf722ae3275e1fbc
+src/infrastructure/persistence/job_validation.py   git blob 481c21e2e77441123ed8d82be1ded7cdefd5b121
+src/infrastructure/persistence/job_mapper.py       git blob fcd62f9b43e236c9e048037bb8e1b54fd1bb883e
+src/infrastructure/persistence/job_sql.py          git blob b446e4de09b3788de8dd52cb8dca2f6b27da6739
+src/domain/entities/job.py                         git blob 4458d585d744893c88f68e07777d0b376d4c7f6d
+src/domain/entities/job_outcome.py                 git blob b92d4e03a67d6c2803309208ad7cda1caf7d0a0c
+src/domain/enums/domain_enums.py                   git blob d67e2832ca37042eaf9bd820fd3c48aff8068fee
+tests/acceptance/g2/test_d22.py                    git blob 702eefbab3b9339d6bc1dde5e5ef9b4dfde397bd
+
+implementation
+- JobKind mirrors the revision 0004 async_jobs.kind CHECK list exactly:
+  perplexity_deep, gate_blast, code_profile, ci_run. JobStatus keeps the
+  existing queued/running/succeeded/failed/cancelled dictionary unchanged.
+- claim_next(conn, project_id, kind, now_ms) runs one conditional UPDATE:
+    UPDATE async_jobs SET status = 'running', updated_at_epoch_ms = ?
+    WHERE job_id = (
+      SELECT job_id FROM async_jobs
+      WHERE kind = ? AND status = 'queued'
+      ORDER BY created_at_epoch_ms, job_id LIMIT 1
+    ) AND status = 'queued'
+    RETURNING <all async_jobs columns>
+  The subquery picks the oldest queued row for one kind; the outer status
+  guard changes it at most once. The project id names the D15 state database,
+  so a job in another project's state.db is never visible.
+- The function reuses an open caller transaction. Otherwise it owns one
+  BEGIN IMMEDIATE / COMMIT pair, so two racing writers serialize before the
+  conditional UPDATE. A rollback leaves the row queued.
+- complete_job(...) updates only WHERE status = 'running'. A duplicate or
+  late completion changes no row, then reads and returns the stored terminal
+  row, preserving its result_json.
+- action_required is a structured JobOutcome stored in result_json with
+  kind=action_required and reason_code, while status is failed. The status
+  column never grows past the revision 0004 CHECK. poll_job returns the row
+  and Job.outcome classifies action_required for callers.
+- JobOutcomeKind is complete/action_required/retryable_failure. Complete maps
+  to succeeded; the other two are terminal failures. JobOutcome serializes
+  through the deterministic JSON codec.
+- SQL stays in job_sql.py; row mapping and validation are separate. D22 src
+  files: repository 185, access 66, validation 78, mapper 84, SQL 53, Job 46,
+  JobOutcome 83 lines. No D22 file appears in check_granularity findings.
+- JobRepository exposes claim_next, claim_next_async(writer, ...), complete,
+  complete_async(writer, ...), and poll. claim_queued_job is the compatibility
+  name from the card fragment.
+
+commands and results
+/run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python \
+  -m pytest tests/acceptance/g2/test_d22.py -q
+exit: 0
+tests: 6 passed
+
+/run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python \
+  -m pytest tests/acceptance/g2 -q
+exit: 0
+tests: 50 passed (one expected sqlcipher3 GIL warning)
+
+/run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python \
+  -m pytest -q
+exit: 0
+tests: 244 passed (one expected sqlcipher3 GIL warning)
+
+../.venv/bin/ruff check <D22 src files and test>
+exit: 0
+All checks passed.
+
+../.venv/bin/ruff format --check <D22 src files and test>
+exit: 0
+9 files already formatted
+
+../.venv/bin/basedpyright <D22 src files and test>
+exit: 0
+0 errors, 0 warnings, 0 notes
+
+../.venv/bin/lint-imports
+exit: 0
+Contracts: 2 kept, 0 broken.
+
+python scripts/check_granularity.py
+- no findings for any D22 file. Pre-existing findings elsewhere are unchanged.
+
+python scripts/check_no_raw_sql.py
+exit: 0
+- no finding for any D22 file; SQL stays in
+  infrastructure/persistence/job_sql.py.
+- the previously reported false positive in infrastructure/index/file_scanner.py
+  was a module docstring starting with "Select ...". It now starts with
+  "Return ..." and the whole check exits 0.
+
+acceptance facts
+test_two_workers_claim_one_queued_job
+- one queued perplexity_deep job and one queued ci_run job are seeded. Two
+  asyncio workers submit claim_next through separate connections and wait on
+  one threading barrier with the same now_ms.
+- exactly one worker returns a Job and the other returns None; no exception or
+  second row is produced.
+- the winner is job_d22 with status running and updated_at_epoch_ms=now_ms;
+  its created_at value is unchanged. The ci_run row stays queued.
+- a sequential retry for perplexity_deep returns None.
+
+test_oldest_queued_job_wins_and_another_kind_stays_queued
+- two gate_blast rows are claimed in created_at_epoch_ms order, ties included
+  by job_id; the third claim returns None.
+- the code_profile row remains queued throughout.
+
+test_job_in_another_project_remains_queued
+- two separate state.db files represent two projects. Claiming in project A
+  changes only A's job; project B's queued job is unchanged.
+
+test_completion_outside_running_keeps_the_stored_result
+- a succeeded row with result_json {"answer":42} receives a late
+  action_required completion. The call returns the stored succeeded row with
+  the same result_json, and the stored row is unchanged.
+
+test_poll_distinguishes_action_required_without_widening_status
+- a claimed running row is completed with action_required and reason_code
+  provider_unauthorized. The stored status is failed, result_json contains the
+  structured action_required outcome, and poll_job returns
+  JobOutcomeKind.ACTION_REQUIRED with the reason code.
+
+test_claim_reuses_the_callers_transaction
+- inside a caller BEGIN IMMEDIATE, claim_next changes the row without
+  committing. The caller ROLLBACK restores status queued for later readers.
+
+handoff
+- K04 can use claim_next / claim_next_async to take one queued job per project
+  and kind under the serialized project writer.
+- K05/K06/K08 can store action_required through complete_job and distinguish
+  it through poll_job/Job.outcome without adding a status value.
+- D21 uses the same conditional-update and caller-transaction shape; D22 now
+  provides the job-queue counterpart.

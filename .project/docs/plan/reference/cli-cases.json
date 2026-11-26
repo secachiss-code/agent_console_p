@@ -1,0 +1,225 @@
+{
+  "claude": {
+    "source_version": "2.1.309",
+    "events": [
+      {
+        "hook_event_name": "SessionStart",
+        "session_id": "claude-example",
+        "source": "startup"
+      },
+      {
+        "hook_event_name": "UserPromptSubmit",
+        "session_id": "claude-example",
+        "prompt": "Read README"
+      },
+      {
+        "hook_event_name": "PermissionRequest",
+        "session_id": "claude-example",
+        "tool_name": "Read",
+        "tool_input": {
+          "file_path": "/work/README.md"
+        }
+      },
+      {
+        "hook_event_name": "SubagentStop",
+        "session_id": "claude-example"
+      },
+      {
+        "hook_event_name": "Stop",
+        "session_id": "claude-example"
+      },
+      {
+        "hook_event_name": "FutureEvent",
+        "session_id": "claude-example",
+        "future_field": true
+      }
+    ],
+    "expected_states": [
+      "idle",
+      "working",
+      "waiting_approval",
+      "working",
+      "idle",
+      null
+    ],
+    "statusline": {
+      "session_id": "claude-example",
+      "rate_limits": {
+        "five_hour": {
+          "used_percentage": 12.5,
+          "resets_at": 1793317107
+        },
+        "seven_day": {
+          "used_percentage": 43.0,
+          "resets_at": 1793784697
+        }
+      }
+    },
+    "expected_windows_pct": [
+      12.5,
+      43.0
+    ],
+    "cleaned_capture": [
+      {
+        "hook_event_name": "PreToolUse",
+        "session_id": "recorded-example",
+        "cwd": "/work",
+        "tool_name": "Read",
+        "tool_input": {
+          "file_path": "/work/README.md"
+        }
+      },
+      {
+        "hook_event_name": "PermissionRequest",
+        "session_id": "recorded-example",
+        "cwd": "/work",
+        "tool_name": "Read",
+        "tool_input": {
+          "file_path": "/work/README.md"
+        }
+      },
+      {
+        "hook_event_name": "PostToolUse",
+        "session_id": "recorded-example",
+        "cwd": "/work",
+        "duration_ms": 62,
+        "tool_name": "Read",
+        "tool_input": {
+          "file_path": "/work/README.md"
+        }
+      },
+      {
+        "hook_event_name": "Stop",
+        "session_id": "recorded-example",
+        "cwd": "/work",
+        "stop_hook_active": false
+      }
+    ]
+  },
+  "codex": {
+    "source_versions": [
+      "0.164.0",
+      "0.166.0"
+    ],
+    "rollout_lines": [
+      {
+        "type": "session_meta",
+        "payload": {
+          "id": "codex-example"
+        }
+      },
+      {
+        "type": "event_msg",
+        "payload": {
+          "type": "token_count",
+          "rate_limits": {
+            "limit_id": "codex",
+            "primary": {
+              "used_percent": 91.0,
+              "window_minutes": 300,
+              "resets_at": 1793317107
+            },
+            "secondary": {
+              "used_percent": 43.0,
+              "window_minutes": 10080,
+              "resets_at": 1793784697
+            }
+          }
+        }
+      },
+      {
+        "type": "event_msg",
+        "payload": {
+          "type": "token_count",
+          "rate_limits": {
+            "primary": {
+              "used_percentage": 12.5,
+              "window_minutes": 300,
+              "resets_at": 1793317107
+            }
+          }
+        }
+      },
+      {
+        "type": "event_msg",
+        "payload": {
+          "type": "exec_command_end",
+          "exit_code": 7
+        }
+      }
+    ],
+    "tail_chunks": [
+      "{\"ok\":true}\n{\"cut\":",
+      "1}\n"
+    ],
+    "expected_tail_batches": [
+      [
+        "{\"ok\":true}"
+      ],
+      [
+        "{\"cut\":1}"
+      ]
+    ],
+    "cleaned_capture": {
+      "type": "event_msg",
+      "payload": {
+        "type": "token_count",
+        "rate_limits": {
+          "primary": {
+            "used_percent": 91.0,
+            "window_minutes": 300,
+            "resets_at": 1793317107
+          },
+          "secondary": {
+            "used_percent": 43.0,
+            "window_minutes": 10080,
+            "resets_at": 1793784697
+          }
+        }
+      }
+    }
+  },
+  "opencode": {
+    "source_version": "2.1.2",
+    "sse_lines": [
+      "data: {\"type\":\"session.execution.started\",\"data\":{\"sessionID\":\"root\"}}",
+      "data: {\"type\":\"session.execution.started\",\"data\":{\"sessionID\":\"root\"}}",
+      "data: {\"type\":\"session.created\",\"data\":{\"sessionID\":\"kid\",\"parentID\":\"root\"}}",
+      "data: {\"type\":\"session.execution.succeeded\",\"data\":{\"sessionID\":\"kid\"}}",
+      "data: {\"type\":\"permission.asked\",\"data\":{\"id\":\"p1\",\"sessionID\":\"kid\"}}",
+      "data: not-json",
+      "data: {\"type\":\"session.execution.started\",\"data\":{\"sessionID\":\"root\"}}",
+      "data: {\"type\":\"permission.replied\",\"data\":{\"requestID\":\"p1\",\"sessionID\":\"kid\"}}",
+      "data: {\"type\":\"session.execution.succeeded\",\"data\":{\"sessionID\":\"root\"}}"
+    ],
+    "expected_states": [
+      "working",
+      "waiting_approval",
+      "working",
+      "idle"
+    ]
+  },
+  "cursor": {
+    "source_version": "2026.11.05",
+    "screen_chunks": [
+      "\u001b[?25l\u001b[2KApprove action? [y/N]\r\n",
+      "y\r\n",
+      "\u001b[2KDone\r\n\u001b[?25h"
+    ],
+    "expected_last_visible_line": "Done",
+    "approval_mode": "native_only"
+  },
+  "telemetry": {
+    "event": {
+      "provider": "codex",
+      "session_id": "s1",
+      "source_event_id": "turn-1",
+      "input_tokens": 100,
+      "cache_read_tokens": 25
+    },
+    "deliveries": 2,
+    "expected_rows": 1,
+    "expected_input_tokens": 100,
+    "expected_cache_read_pct": 25.0
+  }
+}

@@ -1,0 +1,15 @@
+G0 baseline report
+candidate: 2c69712227f7958bafdd73ae1c65b728a62be7cf
+tree scope: git write-tree of the working tree after the G0 tests and before this journal
+cwd: aconsole_prototype
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+
+bash scripts/ci.sh
+exit: 0
+pytest: 62 passed in 14.13s
+
+python -m pytest tests/release/test_g0_baseline.py -q
+exit: 0
+tests: 1 passed
+
+historical orientation: 42 passed on the 2026-11-27 kernel baseline

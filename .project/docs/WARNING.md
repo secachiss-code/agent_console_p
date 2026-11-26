@@ -1,0 +1,26 @@
+# WARNING
+
+## Большие модули
+
+`scripts/check_granularity.py` в репозитории остаётся красным на уже существующих файлах. Проверка общая для `src/`, поэтому её статус не относится к отдельной карточке. T04 (`read_app_snapshot.py`, `snapshot_dto.py`, `test_t04.py`) в нарушения не попадает.
+
+| Файл | Нарушение |
+|---|---|
+| `aconsole_prototype/src/infrastructure/ast/ast_compressor.py` | 316 строк; публичные классы `InvalidPythonModule`, `ParsedPythonModule` |
+| `aconsole_prototype/src/infrastructure/git/checkpoint_restore_adapter.py` | 630 строк; публичные классы `PlanEntry`, `RestorePlan`, `CheckpointRestoreAdapter` |
+| `aconsole_prototype/src/infrastructure/index/csharp_symbol_parser.py` | 428 строк |
+| `aconsole_prototype/src/infrastructure/index/file_scanner.py` | публичные классы `FileStamp`, `ScanDelta` |
+| `aconsole_prototype/src/infrastructure/index/python_symbol_parser.py` | 380 строк; публичные классы `Symbol`, `ImportRef`, `Diagnostic`, `ParseResult` |
+| `aconsole_prototype/src/infrastructure/index/rust_symbol_parser.py` | 615 строк |
+| `aconsole_prototype/src/infrastructure/index/typescript_symbol_parser.py` | 746 строк; запрещённый `cast` |
+| `aconsole_prototype/src/infrastructure/persistence/code_index_store.py` | 1077 строк; публичные классы `CodeSymbol`, `CodeEdge`, `FileIndex`, `CodeSearchHit`, `CodeIndexStore`; запрещённый `cast` |
+| `aconsole_prototype/src/infrastructure/persistence/project_db_registry.py` | 338 строк; публичные классы `ProjectResources`, `ProjectDbRegistry` |
+| `aconsole_prototype/src/presentation/transport/pty_coalescer.py` | публичные классы `TimerHandle`, `Clock`, `PtyCoalescer` |
+
+На контракты и тесты T04 эти нарушения не влияют.
+
+## Окружение
+
+Активное окружение — CPython 3.15.1 free-threading (`3.15t`). Для индексатора зафиксированы `tree-sitter==0.27.0`, `tree-sitter-c-sharp==0.24.0`, `tree-sitter-rust==0.24.2` и `tree-sitter-typescript==0.23.2`. На PyPI для них нет готовых колёс с тегом `cp315t`: Rust, TypeScript и C# приходится собирать из sdist. Штатные `setup.py` этих пакетов включают `Py_LIMITED_API`/тег `abi3`, несовместимые с free-threaded сборкой, поэтому для установки в текущем окружении stable ABI был отключён вручную. Чистая переустановка на `3.15t` требует компилятора (`cc`) и той же правки сборочных настроек grammar-пакетов; иначе `uv`/`pip` не найдут совместимое колесо.
+
+После импорта tree-sitter-модулей GIL остаётся выключенным только при `PYTHON_GIL=0`, как в CI-профиле. Без этой переменной загрузка `tree_sitter._binding`, не объявившего `Py_mod_gil`, снова включает GIL с предупреждением интерпретатора.
