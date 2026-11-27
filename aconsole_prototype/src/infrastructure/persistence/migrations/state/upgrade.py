@@ -1,0 +1,64 @@
+"""Apply ``state.db`` revisions through the Alembic environment in this package.
+
+``upgrade(path)`` moves an empty or older file to the current head.
+``upgrade(path, "0001")`` stops at sessions and handovers.
+``upgrade(path, "0002")`` adds the plan graph, attempts, and receipts
+without rewriting rows from ``0001``.
+``upgrade(path, "0003")`` adds approvals and session rules without
+rewriting rows from ``0002``.
+``upgrade(path, "0004")`` adds concepts, the search cache, and jobs
+without rewriting rows from ``0003``. A second call leaves stored rows.
+``upgrade(path, "0005")`` adds the code graph, the separate knowledge
+graph, quality runs, and the file FTS index without rewriting ``0004``.
+``upgrade(path, "0006")`` adds the deduplicated token usage ledger without
+rewriting ``0005``.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from infrastructure.persistence.migrations.alembic_gate import serialized_alembic
+
+if TYPE_CHECKING:
+    from alembic.config import Config
+
+_SCRIPT_LOCATION = Path(__file__).resolve().parent
+
+
+def upgrade(db_path: Path, revision: str = "head") -> None:
+    """Upgrade ``db_path`` to ``revision`` (default: the current head)."""
+    # Alembic belongs to E2. Load it only when a migration runs.
+    from alembic import command
+
+    with serialized_alembic():
+        command.upgrade(_config(db_path), revision)
+
+
+def downgrade(db_path: Path, revision: str) -> None:
+    """Downgrade ``db_path`` to ``revision`` using the same Alembic script."""
+    from alembic import command
+
+    with serialized_alembic():
+        command.downgrade(_config(db_path), revision)
+
+
+def _config(db_path: Path) -> Config:
+    from alembic.config import Config
+
+    target = db_path.resolve()
+    config = Config()
+    config.set_main_option("script_location", str(_SCRIPT_LOCATION))
+    config.set_main_option("state_db_path", _escape(str(target)))
+    config.set_main_option("sqlalchemy.url", _escape(_sqlite_url(target)))
+    return config
+
+
+def _sqlite_url(path: Path) -> str:
+    return f"sqlite:///{path.as_posix()}"
+
+
+def _escape(value: str) -> str:
+    """ConfigParser treats ``%`` as interpolation. Keep path characters literal."""
+    return value.replace("%", "%%")
