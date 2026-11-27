@@ -1,0 +1,22 @@
+{
+  "name": "aconsole-presentation",
+  "private": true,
+  "version": "0.2.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "typecheck": "tsc --noEmit --strict",
+    "test": "vitest run",
+    "test:e2e": "playwright test"
+  },
+  "dependencies": {
+    "@xterm/xterm": "5.5.0"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3",
+    "vite": "6.4.1",
+    "vitest": "5.1.2",
+    "@playwright/test": "1.65.1"
+  }
+}
