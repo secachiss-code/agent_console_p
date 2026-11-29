@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# CI gate for AConsole. This is the check a GitHub Actions job runs.
+# Log markers (::group::, ::error::) are the GitHub workflow command format.
+set -euo pipefail
+
+APP="$(cd "$(dirname "$0")/.." && pwd)"
+REPO="$(cd "$APP/.." && pwd)"
+cd "$APP"
+
+export PYTHONPATH="${APP}/src:${APP}/scripts${PYTHONPATH:+:$PYTHONPATH}"
+
+PY="${REPO}/.venv/bin/python"
+RUFF="${REPO}/.venv/bin/ruff"
+PYRIGHT="${REPO}/.venv/bin/basedpyright"
+LINT_IMPORTS="${REPO}/.venv/bin/lint-imports"
+TSC="${APP}/src/presentation/client/node_modules/.bin/tsc"
+CLIENT="${APP}/src/presentation/client"
+
+run() {
+  local name="$1"
+  shift
+  echo "::group::${name}"
+  if ! "$@"; then
+    echo "::error title=${name}::check failed"
+    echo "::endgroup::"
+    exit 1
+  fi
+  echo "::endgroup::"
+}
+
+asyncio_preflight() {
+  local phase
+  for phase in socket callback executor; do
+    if ! timeout -k 1s 5s "$PY" -u scripts/probe_asyncio.py "$phase"; then
+      printf 'ENV_UNQUALIFIED asyncio phase=%s\n' "$phase" >&2
+      return 1
+    fi
+  done
+}
+
+run "asyncio-preflight" asyncio_preflight
+run "gil" env PYTHON_GIL=0 "$PY" -c 'import sys; assert not sys._is_gil_enabled()'
+run "ruff" "$RUFF" check src tests scripts main.py
+run "basedpyright" "$PYRIGHT"
+run "lint-imports" "$LINT_IMPORTS"
+run "granularity" "$PY" "$APP/scripts/check_granularity.py"
+run "no-raw-sql" "$PY" "$APP/scripts/check_no_raw_sql.py"
+run "no-js" "$PY" "$APP/scripts/check_no_js.py"
+run "tsc" "$TSC" --noEmit --strict --pretty false --project "$CLIENT/tsconfig.json"
+settings_tests=(
+  tests/acceptance/g2/test_parallel_settings.py
+  tests/acceptance/g2/test_d02.py
+  tests/acceptance/g2/test_d03.py
+  tests/acceptance/g2/test_d23.py
+)
+settings_ignores=()
+for settings_test in "${settings_tests[@]}"; do
+  settings_ignores+=("--ignore=$settings_test")
+done
+run "pytest-free-threaded" env PYTHON_GIL=0 "$PY" -m pytest --parallel-threads=auto "${settings_ignores[@]}"
+run "pytest-sqlcipher" env PYTHON_GIL=1 "$PY" -m pytest "${settings_tests[@]}"
