@@ -1,0 +1,136 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "aconsole"
+version = "0.2.0"
+description = "AConsole 0.2.x daemon and domain kernel"
+requires-python = ">=3.15"
+dependencies = [
+    "msgspec",
+    "uvicorn",
+    "mcp",
+    "watchdog",
+    "sqlcipher3",
+    "keyring",
+    "tree-sitter==0.27.0",
+    "tree-sitter-c-sharp==0.24.0",
+    "tree-sitter-rust==0.24.2",
+    "tree-sitter-typescript==0.23.2",
+]
+
+[project.optional-dependencies]
+e2 = ["alembic"]
+dev = [
+    "basedpyright",
+    "ruff",
+    "import-linter",
+    "pytest",
+    "pytest-run-parallel",
+    "hypothesis",
+]
+
+[project.scripts]
+aconsoled = "bootstrap.daemon:main"
+
+[tool.hatch.build]
+exclude = [
+    "src/presentation/client",
+]
+
+[tool.hatch.build.targets.wheel]
+only-packages = true
+packages = [
+    "src/core",
+    "src/domain",
+    "src/application",
+    "src/infrastructure",
+    "src/contracts",
+    "src/bootstrap",
+    "src/presentation",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py315"
+src = ["src", "tests", "scripts"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.ruff.lint.isort]
+known-first-party = [
+    "core",
+    "domain",
+    "application",
+    "infrastructure",
+    "contracts",
+    "bootstrap",
+    "presentation",
+    "gen_ts_contracts",
+    "check_granularity",
+    "check_no_raw_sql",
+    "check_no_js",
+    "clear_cache",
+]
+
+[tool.basedpyright]
+typeCheckingMode = "all"
+venvPath = ".."
+venv = ".venv"
+extraPaths = ["src", "scripts"]
+include = ["src", "tests", "scripts", "main.py"]
+exclude = [
+    "src/presentation/client",
+    "**/node_modules",
+]
+pythonVersion = "3.15"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+pythonpath = ["src", "scripts"]
+
+[tool.importlinter]
+root_packages = [
+    "core",
+    "domain",
+    "application",
+    "infrastructure",
+    "contracts",
+    "bootstrap",
+    "presentation",
+]
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Domain stays free of infrastructure and third-party libraries"
+type = "forbidden"
+source_modules = ["domain"]
+forbidden_modules = [
+    "asyncio",
+    "sqlite3",
+    "subprocess",
+    "msgspec",
+    "gi",
+    "uvicorn",
+    "mcp",
+    "watchdog",
+    "sqlcipher3",
+    "keyring",
+    "alembic",
+    "infrastructure",
+    "presentation",
+    "application",
+    "bootstrap",
+    "contracts",
+]
+
+[[tool.importlinter.contracts]]
+name = "Infrastructure and presentation do not depend on each other"
+type = "independence"
+modules = [
+    "infrastructure",
+    "presentation",
+]
