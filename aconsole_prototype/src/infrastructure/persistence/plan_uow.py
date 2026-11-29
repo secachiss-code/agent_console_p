@@ -1,0 +1,93 @@
+"""SQLite unit of work for the H01 plan freeze.
+
+The writer serializes the draft read, the domain freeze, the topology/node
+upsert, and the edge replacement in one ``BEGIN IMMEDIATE`` transaction. The
+application never commits: :class:`SqliteWriterThread` commits after the
+callback returns and rolls the whole graph back when any row, including the
+last edge, fails.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from dataclasses import replace
+from typing import final
+
+from application.use_cases.freeze_plan import FrozenPlan, prepare_frozen_plan
+from core.errors.aconsole_error import AconsoleError
+from core.errors.error_category import ErrorCategory
+from core.errors.error_code import ErrorCode
+from domain.entities.freeze_contract_item import FreezeContractItem
+from domain.entities.plan_aggregate import PlanAggregate
+from domain.entities.plan_edge import PlanEdge
+from domain.enums.domain_enums import ActorRole, TopologyPhase
+from infrastructure.persistence.plan_repository import load_plan
+from infrastructure.persistence.plan_validation import now_ms
+from infrastructure.persistence.plan_writer import save_plan
+from infrastructure.persistence.sqlite_writer_thread import SqliteWriterThread
+
+
+@final
+class SqlitePlanUnitOfWork:
+    """A project-scoped freeze adapter over the published state writer."""
+
+    def __init__(self, project_id: str, writer: SqliteWriterThread) -> None:
+        if not project_id or "\x00" in project_id:
+            raise ValueError("project_id must be a non-empty string")
+        self._project_id: str = project_id
+        self._writer: SqliteWriterThread = writer
+
+    @property
+    def project_id(self) -> str:
+        return self._project_id
+
+    async def freeze(
+        self,
+        plan_id: str,
+        actor: ActorRole,
+        items: tuple[FreezeContractItem, ...],
+        edges: tuple[PlanEdge, ...],
+    ) -> FrozenPlan:
+        return await self._writer.submit(
+            lambda connection: self._freeze(connection, plan_id, actor, items, edges),
+        )
+
+    def _freeze(
+        self,
+        connection: sqlite3.Connection,
+        plan_id: str,
+        actor: ActorRole,
+        items: tuple[FreezeContractItem, ...],
+        edges: tuple[PlanEdge, ...],
+    ) -> FrozenPlan:
+        plan = load_plan(connection, self._project_id, plan_id)
+        if plan is None:
+            raise AconsoleError(
+                code=ErrorCode.INVALID_PARAMS,
+                category=ErrorCategory.VALIDATION,
+                message=f"draft plan '{plan_id}' was not found in this project",
+                details={"check": "plan_scope", "plan_id": plan_id},
+            )
+        if plan.topology.phase == TopologyPhase.FROZEN:
+            return _snapshot(plan)
+        stamp = now_ms()
+        frozen = replace(
+            prepare_frozen_plan(plan, actor, items, edges),
+            frozen_at_epoch_ms=stamp,
+            updated_at_epoch_ms=stamp,
+        )
+        save_plan(connection, frozen, self._project_id)
+        return _snapshot(frozen)
+
+
+def _snapshot(plan: PlanAggregate) -> FrozenPlan:
+    return FrozenPlan(
+        topology=replace(plan.topology),
+        nodes=plan.nodes,
+        edges=plan.edges,
+        project_id=plan.project_id,
+        frozen_at_epoch_ms=plan.frozen_at_epoch_ms,
+    )
+
+
+__all__ = ["SqlitePlanUnitOfWork"]

@@ -31,6 +31,7 @@ from contracts.snapshot_dto import (
 from core.errors.aconsole_error import AconsoleError
 from core.errors.error_category import ErrorCategory
 from core.errors.error_code import ErrorCode
+from domain.enums.domain_enums import ActorRole
 
 
 class _EventRing(Protocol):
@@ -64,6 +65,7 @@ class _Principal:
 
     project_id: str
     actor_id: str = ""
+    actor: ActorRole = ActorRole.HUMAN
 
 
 @dataclass(frozen=True, slots=True)
