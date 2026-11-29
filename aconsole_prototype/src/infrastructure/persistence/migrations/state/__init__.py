@@ -7,7 +7,8 @@
 cache, and jobs. ``upgrade(path, "0005")`` keeps those rows and adds the
 code graph, the knowledge graph, quality runs, and the file FTS index.
 ``upgrade(path, "0006")`` keeps those rows and adds the deduplicated token
-usage ledger.
+usage ledger. ``upgrade(path, "0007")`` keeps those rows and adds the node
+version and lease boot id used by the D19 compare-and-set.
 """
 
 from infrastructure.persistence.migrations.state.upgrade import downgrade, upgrade

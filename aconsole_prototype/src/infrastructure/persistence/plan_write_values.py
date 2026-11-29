@@ -64,6 +64,8 @@ def node_values(node: PlanNode, now_ms: int) -> tuple[object, ...]:
         node.model_override,
         node.created_at_epoch_ms or now_ms,
         node.updated_at_epoch_ms or now_ms,
+        node.version,
+        node.lease_boot_id,
     )
 
 

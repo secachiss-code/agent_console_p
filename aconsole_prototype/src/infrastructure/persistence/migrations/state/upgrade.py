@@ -11,7 +11,8 @@ without rewriting rows from ``0003``. A second call leaves stored rows.
 ``upgrade(path, "0005")`` adds the code graph, the separate knowledge
 graph, quality runs, and the file FTS index without rewriting ``0004``.
 ``upgrade(path, "0006")`` adds the deduplicated token usage ledger without
-rewriting ``0005``.
+rewriting ``0005``. ``upgrade(path, "0007")`` adds the node version and lease
+boot id used by the D19 compare-and-set without rewriting ``0006``.
 """
 
 from __future__ import annotations

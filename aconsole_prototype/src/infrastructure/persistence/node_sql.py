@@ -1,0 +1,47 @@
+"""SQL used by the D19 node version compare-and-set.
+
+The scope read resolves ``plan_id`` inside the project selected by D15 before
+any write is bound. The update is one conditional statement. A lease-bound
+transition adds the fence predicate; a transition without a lease leaves it
+out, as the D19 contract requires. ``version = version + 1`` is the only
+version transition, so a stale caller can never move the row.
+"""
+
+from __future__ import annotations
+
+SELECT_PLAN_SCOPE = " ".join(
+    (
+        "SELECT plan_id FROM plan_topologies",
+        "WHERE plan_id = ? AND project_id = ?",
+    )
+)
+
+UPDATE_NODE_IF_VERSION = " ".join(
+    (
+        "UPDATE plan_nodes",
+        "SET status = ?, updated_at_epoch_ms = ?, version = version + 1",
+        "WHERE node_id = ? AND plan_id = ? AND version = ?",
+    )
+)
+
+UPDATE_NODE_IF_VERSION_AND_FENCE = " ".join(
+    (
+        "UPDATE plan_nodes",
+        "SET status = ?, updated_at_epoch_ms = ?, version = version + 1",
+        "WHERE node_id = ? AND plan_id = ? AND version = ? AND fence = ?",
+    )
+)
+
+SELECT_NODE_VERSION = " ".join(
+    (
+        "SELECT version, fence FROM plan_nodes",
+        "WHERE node_id = ? AND plan_id = ?",
+    )
+)
+
+__all__ = [
+    "SELECT_NODE_VERSION",
+    "SELECT_PLAN_SCOPE",
+    "UPDATE_NODE_IF_VERSION",
+    "UPDATE_NODE_IF_VERSION_AND_FENCE",
+]

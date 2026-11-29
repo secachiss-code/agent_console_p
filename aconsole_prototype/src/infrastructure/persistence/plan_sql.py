@@ -3,7 +3,9 @@
 The topology is selected together with its nodes and edges. Edge selection
 starts from rows that touch this plan, so a row with one foreign endpoint is
 visible to the repository and can be rejected instead of silently ignored.
-Writes upsert the topology first, then the FK-dependent nodes and edges.
+Writes upsert the topology first, then the FK-dependent nodes and edges. The
+node upsert keeps the stored optimistic-lock version on conflict; only D19
+moves it.
 """
 
 from __future__ import annotations
@@ -50,9 +52,13 @@ NODE_COLUMNS = (
     "model_override",
     "created_at_epoch_ms",
     "updated_at_epoch_ms",
+    "version",
+    "lease_boot_id",
 )
 
 EDGE_COLUMNS = ("src_node_id", "dst_node_id", "kind")
+
+_NODE_PLACEHOLDERS = ", ".join("?" for _ in NODE_COLUMNS)
 
 SELECT_TOPOLOGY = " ".join(
     (
@@ -105,7 +111,7 @@ SAVE_NODE = " ".join(
     (
         "INSERT INTO plan_nodes (",
         ", ".join(NODE_COLUMNS),
-        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        f") VALUES ({_NODE_PLACEHOLDERS})",
         "ON CONFLICT(node_id) DO UPDATE SET",
         "plan_id = excluded.plan_id,",
         "parent_node_id = excluded.parent_node_id,",
@@ -130,7 +136,8 @@ SAVE_NODE = " ".join(
         "accepted_report_ref = excluded.accepted_report_ref,",
         "superseded_by_node_id = excluded.superseded_by_node_id,",
         "model_override = excluded.model_override,",
-        "updated_at_epoch_ms = excluded.updated_at_epoch_ms",
+        "updated_at_epoch_ms = excluded.updated_at_epoch_ms,",
+        "lease_boot_id = excluded.lease_boot_id",
         "WHERE plan_nodes.plan_id = excluded.plan_id",
     )
 )

@@ -32,9 +32,7 @@ from infrastructure.persistence.plan_validation import (
 from infrastructure.persistence.plan_validation import (
     optional_integer as _optional_integer,
 )
-from infrastructure.persistence.plan_validation import (
-    optional_text as _optional_text,
-)
+from infrastructure.persistence.plan_validation import optional_text as _optional_text
 from infrastructure.persistence.plan_validation import (
     phase as _phase,
 )
@@ -176,6 +174,8 @@ def row_to_node(row: tuple[object, ...]) -> PlanNode:
         gate_profile=_gate_profile(row[10]),
         created_at_epoch_ms=_integer(row[24], "created_at_epoch_ms"),
         updated_at_epoch_ms=_integer(row[25], "updated_at_epoch_ms"),
+        version=_integer(row[26], "version"),
+        lease_boot_id=_optional_text(row[27], "lease_boot_id"),
     )
 
 
