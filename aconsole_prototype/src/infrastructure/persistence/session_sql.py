@@ -1,0 +1,50 @@
+"""SQL used by the D17 WorkSession repository.
+
+Both statements bind the session id and project id. The upsert updates an
+existing row only when the stored project id matches the aggregate, so one
+project cannot read or overwrite another project's session.
+"""
+
+from __future__ import annotations
+
+SELECT_SESSION = " ".join(
+    (
+        "SELECT session_id, project_id, title, worktree_path, status,",
+        "writer_tab_id, workspace_removed, is_isolated_worker, base_ref_oid",
+        "FROM work_sessions WHERE session_id = ? AND project_id = ?",
+    )
+)
+
+SAVE_SESSION = " ".join(
+    (
+        "INSERT INTO work_sessions (",
+        "session_id, project_id, title, worktree_path, status, writer_tab_id,",
+        "workspace_removed, is_isolated_worker, base_ref_oid, active_node_id,",
+        "created_at_epoch_ms, updated_at_epoch_ms)",
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)",
+        "ON CONFLICT(session_id) DO UPDATE SET",
+        "title = excluded.title,",
+        "worktree_path = excluded.worktree_path,",
+        "status = excluded.status,",
+        "writer_tab_id = excluded.writer_tab_id,",
+        "workspace_removed = excluded.workspace_removed,",
+        "is_isolated_worker = excluded.is_isolated_worker,",
+        "base_ref_oid = excluded.base_ref_oid,",
+        "updated_at_epoch_ms = excluded.updated_at_epoch_ms",
+        "WHERE work_sessions.project_id = excluded.project_id",
+    )
+)
+
+SESSION_COLUMNS = (
+    "session_id",
+    "project_id",
+    "title",
+    "worktree_path",
+    "status",
+    "writer_tab_id",
+    "workspace_removed",
+    "is_isolated_worker",
+    "base_ref_oid",
+)
+
+__all__ = ["SAVE_SESSION", "SELECT_SESSION", "SESSION_COLUMNS"]
