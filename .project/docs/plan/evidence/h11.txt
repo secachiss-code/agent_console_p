@@ -1,0 +1,83 @@
+H11 evidence: acquire the writer of an existing session
+
+environment
+python: 3.15.1
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+sqlite: 3.53.1 (state revision 0007, work_sessions from 0001)
+cwd: aconsole_prototype
+date: 2026-11-30
+
+artefacts
+src/application/use_cases/acquire_writer.py           git blob 50c30e5a6831b2af01e1df050dcb81d452ad37ed
+src/application/use_cases/acquire_writer_protocol.py  git blob f848d3fe141e396e32c1a812bee6e05bacac699c
+src/infrastructure/persistence/session_uow.py         git blob b6a391395a9e71090bf45b8c8a95e3ca6406550c
+src/infrastructure/persistence/session_writer_ops.py  git blob a23c033a3fb894846ce8d8e2a497ec0901db718d
+src/infrastructure/persistence/session_sql.py         git blob f64648ddb6026aab1f9b768939d411b8c33ece6c
+tests/acceptance/g6/test_h11.py                       git blob b57f4a4482f9a5b29b722f4128b9758949810090
+
+implementation
+- AcquireWriter.execute(principal, session_id, tab_id) validates a non-empty
+  session id and tab id, the principal project, and the authenticated tab
+  before the writer is called. A foreign project raises INGEST_UNAUTHORIZED;
+  a payload tab that differs from principal.tab_id raises INGEST_TAB_MISMATCH.
+- SqliteSessionUnitOfWork uses the published project writer. One BEGIN
+  IMMEDIATE transaction loads the WorkSession with D17 load_session, captures
+  the current owner, calls WorkSession.acquire_writer, and persists the owner
+  with a guarded UPDATE. The callback never commits.
+- The guarded UPDATE binds (session_id, project_id), requires an active row,
+  and matches the previous owner with SQLite null-safe IS. A stale read that
+  lost the owner therefore changes zero rows.
+- A free worktree is claimed by the first committed acquire. The second
+  concurrent acquire re-reads the owner and raises the existing WORKTREE_BUSY
+  with details.owner_tab_id naming the winner.
+- A repeat by the current owner returns WriterState without issuing an UPDATE,
+  so updated_at_epoch_ms stays unchanged and no second row can appear.
+- A guarded miss is reconciled from the stored row: a new owner produces
+  WORKTREE_BUSY with that owner, an archived session produces
+  NODE_TRANSITION_INVALID, and an identical owner is idempotent. An unknown
+  session or project scope raises INVALID_PARAMS without creating a row.
+- The result WriterState carries session_id, project_id, committed
+  writer_tab_id, and SessionStatus; owner_tab_id aliases the busy owner.
+- The H11 ports live in acquire_writer_protocol.py (_protocol.py granularity
+  exemption) and are re-exported from acquire_writer.py for H12 and T11.
+
+commands and results
+source ../.venv/bin/activate
+python -m pytest tests/acceptance/g6/test_h11.py -q
+exit: 0
+tests: 3 passed
+
+python -m pytest tests/acceptance/g6 -q
+exit: 0
+tests: 17 passed
+
+python -m pytest -p no:warnings
+exit: 0
+tests: 277 passed (one expected sqlcipher3 GIL warning)
+
+ruff check <H11 src files> tests/acceptance/g6/test_h11.py
+exit: 0
+All checks passed.
+
+ruff format --check <H11 src files> tests/acceptance/g6/test_h11.py
+exit: 0
+7 files already formatted
+
+basedpyright <H11 src files> tests/acceptance/g6/test_h11.py
+exit: 0
+0 errors, 0 warnings, 0 notes
+
+basedpyright (whole project)
+exit: 0
+0 errors, 0 warnings, 0 notes
+
+lint-imports
+exit: 0
+Contracts: 2 kept, 0 broken.
+
+repository-wide notes
+- python scripts/check_no_raw_sql.py exit 0.
+- python scripts/check_no_js.py exit 0.
+- python scripts/check_granularity.py still exits 1 on pre-existing findings;
+  none of the H11 files are listed after moving ports to
+  acquire_writer_protocol.py and the guarded UPDATE to session_writer_ops.py.

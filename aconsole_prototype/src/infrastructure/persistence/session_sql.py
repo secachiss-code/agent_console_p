@@ -35,6 +35,15 @@ SAVE_SESSION = " ".join(
     )
 )
 
+UPDATE_WRITER_IF_OWNER = " ".join(
+    (
+        "UPDATE work_sessions",
+        "SET writer_tab_id = ?, updated_at_epoch_ms = ?",
+        "WHERE session_id = ? AND project_id = ? AND status = 'active'",
+        "AND writer_tab_id IS ?",
+    )
+)
+
 SESSION_COLUMNS = (
     "session_id",
     "project_id",
@@ -47,4 +56,9 @@ SESSION_COLUMNS = (
     "base_ref_oid",
 )
 
-__all__ = ["SAVE_SESSION", "SELECT_SESSION", "SESSION_COLUMNS"]
+__all__ = [
+    "SAVE_SESSION",
+    "SELECT_SESSION",
+    "SESSION_COLUMNS",
+    "UPDATE_WRITER_IF_OWNER",
+]
