@@ -9,6 +9,8 @@ code graph, the knowledge graph, quality runs, and the file FTS index.
 ``upgrade(path, "0006")`` keeps those rows and adds the deduplicated token
 usage ledger. ``upgrade(path, "0007")`` keeps those rows and adds the node
 version and lease boot id used by the D19 compare-and-set.
+``upgrade(path, "0008")`` keeps those rows and adds durable operation replays
+used by H23 to return one session id for one request.
 """
 
 from infrastructure.persistence.migrations.state.upgrade import downgrade, upgrade

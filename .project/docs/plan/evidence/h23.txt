@@ -1,0 +1,99 @@
+H23 evidence: register a project session exactly once
+
+environment
+python: 3.15.1
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+sqlite: 3.54.1 (state revision 0008, work_sessions from 0001)
+cwd: aconsole_prototype
+date: 2026-12-01
+
+artefacts
+src/application/use_cases/create_session.py                      git blob f674b18b939ed920c3064e4825a97c57b31e9100
+src/application/use_cases/create_session_protocol.py             git blob ae536ecf62860150e80fbb2ba6985e0ec0c19552
+src/infrastructure/persistence/session_create_uow.py             git blob 9a8882ebc31f139b87af45583a5358850ae65a9f
+src/infrastructure/persistence/session_create_support.py         git blob 80ce50795aa304db02ea1e091bf53055f262569f
+src/infrastructure/persistence/replay_store.py                   git blob e9519b08687efa271b744d06444956c5173ee606
+src/infrastructure/persistence/agent_profile_store.py            git blob 2f06984abb40d218759c651723733af81c169ff2
+src/infrastructure/persistence/worktree_preparer.py              git blob dd42e81f50b04bf0e752f0eb6faea0d059ecd24b
+src/infrastructure/persistence/migrations/state/versions/0008_session_replays.py
+                                                                 git blob d5ecad3e3008ff9371248763161df506d9951bcd
+tests/acceptance/g6/test_h23.py                                  git blob ae2e6b4a8e107c63de2a7b4eb65526b899d41f4d
+
+implementation
+- CreateSession.execute(principal, request_id, title, profile_id) validates a
+  non-empty request id, title, and profile id, the principal project, and the
+  agent profile registry before the writer is called. A foreign project raises
+  INGEST_UNAUTHORIZED; an unknown profile raises INVALID_PARAMS with
+  details.check = "profile".
+- The project root comes from D23 ProjectRegistryStore.find(principal,
+  project_id). The principal carries the verified project_ids set, so the store
+  refuses an id outside the access context before any writer call.
+- State revision 0008 adds operation_replays with primary key
+  (operation, scope_key, request_id), request_digest, outcome_json, and
+  created_at_epoch_ms. The scope key is a canonical JSON tuple of project id
+  and actor id; the digest is SHA-256 of canonical JSON {title, profile_id}.
+- SqliteSessionCreateUnitOfWork first commits the reservation: a new request
+  stores a minted ses_ id and published=false; an existing request with the
+  same digest reuses that id, and a different digest raises INVALID_PARAMS
+  with details.check = "request_digest".
+- The workspace directory is prepared after the reservation commits and before
+  the work_sessions row is published. A preparation failure removes only the
+  directory for the reserved session id and leaves the reservation, so a retry
+  resumes with the same session id.
+- Publication re-reads the reserved session inside the writer transaction. A
+  concurrent or restarted repeat sees the existing row and returns its
+  snapshot, so one request id produces one work_sessions row.
+- The same external request id in another project has a different replay scope
+  and a different project writer, so it creates that project's own session and
+  never returns the first project's session.
+- The H23 ports live in create_session_protocol.py (_protocol.py granularity
+  exemption) and are re-exported from create_session.py. The writer flow,
+  outcome JSON mapping, and refusals are split into session_create_uow.py and
+  session_create_support.py to keep each file under the granularity limit.
+
+commands and results
+source ../.venv/bin/activate
+python -m pytest tests/acceptance/g6/test_h23.py -q
+exit: 0
+tests: 4 passed
+
+python -m pytest tests/acceptance/g6 tests/acceptance/g2/test_d17.py tests/acceptance/g2/test_d23.py -q
+exit: 0
+tests: 27 passed
+
+python -m pytest tests -q
+exit: 0
+tests: 281 passed (one expected sqlcipher3 GIL warning)
+
+ruff check src tests scripts main.py
+exit: 0
+All checks passed.
+
+ruff format --check <H23 src files and test>
+exit: 0
+9 files already formatted
+
+basedpyright <H23 src files and test>
+exit: 0
+0 errors, 0 warnings, 0 notes
+
+basedpyright (whole project)
+exit: 0
+0 errors, 0 warnings, 0 notes
+
+lint-imports
+exit: 0
+Contracts: 2 kept, 0 broken.
+
+python scripts/check_no_raw_sql.py
+exit: 0
+
+python scripts/check_no_js.py
+exit: 0
+
+repository-wide notes
+- python scripts/check_granularity.py still exits 1 on pre-existing findings;
+  none of the H23 files are listed. The new unit of work is 167 lines and the
+  support module is 121 lines.
+- The test opens the real SQLCipher settings registry, the real D23 lookup,
+  and the real state database, so sqlcipher3 emits its expected GIL warning.

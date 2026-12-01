@@ -13,6 +13,8 @@ graph, quality runs, and the file FTS index without rewriting ``0004``.
 ``upgrade(path, "0006")`` adds the deduplicated token usage ledger without
 rewriting ``0005``. ``upgrade(path, "0007")`` adds the node version and lease
 boot id used by the D19 compare-and-set without rewriting ``0006``.
+``upgrade(path, "0008")`` adds durable operation replays used by H23 without
+rewriting ``0007``.
 """
 
 from __future__ import annotations
