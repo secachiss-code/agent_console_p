@@ -64,6 +64,18 @@ def load_plan(
     return plan
 
 
+def load_topology(
+    connection: sqlite3.Connection,
+    project_id: str,
+    plan_id: str,
+) -> PlanAggregate | None:
+    """Read only the plan topology row, without loading its nodes or edges."""
+    topology_row = one(connection, SELECT_TOPOLOGY, (plan_id, project_id))
+    if topology_row is None:
+        return None
+    return assemble_plan(topology_row, (), ())
+
+
 @final
 class PlanRepository:
     """A project-scoped reader with an explicitly supplied write connection."""
@@ -130,6 +142,7 @@ __all__ = [
     "assemble_plan",
     "edge_values",
     "load_plan",
+    "load_topology",
     "node_values",
     "now_ms",
     "row_to_edge",

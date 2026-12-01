@@ -52,6 +52,20 @@ def save_plan(
         _write_one(connection, SAVE_EDGE, edge_values(edge))
 
 
+def save_topology(
+    connection: sqlite3.Connection,
+    plan: PlanAggregate,
+    project_id: str | None = None,
+) -> None:
+    """Upsert only the topology row; the stored frozen graph stays untouched."""
+    project = plan.project_id if project_id is None else project_id
+    if not project:
+        raise sqlite3.IntegrityError("plan topology.project_id must be text")
+    if plan.project_id and plan.project_id != project:
+        raise sqlite3.IntegrityError("plan topology belongs to another project")
+    _write_one(connection, SAVE_TOPOLOGY, topology_values(plan, project, now_ms()))
+
+
 def _ordered_nodes(nodes: Sequence[PlanNode], plan_id: str) -> list[PlanNode]:
     by_id: dict[str, PlanNode] = {}
     children: dict[str | None, list[PlanNode]] = {}
@@ -120,4 +134,4 @@ def _write_one(connection: sqlite3.Connection, sql: str, values: tuple[object, .
         raise sqlite3.IntegrityError("plan graph row belongs to another project")
 
 
-__all__ = ["save_plan"]
+__all__ = ["save_plan", "save_topology"]

@@ -1,10 +1,11 @@
-"""SQLite unit of work for the H01 plan freeze.
+"""SQLite unit of work for the H01 freeze and the H10 plan extension.
 
 The writer serializes the draft read, the domain freeze, the topology/node
-upsert, and the edge replacement in one ``BEGIN IMMEDIATE`` transaction. The
-application never commits: :class:`SqliteWriterThread` commits after the
-callback returns and rolls the whole graph back when any row, including the
-last edge, fails.
+upsert, and the edge replacement in one ``BEGIN IMMEDIATE`` transaction. A
+manual extension reads only the topology row and updates the growth counter in
+place, leaving the frozen graph untouched. The application never commits:
+:class:`SqliteWriterThread` commits after the callback returns and rolls the
+whole change back when any statement fails.
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ from typing import final
 
 from application.use_cases.draft_graph_dto import DraftEdge, DraftNode, DraftReceipt
 from application.use_cases.freeze_plan import FrozenPlan, prepare_frozen_plan
+from application.use_cases.plan_addition_dto import AdditionReceipt
 from core.errors.aconsole_error import AconsoleError
 from core.errors.error_category import ErrorCategory
 from core.errors.error_code import ErrorCode
@@ -23,15 +25,15 @@ from domain.entities.plan_aggregate import PlanAggregate
 from domain.entities.plan_edge import PlanEdge
 from domain.enums.domain_enums import ActorRole, TopologyPhase
 from infrastructure.persistence.plan_draft_ops import save_draft_if_current
-from infrastructure.persistence.plan_repository import load_plan
+from infrastructure.persistence.plan_repository import load_plan, load_topology
 from infrastructure.persistence.plan_validation import now_ms
-from infrastructure.persistence.plan_writer import save_plan
+from infrastructure.persistence.plan_writer import save_plan, save_topology
 from infrastructure.persistence.sqlite_writer_thread import SqliteWriterThread
 
 
 @final
 class SqlitePlanUnitOfWork:
-    """A project-scoped freeze adapter over the published state writer."""
+    """A project-scoped plan adapter over the published state writer."""
 
     def __init__(self, project_id: str, writer: SqliteWriterThread) -> None:
         if not project_id or "\x00" in project_id:
@@ -52,6 +54,22 @@ class SqlitePlanUnitOfWork:
     ) -> FrozenPlan:
         return await self._writer.submit(
             lambda connection: self._freeze(connection, plan_id, actor, items, edges),
+        )
+
+    async def register_manual_addition(
+        self,
+        plan_id: str,
+        actor: ActorRole,
+        count: int,
+    ) -> AdditionReceipt:
+        """Apply and persist one frozen-plan growth in the project writer."""
+        return await self._writer.submit(
+            lambda connection: self._register_manual_addition(
+                connection,
+                plan_id,
+                actor,
+                count,
+            ),
         )
 
     async def save_draft_if_current(
@@ -90,12 +108,7 @@ class SqlitePlanUnitOfWork:
     ) -> FrozenPlan:
         plan = load_plan(connection, self._project_id, plan_id)
         if plan is None:
-            raise AconsoleError(
-                code=ErrorCode.INVALID_PARAMS,
-                category=ErrorCategory.VALIDATION,
-                message=f"draft plan '{plan_id}' was not found in this project",
-                details={"check": "plan_scope", "plan_id": plan_id},
-            )
+            raise _plan_not_found(plan_id)
         if plan.topology.phase == TopologyPhase.FROZEN:
             return _snapshot(plan)
         stamp = now_ms()
@@ -106,6 +119,38 @@ class SqlitePlanUnitOfWork:
         )
         save_plan(connection, frozen, self._project_id)
         return _snapshot(frozen)
+
+    def _register_manual_addition(
+        self,
+        connection: sqlite3.Connection,
+        plan_id: str,
+        actor: ActorRole,
+        count: int,
+    ) -> AdditionReceipt:
+        plan = load_topology(connection, self._project_id, plan_id)
+        if plan is None:
+            raise _plan_not_found(plan_id)
+        plan.topology.register_manual_addition(actor, count=count)
+        updated = replace(plan, updated_at_epoch_ms=now_ms())
+        save_topology(connection, updated, self._project_id)
+        topology = updated.topology
+        return AdditionReceipt(
+            plan_id=topology.plan_id,
+            phase=topology.phase,
+            baseline_nodes=topology.baseline_nodes,
+            gross_added=topology.gross_added,
+            applied_count=count,
+            growth_limit_ratio=topology.growth_limit_ratio,
+        )
+
+
+def _plan_not_found(plan_id: str) -> AconsoleError:
+    return AconsoleError(
+        code=ErrorCode.INVALID_PARAMS,
+        category=ErrorCategory.VALIDATION,
+        message=f"draft plan '{plan_id}' was not found in this project",
+        details={"check": "plan_scope", "plan_id": plan_id},
+    )
 
 
 def _snapshot(plan: PlanAggregate) -> FrozenPlan:
