@@ -40,6 +40,16 @@ CLAIM_NEXT = " ".join(
 
 SELECT_JOB = " ".join((f"SELECT {', '.join(JOB_COLUMNS)} FROM async_jobs WHERE job_id = ?",))
 
+INSERT_QUEUED = " ".join(
+    (
+        "INSERT INTO async_jobs (",
+        "job_id, kind, ref_id, status, progress_pct, stage_label,",
+        "result_json, error_json, created_at_epoch_ms, updated_at_epoch_ms)",
+        "VALUES (?, ?, ?, 'queued', 0, ?, NULL, NULL, ?, ?)",
+        f"RETURNING {', '.join(JOB_COLUMNS)}",
+    )
+)
+
 COMPLETE_RUNNING = " ".join(
     (
         "UPDATE async_jobs SET",
@@ -50,4 +60,4 @@ COMPLETE_RUNNING = " ".join(
     )
 )
 
-__all__ = ["CLAIM_NEXT", "COMPLETE_RUNNING", "JOB_COLUMNS", "SELECT_JOB"]
+__all__ = ["CLAIM_NEXT", "COMPLETE_RUNNING", "INSERT_QUEUED", "JOB_COLUMNS", "SELECT_JOB"]

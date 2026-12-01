@@ -1,0 +1,128 @@
+K04 evidence: create exactly one research job per request id and digest
+
+environment
+python: 3.15.1 (free-threaded build)
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+sqlite: state revision 0009 (async_jobs from 0004, operation_replays from 0008)
+cwd: aconsole_prototype
+date: 2026-12-01
+
+artefacts
+src/application/use_cases/submit_research.py              git blob 9ea2bef5f6132ef5a57db09640ba76512aedeb12
+src/application/use_cases/submit_research_dto.py          git blob 65833ab8cabbaeec30ea495230059e3b5d8f30ea
+src/application/use_cases/submit_research_protocol.py     git blob da4f735d473b0b2a4abe225422b5c4d9506a0ce3
+src/application/use_cases/submit_research_validation.py   git blob 50ac31e3eb048f4fd3b1a6d58802212c60bd814a
+src/infrastructure/persistence/research_job_store.py      git blob 4c6a7828b7a054803fb0939e853ac9ffb9ee874d
+src/infrastructure/persistence/queued_job_insert.py       git blob afc48a85da0b911dd15b0056cd05580a22b7d1f7
+src/infrastructure/persistence/job_sql.py                 git blob e1e4bf3f50fc87c52c7031b1334e992cf8e2df79
+tests/acceptance/g5/test_k04.py                           git blob 720c94c28b3af982ffa035acec2bdb4f7e1998b3
+
+implementation
+- SubmitResearch.submit(principal, request_id, request) validates the
+  confirmed project, the request id, and every exportable field before the
+  writer is called. A foreign principal or a writer bound to another project
+  raises INGEST_UNAUTHORIZED before any job row exists.
+- K03 redact_export receives the full tuple of exportable fields and the
+  explicit secret values. Only RedactedExport.fields and its replacement count
+  continue. The digest is SHA-256 over canonical JSON
+  {version: research.submit.v1, fields, mode, focus}, so two requests are
+  identical only when their redacted payloads are identical.
+- SqliteResearchJobUnitOfWork submits one callback to the published
+  SqliteWriterThread. That callback reads operation_replays by
+  operation=research.submit and a canonical JSON scope [project_id]. An
+  existing row with the same digest returns its stored job_id. A different
+  digest raises INVALID_PARAMS with details.check=request_digest, matching H23,
+  and writes nothing.
+- A new request inserts the operation_replays row and one queued async_jobs row
+  in the same BEGIN IMMEDIATE / COMMIT. The job kind is perplexity_deep, ref_id
+  is the external request id, status is queued, progress is 0, and the stage
+  label is queued. A failure of either insert rolls both back.
+- The worker port is called only after create_once returns, so the job is
+  already committed. It receives ResearchTask with RedactedRequest only. The
+  mock worker claims the queued row through D22 claim_next_async before calling
+  the fake provider; the second submit has created=false and starts no worker.
+- SubmissionDiagnostics carries job id, project id, request id, replacement
+  count, field count, and UTF-8 byte count. It never carries field text or a
+  secret value.
+- Existing files stay within the one-class and 200-line limits: the use case is
+  172 lines, the DTO is 124, the protocol is 79, validation is 80, the SQLite
+  store is 194, and the queued insert is 67 lines.
+
+commands and results
+source ../.venv/bin/activate
+python -m pytest tests/acceptance/g5/test_k04.py -q
+exit: 0
+tests: 4 passed
+
+python -m pytest tests/acceptance/g5 -q
+exit: 0
+tests: 10 passed (K01, K02, K03, K04)
+
+python -m pytest -q
+exit: 0
+all collected tests passed (one expected sqlcipher3 GIL warning)
+
+ruff check src tests scripts main.py
+exit: 0
+All checks passed.
+
+ruff format --check <K04 source files and test>
+exit: 0
+8 files already formatted
+
+basedpyright
+exit: 0
+0 errors, 0 warnings, 0 notes
+
+lint-imports
+exit: 0
+Contracts: 2 kept, 0 broken.
+
+python scripts/check_granularity.py
+exit: 1 for pre-existing files outside K04; no K04 file is reported.
+
+python scripts/check_no_raw_sql.py
+exit: 0
+
+python scripts/check_no_js.py
+exit: 0
+
+acceptance facts
+test_repeat_returns_one_job_one_provider_task_and_one_diagnostic_path
+- Two identical submits return one job id and one digest; the first returns
+  created=true and the second created=false.
+- Exactly one async_jobs row and one operation_replays row exist. The worker
+  starts once and the fake provider receives exactly one task.
+- The provider task contains [REDACTED] and the public field text, but neither
+  the sk- fixture token nor the explicit configuration secret. Every diagnostic
+  event also lacks both secrets; replacements >= 2 and byte_count equals the
+  redacted field bytes.
+- The D22 claim moved the single row to running; kind=perplexity_deep and
+  ref_id=request_id.
+
+test_concurrent_repeats_return_one_job_and_one_task
+- Two submits race through asyncio.gather. Both return the same job id, exactly
+  one reports created=true, one async_jobs row and one replay row remain, and
+  the provider receives one task.
+
+test_same_request_id_with_another_digest_is_rejected
+- The first request creates the job. A second request with the same request id
+  but a changed field raises INVALID_PARAMS/VALIDATION with
+  details.check=request_digest. The error text contains neither fixture secret,
+  the job count stays 1, the replay count stays 1, and the provider still has
+  one task.
+
+test_same_request_id_in_another_project_has_its_own_job
+- The same external request id under another project has a separate state
+  database, a separate replay scope, and a different job id. Each project holds
+  exactly one queued job.
+
+handoff
+- K05 can import JobRef and load the research job by job_id from the returned
+  pointer; the payload is always RedactedRequest.
+- K06 can read the same job through the D22 poll path and expose the queued,
+  running, or terminal status plus Job.outcome.
+- K07, K08, and K09 receive the stable job id and may claim it through D22; the
+  job row and the replay pointer stay in one project state database.
+- K10 can reuse SubmitResearch's redaction and digest pattern for a review_diff
+  job, adding the new kind in its own migration.
