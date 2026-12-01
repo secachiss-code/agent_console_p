@@ -97,3 +97,42 @@ repository-wide notes
   support module is 121 lines.
 - The test opens the real SQLCipher settings registry, the real D23 lookup,
   and the real state database, so sqlcipher3 emits its expected GIL warning.
+
+re-verification
+date: 2026-12-01
+revision: 6de34dc (feat(G6 оркестрация): H23)
+environment: source ../.venv/bin/activate
+
+python -m pytest tests/acceptance/g6/test_h23.py -q
+exit: 0
+tests: 4 passed
+
+python -m pytest tests/acceptance/g6 tests/acceptance/g2/test_d17.py tests/acceptance/g2/test_d23.py -q
+exit: 0
+tests: 27 passed
+
+python -m pytest tests -q
+exit: 0
+tests: 281 passed (one expected sqlcipher3 GIL warning)
+
+ruff check <H23 src files and test>
+exit: 0
+All checks passed.
+
+ruff format --check <H23 src files and test>
+exit: 0
+8 files already formatted
+
+basedpyright <H23 src files and test>
+exit: 0
+0 errors, 0 warnings, 0 notes
+
+acceptance checks confirmed
+- two identical create requests return one session id and one work_sessions row;
+- a repeat after writer restart returns the same session id;
+- the same request id with a changed title raises INVALID_PARAMS and leaves the
+  published row unchanged;
+- the same external request id in another project creates that project's own
+  session and never returns the first project's session;
+- a failed worktree preparation cleans the partial directory and a retry
+  reuses the reserved session id.
