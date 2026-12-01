@@ -1,0 +1,113 @@
+K06 evidence: return the state of one research job
+
+environment
+python: 3.15.1 (free-threaded build)
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+sqlite: 3.53.1, state revision 0009
+cwd: aconsole_prototype
+date: 2026-12-01
+
+artefacts
+src/application/use_cases/poll_research_job.py              git blob 69f026e0935c3b105adcda6cebe1945a8ec09eee
+src/application/use_cases/poll_research_job_dto.py          git blob c8d53e0760697f433675d7db5bef1de595b207d8
+src/application/use_cases/poll_research_job_protocol.py     git blob 369a02db0189a4c537ece51ca9d9dd101fd3fb42
+src/application/use_cases/poll_research_job_safe.py         git blob 401f8002daaf9282d951a706215059b4e639af01
+src/infrastructure/persistence/research_job_reader.py      git blob 8ce7e62943d216f274e55a9b464fa447d12850fc
+tests/acceptance/g5/test_k06.py                             git blob b718da8b4b3d212d83bb4b09bb5aa6d6a0777632
+
+implementation
+- PollResearchJob(jobs).poll(principal, job_id) and the module-level
+  poll(principal, job_id, *, jobs=...) return ResearchJobView. execute is a
+  command-style alias. The reader may be sync or async; its result must be a
+  D22 Job.
+- The principal project is validated first, including project_ids when the
+  principal exposes an access set. The reader is also bound to one project; a
+  call for another project raises INGEST_UNAUTHORIZED before any row lookup.
+- A missing id, an id owned by another project's database, and an id of a
+  non-research kind all raise the same INVALID_PARAMS/details.check=job
+  refusal. The refusal text contains neither the job id nor an existence
+  signal.
+- ResearchJobView exposes job id, project id, request id, kind, D22 status,
+  ResearchState.queued/running/terminal, progress, stage, the typed
+  JobOutcome, and a SafeErrorSummary. terminal, action, action_required,
+  reason_code, and message are derived properties. Raw result_json and
+  error_json are not part of the view.
+- An outcome is exposed only for a terminal row. An error summary is exposed
+  only for a failed row. The stored error_json is parsed as JSON and reduced
+  to allow-listed code/message/retryable fields; a non-JSON failure becomes a
+  bounded generic summary. Action-required and retryable outcomes also become
+  a safe summary when no separate error_json exists.
+- Every returned string is redacted through K03's redact_export rules and
+  bounded to 2048 characters. A reader exception is converted to
+  POLICY_UNSUPPORTED/INFRA with a sanitized reason and no exception cause, so
+  a fake provider exception containing an API key cannot leak the key.
+- New files stay within the 200-line and one-public-class limits: poll use
+  case 158, DTO 93, protocol 51, safe projection 142, SQLite reader 43.
+  SqliteResearchJobReader reuses D22 poll_job and the project read pool.
+
+commands and results
+source ../.venv/bin/activate
+python -m pytest tests/acceptance/g5/test_k06.py -q
+exit: 0
+tests: 3 passed
+
+python -m pytest tests/acceptance/g5 tests/acceptance/g2/test_d22.py -q
+exit: 0
+tests: 22 passed
+
+python -m pytest -q
+exit: 0
+tests: 395 passed (one expected sqlcipher3 GIL warning)
+
+ruff check <K06 source files and test>
+exit: 0
+All checks passed.
+
+ruff format --check <K06 source files and test>
+exit: 0
+6 files already formatted
+
+basedpyright <K06 source files and test>
+exit: 0
+0 errors, 0 warnings, 0 notes
+
+lint-imports
+exit: 0
+Contracts: 2 kept, 0 broken.
+
+test evidence
+test_owner_reads_queued_running_terminal_and_safe_failures
+- A queued K04 job reads as state=queued, status=queued, progress=0,
+  stage=queued, outcome=None, error=None.
+- A claimed job reads as state=running with no outcome or error.
+- A completed job reads as terminal/succeeded with outcome.kind=complete and
+  no error.
+- An action-required job reads as terminal/failed with
+  action.kind=action_required, reason_code=provider_unauthorized, and a safe
+  message containing [REDACTED]; its derived error has the same safe code.
+- A failed job whose error_json is a fake provider exception with an sk- token
+  reads with code=RESEARCH_TIMEOUT, retryable=true, and a message containing
+  [REDACTED]. None of the five saved view repr payloads, outcome messages, or
+  error summaries contain the fixture token.
+- The view has no result_json or error_json attribute.
+
+test_foreign_ids_are_refused_without_revealing_existence
+- Project B reading project A's job id and an unknown id gets the same
+  INVALID_PARAMS error: same string and same details.check=job. The job id is
+  absent from the message.
+- Project B calling A's scoped reader is refused with
+  INGEST_UNAUTHORIZED/details.check=project before the lookup.
+- Project A can still read its own completed job as succeeded.
+
+test_fake_exception_with_a_token_is_sanitized
+- A fake reader raises RuntimeError containing the fixture sk- token. The poll
+  raises POLICY_UNSUPPORTED/details.check=job_read; the token is absent from
+  the error string and details, which contain [REDACTED], and the exception
+  has no cause.
+
+handoff
+- W12 can render ResearchJobView.state/status/progress/stage plus the safe
+  action reason without reading provider payloads.
+- T12 can bind the same poll call to the Lean MCP research status tool.
+- I22 can reuse the reader/authorization shape for gate jobs by changing the
+  required kind and receipt projection.
