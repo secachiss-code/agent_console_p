@@ -60,4 +60,19 @@ COMPLETE_RUNNING = " ".join(
     )
 )
 
-__all__ = ["CLAIM_NEXT", "COMPLETE_RUNNING", "INSERT_QUEUED", "JOB_COLUMNS", "SELECT_JOB"]
+START_QUEUED = " ".join(
+    (
+        "UPDATE async_jobs SET status = 'running', updated_at_epoch_ms = ?",
+        "WHERE job_id = ? AND status = 'queued'",
+        f"RETURNING {', '.join(JOB_COLUMNS)}",
+    )
+)
+
+__all__ = [
+    "CLAIM_NEXT",
+    "COMPLETE_RUNNING",
+    "INSERT_QUEUED",
+    "JOB_COLUMNS",
+    "SELECT_JOB",
+    "START_QUEUED",
+]
