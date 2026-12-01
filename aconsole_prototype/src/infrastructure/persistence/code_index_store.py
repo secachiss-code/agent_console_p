@@ -31,6 +31,13 @@ from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import cast, final
 
+from application.use_cases.search_code_index import (
+    CodeSearchHit as ApplicationCodeSearchHit,
+)
+from core.errors.aconsole_error import AconsoleError
+from core.errors.error_category import ErrorCategory
+from core.errors.error_code import ErrorCode
+
 _EDGE_KINDS: frozenset[str] = frozenset({"imports", "calls", "inherits", "project_ref"})
 _LANGUAGE_BY_SUFFIX: dict[str, str] = {
     ".py": "python",
@@ -272,11 +279,27 @@ def delete_file(
 
 @dataclass(frozen=True, slots=True)
 class CodeSearchHit:
-    """One bounded FTS match for the later I23 search use case."""
+    """One bounded FTS match for the I23 search use case."""
 
     path: str
     content_snippet: str
     rank: float
+    symbol_id: str = ""
+    project_id: str = ""
+
+
+_SEARCH_SQL = " ".join(
+    (
+        "SELECT path, content_snippet, bm25(files_fts) AS rank,",
+        "COALESCE((SELECT symbol_id FROM code_symbols",
+        "WHERE file_path = files_fts.path",
+        "ORDER BY line_start, symbol_id LIMIT 1), '') AS symbol_id",
+        "FROM files_fts",
+        "WHERE files_fts MATCH ?",
+        "AND path IN (SELECT path FROM code_files)",
+        "ORDER BY rank, path, symbol_id LIMIT ?",
+    )
+)
 
 
 def search_files(
@@ -286,31 +309,64 @@ def search_files(
     *,
     limit: int = 100,
 ) -> tuple[CodeSearchHit, ...]:
-    """Return bounded FTS matches, never more than 100 rows."""
+    """Return bounded, project-filtered FTS matches, never more than 100 rows.
+
+    The MATCH expression is one bound parameter. Only paths that still have a
+    confirmed ``code_files`` row participate, so the project filter applies
+    before ``LIMIT``. Ordering is total: rank, path, then the stable symbol id.
+    A malformed MATCH is translated into a validation error without echoing
+    the driver text or the raw query.
+    """
     _check_project(project_id)
     expression = query.strip()
     if not expression:
         raise ValueError("code index query must not be empty")
     if limit < 1:
         raise ValueError("code index limit must be positive")
-    rows = _all_rows(
-        connection,
-        " ".join(
-            (
-                "SELECT path, content_snippet, bm25(files_fts)",
-                "FROM files_fts WHERE files_fts MATCH ?",
-                "ORDER BY bm25(files_fts), path LIMIT ?",
-            )
-        ),
-        (expression, min(limit, 100)),
-    )
+    try:
+        rows = _all_rows(
+            connection,
+            _SEARCH_SQL,
+            (expression, min(limit, 100)),
+        )
+    except sqlite3.Error as error:
+        raise _search_error(project_id, error) from error
     return tuple(
         CodeSearchHit(
             path=str(row[0]),
             content_snippet=str(row[1]),
             rank=float(cast(float, row[2])),
+            symbol_id=str(row[3]),
+            project_id=project_id,
         )
         for row in rows
+    )
+
+
+def _search_error(project_id: str, error: sqlite3.Error) -> AconsoleError:
+    """Translate a driver failure without echoing the query or raw message."""
+    message = str(error).lower()
+    malformed = (
+        "fts5:" in message
+        or "unterminated string" in message
+        or "unknown special query" in message
+        or "syntax error" in message
+    )
+    if malformed:
+        return AconsoleError(
+            code=ErrorCode.INVALID_PARAMS,
+            category=ErrorCategory.VALIDATION,
+            message="Code index query is malformed",
+            hint="Pass a valid full-text expression",
+            details={"kind": "invalid_fts_query", "project_id": project_id},
+        )
+    return AconsoleError(
+        code=ErrorCode.CODEGRAPH_PARSE_ERROR,
+        category=ErrorCategory.INFRA,
+        message="Code index search failed",
+        retryable=True,
+        hint="Retry the search; the index was not modified",
+        details={"kind": "code_index_search_error", "project_id": project_id},
     )
 
 
@@ -381,6 +437,60 @@ class CodeIndexStore:
 
     def search(self, query: str, *, limit: int = 100) -> tuple[CodeSearchHit, ...]:
         return search_files(self._connection, self._project_id, query, limit=limit)
+
+
+@final
+class ProjectCodeIndex:
+    """Project-scoped I23 gateway over one confirmed ``state.db`` connection.
+
+    ``search`` accepts the project id from the application boundary and refuses
+    a different one before touching SQL. The returned records use the
+    application DTO, so the use case never depends on this module.
+    """
+
+    def __init__(self, connection: sqlite3.Connection, project_id: str) -> None:
+        _check_project(project_id)
+        self._connection = connection
+        self._project_id = project_id
+
+    @property
+    def connection(self) -> sqlite3.Connection:
+        return self._connection
+
+    @property
+    def project_id(self) -> str:
+        return self._project_id
+
+    def search(
+        self,
+        project_id: str,
+        query: str,
+        *,
+        limit: int = 100,
+    ) -> tuple[ApplicationCodeSearchHit, ...]:
+        """Return only this project's hits for ``query``."""
+        if project_id != self._project_id:
+            raise AconsoleError(
+                code=ErrorCode.SCOPE_VIOLATION,
+                category=ErrorCategory.SECURITY,
+                message=f"code index for {self._project_id} cannot read {project_id}",
+                details={"check": "project", "project_id": project_id},
+            )
+        return tuple(
+            ApplicationCodeSearchHit(
+                path=hit.path,
+                content_snippet=hit.content_snippet,
+                rank=hit.rank,
+                symbol_id=hit.symbol_id,
+                project_id=hit.project_id,
+            )
+            for hit in search_files(
+                self._connection,
+                self._project_id,
+                query,
+                limit=limit,
+            )
+        )
 
 
 def _replace(connection: sqlite3.Connection, path: str, parsed: FileIndex) -> None:
@@ -1067,6 +1177,7 @@ __all__ = [
     "CodeSearchHit",
     "CodeSymbol",
     "FileIndex",
+    "ProjectCodeIndex",
     "SymbolLike",
     "EdgeLike",
     "delete_file",

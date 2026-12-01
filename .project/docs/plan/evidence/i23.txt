@@ -1,0 +1,70 @@
+I23 evidence: bounded code-index search inside the confirmed project
+
+environment
+python: 3.15.1 (free-threaded build)
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+cwd: aconsole_prototype
+date: 2026-12-01
+
+artefacts
+src/application/use_cases/search_code_index.py       git blob 18dbc84da648d065ecb6e265ba494d963fce40d7
+src/infrastructure/persistence/code_index_store.py  git blob 894f831e5ec2112be7ee5394ea27453f54e1801c
+tests/acceptance/g7/test_i23.py                     git blob 30722a1253322f2f3e890e9eb85667e769d9b69a
+
+implementation
+- SearchCodeIndex.search(principal, query, limit) validates the confirmed
+  principal, a non-empty stripped query without NUL, and a positive integer
+  limit. A limit above 100 is accepted but capped at MAX_CODE_SEARCH_LIMIT=100.
+- The application reads only principal.project_id. If the principal also
+  exposes project_ids, the active project must be a member; otherwise the
+  call is refused with INGEST_UNAUTHORIZED before the index is touched.
+- The CodeIndex port is project-filtering: search(project_id, query, *, limit).
+  The use case passes one project id and one MATCH expression, never SQL text.
+- CodeSearchHit carries path, content_snippet, rank, symbol_id, and
+  project_id. Foreign project ids are dropped even if a broken adapter returns
+  them ahead of own rows. Results are de-duplicated by (path, symbol_id) and
+  ordered by (rank, path, symbol_id), then sliced to the bounded limit.
+- ProjectCodeIndex in code_index_store binds one confirmed state.db connection
+  to one project id. A different project id raises SCOPE_VIOLATION before SQL.
+  Its search_files query binds MATCH as a parameter, filters on the confirmed
+  code_files paths before LIMIT, and orders by bm25, path, stable symbol id.
+  It returns the application DTO, so application does not import infrastructure.
+- A malformed MATCH is translated into AconsoleError(INVALID_PARAMS,
+  VALIDATION, kind=invalid_fts_query) without echoing the raw query or driver
+  text. Any other driver failure becomes a retryable CODEGRAPH_PARSE_ERROR.
+
+independent test
+command: python -m pytest tests/acceptance/g7/test_i23.py -q
+result: 14 passed
+
+1. Two project databases are indexed. Project A holds 150 matching files and
+   the shared symbol; project B holds the same symbol in another path.
+2. A search from A with limit=150 returns exactly 100 rows, all tagged with A;
+   B's path is absent and a repeated call returns the identical tuple.
+3. Querying the shared symbol from A returns only A's src/shared.py; the same
+   symbol queried from B returns only B's src/foreign.py.
+4. A deliberately leaky gateway places a foreign row with rank -100 ahead of
+   120 own rows; the use case removes it and still returns 10 own rows.
+5. ProjectCodeIndex refuses a different project id with SCOPE_VIOLATION before
+   executing SQL.
+6. Malformed MATCH expressions (`"`, `batchtoken AND`, `NEAR(`) raise the typed
+   INVALID_PARAMS/VALIDATION error with kind=invalid_fts_query.
+7. Empty and NUL queries and non-positive/non-integer limits raise the typed
+   INVALID_PARAMS validation error before the index is called.
+
+regression and static proof
+command: python -m pytest tests/acceptance/g7 -q
+result: 72 passed (58 existing I01-I10 tests plus 14 I23 tests)
+command: ruff check + ruff format --check on the three changed files
+result: All checks passed; 3 files already formatted
+command: basedpyright on the three changed files
+result: 0 errors, 0 warnings, 0 notes
+command: lint-imports --config pyproject.toml
+result: 2 kept, 0 broken (285 files, 1216 dependencies)
+
+handoff
+- T12 can bind the code.search MCP tool to SearchCodeIndex with a
+  ProjectCodeIndex per confirmed project, or to any gateway with the same
+  search(project_id, query, *, limit) contract.
+- The bounded result set is deterministic and ready for a Lean MCP response;
+  callers never need to re-rank or re-filter by project.
