@@ -1,0 +1,60 @@
+I09 evidence: implementation edits do not invalidate the interface hash
+
+environment
+python: 3.15.1 (free-threaded build)
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+cwd: aconsole_prototype
+date: 2026-12-01
+
+artefacts
+src/application/context/interface_hash.py      git blob dd87070864798f56860582d40c11376e4e44577f
+src/application/context/__init__.py            git blob deeaa4cb001337149880120b0690f176a48de360
+tests/acceptance/g7/test_i09.py                git blob 8ca078f51ccddc2d5c2eeb08a43d66985cb9b25e
+
+implementation
+- hashes(source, signatures) hashes the exact source bytes: body_hash is
+  sha256(source).hexdigest(). A str input is encoded as UTF-8 once and the same
+  bytes feed the parser and the digest.
+- interface_hash is sha256 over canonical JSON of verified declarations. Each
+  declaration serializes qualname, parameters, annotations, defaults, and
+  exports. json.dumps uses sort_keys, compact separators, and ensure_ascii=False;
+  declarations are sorted by their complete canonical form, so input order does
+  not matter. Exports are sorted; parameter, annotation, and default order stays
+  as written because it is part of the callable contract.
+- Signature also accepts parser-friendly aliases (name/params/args/arguments,
+  types/annotation/returns/return_type, default_values, exported/public,
+  signature/declaration) and an explicit valid flag. Parser metadata such as
+  id, path, kind, and byte/line ranges is ignored, so a body edit cannot move
+  the interface digest.
+- A module whose bytes do not parse as Python (SyntaxError, ValueError, NUL)
+  returns interface_hash=None. It never manufactures an empty or matching
+  interface key. A declaration marked invalid has the same result.
+- InterfaceHashes is a named tuple with body_hash/interface_hash fields and
+  body/interface aliases, so both attribute access and tuple unpacking work.
+
+independent test
+command: python -m pytest tests/acceptance/g7/test_i09.py -q
+result: 6 passed
+
+1. Base greet, a body-only edit (return name.strip()), and a signature edit
+   (name: bytes) are the three revisions from index-cases.json.
+2. body_hash equals sha256 of each revision's raw bytes.
+3. The body edit changes only body_hash; interface_hash is unchanged.
+4. The signature edit changes both body_hash and interface_hash.
+5. Reversing a two-signature tuple leaves interface_hash unchanged.
+6. A syntactically broken greet has the expected body_hash but
+   interface_hash=None, which is never equal to the valid hit.
+
+regression and static proof
+command: python -m pytest tests/acceptance/g7 -q
+result: 52 collected, all passed (46 existing I01-I08 tests plus 6 I09 tests)
+command: ruff check src/application/context/interface_hash.py tests/acceptance/g7/test_i09.py
+result: All checks passed; ruff format --check clean
+command: basedpyright src/application/context/interface_hash.py tests/acceptance/g7/test_i09.py
+result: 0 errors, 0 warnings, 0 notes
+
+handoff
+- I13 can call hashes(raw_bytes, signatures) and reuse a cached neighbor
+  skeleton and its edges while interface_hash is unchanged.
+- Consumers must treat interface_hash=None as "no interface hit" and keep the
+  previous index generation for a broken revision.
