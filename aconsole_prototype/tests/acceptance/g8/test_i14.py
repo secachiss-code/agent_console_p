@@ -120,6 +120,21 @@ def test_empty_matcher_keeps_the_log_in_the_digest() -> None:
     )
 
 
+def test_one_shot_artifact_iterable_excludes_every_declared_path() -> None:
+    baseline = hash_state(_tree(), _ARTIFACTS)
+    extra = (
+        TreeEntry("reports/PL-2.md", "100644", "report-v1", "blob"),
+        TreeEntry("logs/b", "100644", "log-b", "blob"),
+    )
+    extended = _tree(extra=extra)
+    assert hash_state(extended, _ARTIFACTS) == baseline
+
+    artifacts = ("logs/", "reports/PL-2.md")
+    assert hash_state(extended, (path for path in artifacts)) == baseline
+    assert hash_state(extended, iter(artifacts)) == baseline
+    assert hash_state(extended, list(artifacts)) == baseline
+
+
 def test_canonical_wire_uses_length_prefixed_path_mode_kind_and_oid() -> None:
     entries = (
         TreeEntry("src/a\nb:c.py", "100644", "oid-a", "blob"),

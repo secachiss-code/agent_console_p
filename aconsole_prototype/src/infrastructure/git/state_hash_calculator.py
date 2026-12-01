@@ -281,7 +281,8 @@ def hash_state(
     and ties are broken by mode, object type, and OID. Artifacts declared in
     ``artifacts`` are removed by path components before hashing.
     """
-    included = (entry for entry in _tree_entries(entries) if not _matches(artifacts, entry.path))
+    matcher = _resolve(artifacts)
+    included = (entry for entry in _tree_entries(entries) if not _matches(matcher, entry.path))
     ordered = sorted(included, key=_sort_key)
 
     hasher = hashlib.sha256()
@@ -298,7 +299,7 @@ def is_declared_artifact(
     artifacts: ArtifactMatcher | Iterable[str] | object = (),
 ) -> bool:
     """Return whether ``path`` is excluded by the supplied artifact matcher."""
-    return _matches(artifacts, path)
+    return _matches(_resolve(artifacts), path)
 
 
 def _tree_entries(entries: Iterable[object]) -> Iterator[TreeEntry]:
@@ -380,6 +381,15 @@ def _matches(artifacts: object, path: str | bytes) -> bool:
             visit = cast("Callable[[str | bytes], object]", checker)
             return bool(visit(path))
     return _matcher(artifacts).matches(path)
+
+
+def _resolve(artifacts: object) -> object:
+    """Normalize declarations once, so a one-shot iterable is not consumed by
+    the first entry and a plain collection is not reparsed for every entry."""
+    for name in ("is_declared_artifact", "matches", "excludes"):
+        if callable(getattr(artifacts, name, None)):
+            return artifacts
+    return _matcher(artifacts)
 
 
 def _matcher(artifacts: object) -> ArtifactMatcher:

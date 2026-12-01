@@ -1,0 +1,73 @@
+I14 evidence: exclude declared artifacts from the tree state hash
+
+environment
+python: 3.15.1 (free-threading build)
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+cwd: aconsole_prototype
+date: 2026-12-01
+
+artefacts
+src/infrastructure/git/state_hash_calculator.py   git blob 2fb26b3d1c52fed73903f7aa587b38560fffb84f
+tests/acceptance/g8/test_i14.py                   git blob 7b036c3f06aaacad431428f21de454fd8c1f5d42
+
+implementation
+- hash_state(entries: Iterable[TreeEntry], artifacts: ArtifactMatcher) -> str
+  accepts the already fixed Git tree as path/mode/object type/OID records and
+  returns a lowercase SHA-256 hex digest. Adapters may also supply mappings or
+  objects with the fields path, mode, oid/digest/object_id/sha, and
+  kind/type/object_type/entry_type.
+- Every included entry contributes path, mode, object type, and OID. Entries
+  are sorted by UTF-8 path bytes (ties by mode, object type, and OID), so the
+  traversal order of a Git adapter cannot change the digest. Each field is
+  framed with an unsigned big-endian 32-bit length after the
+  ACONSOLE-TREE/1 newline marker. Newlines, colons, and non-ASCII bytes in a
+  path therefore cannot collide with a delimiter.
+- Artifact declarations are normalized into path components and matched by
+  whole components. "logs/" and "logs" both exclude logs/a and logs/deep/a,
+  but never logs2/a or src/logs/a. A file declaration such as
+  reports/PL-2.md excludes exactly that file, never reports/PL-2.md.bak or
+  reports/PL-2.mdx. Parent components are rejected with SCOPE_VIOLATION before
+  hashing, and matching never touches the filesystem.
+- The artifact matcher is resolved once per hash_state call. This fixes a
+  one-shot iterable being consumed by the first entry (which previously left
+  later matches in the digest) and keeps a plain collection from being
+  reparsed for every entry: O(F log F + B) time and O(F) memory.
+- The verified commit OID is not folded into the digest. A report-only commit
+  moves HEAD while the checked tree stays the same, so the receipt keeps the
+  verified OID as separate provenance; I15 can store both the state key and
+  that OID without invalidating the receipt.
+- ArtifactMatcher also builds from freeze contracts/nodes exposing
+  artifact_paths (from_freeze/from_artifact_paths) and exposes matches,
+  is_declared_artifact, and excludes; hash_state and is_declared_artifact
+  accept a matcher, an iterable of paths, or such an object.
+
+independent test
+command: python -m pytest tests/acceptance/g8/test_i14.py -q
+result: 10 passed
+
+1. With artifact scope logs/, changing logs/a keeps the key and changing src/a
+   changes it; changing logs2/a also changes it, so the scope is a component
+   boundary and not a string prefix.
+2. Path, mode, and object type all participate: a 100644 -> 100755 change, a
+   blob -> tree change, and an OID change each produce a different digest.
+3. Adding or changing reports/PL-2.md keeps the key. Adding or changing the
+   near-miss reports/PL-2.md.bak changes it, as does editing the contract test.
+4. Forward, reversed, and iterator traversal orders produce the same digest,
+   and a one-shot generator of artifact declarations excludes every declared
+   path, not only the first one.
+5. The canonical wire is recomputed independently in the test: SHA-256 over
+   ACONSOLE-TREE/1 plus length-prefixed path, mode, object type, and OID in
+   UTF-8-byte path order, including a path with a newline, a colon, and
+   Cyrillic text.
+6. An empty matcher leaves logs/a in the digest, and a freeze contract with
+   artifact_paths builds the matcher.
+
+regression
+command: python -m pytest tests/acceptance/g8 -q
+result: 40 passed
+command: python -m ruff check src/infrastructure/git/state_hash_calculator.py
+         tests/acceptance/g8/test_i14.py
+result: All checks passed
+command: python -m basedpyright src/infrastructure/git/state_hash_calculator.py
+         tests/acceptance/g8/test_i14.py
+result: 0 errors, 0 warnings, 0 notes
