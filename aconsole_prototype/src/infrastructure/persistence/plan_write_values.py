@@ -32,6 +32,7 @@ def topology_values(
         plan.frozen_at_epoch_ms,
         created,
         updated,
+        plan.topology.draft_revision,
     )
 
 

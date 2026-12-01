@@ -23,6 +23,7 @@ TOPOLOGY_COLUMNS = (
     "frozen_at_epoch_ms",
     "created_at_epoch_ms",
     "updated_at_epoch_ms",
+    "draft_revision",
 )
 
 NODE_COLUMNS = (
@@ -91,7 +92,7 @@ SAVE_TOPOLOGY = " ".join(
     (
         "INSERT INTO plan_topologies (",
         ", ".join(TOPOLOGY_COLUMNS),
-        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         "ON CONFLICT(plan_id) DO UPDATE SET",
         "project_id = excluded.project_id,",
         "title = excluded.title,",
@@ -102,7 +103,8 @@ SAVE_TOPOLOGY = " ".join(
         "contract_sha256 = excluded.contract_sha256,",
         "gates_sha256 = excluded.gates_sha256,",
         "frozen_at_epoch_ms = excluded.frozen_at_epoch_ms,",
-        "updated_at_epoch_ms = excluded.updated_at_epoch_ms",
+        "updated_at_epoch_ms = excluded.updated_at_epoch_ms,",
+        "draft_revision = excluded.draft_revision",
         "WHERE plan_topologies.project_id = excluded.project_id",
     )
 )

@@ -13,6 +13,7 @@ import sqlite3
 from dataclasses import replace
 from typing import final
 
+from application.use_cases.draft_graph_dto import DraftEdge, DraftNode, DraftReceipt
 from application.use_cases.freeze_plan import FrozenPlan, prepare_frozen_plan
 from core.errors.aconsole_error import AconsoleError
 from core.errors.error_category import ErrorCategory
@@ -21,6 +22,7 @@ from domain.entities.freeze_contract_item import FreezeContractItem
 from domain.entities.plan_aggregate import PlanAggregate
 from domain.entities.plan_edge import PlanEdge
 from domain.enums.domain_enums import ActorRole, TopologyPhase
+from infrastructure.persistence.plan_draft_ops import save_draft_if_current
 from infrastructure.persistence.plan_repository import load_plan
 from infrastructure.persistence.plan_validation import now_ms
 from infrastructure.persistence.plan_writer import save_plan
@@ -50,6 +52,32 @@ class SqlitePlanUnitOfWork:
     ) -> FrozenPlan:
         return await self._writer.submit(
             lambda connection: self._freeze(connection, plan_id, actor, items, edges),
+        )
+
+    async def save_draft_if_current(
+        self,
+        plan_id: str,
+        expected_revision: int,
+        nodes: tuple[DraftNode, ...],
+        edges: tuple[DraftEdge, ...],
+        *,
+        request_id: str,
+        request_digest: str,
+        actor_id: str,
+    ) -> DraftReceipt:
+        """Replay or commit one draft graph inside the project writer."""
+        return await self._writer.submit(
+            lambda connection: save_draft_if_current(
+                connection,
+                self._project_id,
+                plan_id,
+                expected_revision,
+                nodes,
+                edges,
+                request_id=request_id,
+                request_digest=request_digest,
+                actor_id=actor_id,
+            ),
         )
 
     def _freeze(

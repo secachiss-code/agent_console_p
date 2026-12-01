@@ -14,7 +14,8 @@ graph, quality runs, and the file FTS index without rewriting ``0004``.
 rewriting ``0005``. ``upgrade(path, "0007")`` adds the node version and lease
 boot id used by the D19 compare-and-set without rewriting ``0006``.
 ``upgrade(path, "0008")`` adds durable operation replays used by H23 without
-rewriting ``0007``.
+rewriting ``0007``. ``upgrade(path, "0009")`` adds the optimistic draft
+revision used by H24 without rewriting ``0008``.
 """
 
 from __future__ import annotations

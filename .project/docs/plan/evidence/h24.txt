@@ -1,0 +1,126 @@
+H24 evidence: save a valid draft plan graph once per expected revision
+
+environment
+python: 3.15.1
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+sqlite: 3.53.1 (state revision 0009, plan_topologies from 0001)
+cwd: aconsole_prototype
+date: 2026-12-01
+
+artefacts
+src/application/use_cases/save_draft_plan.py                      git blob 7157427b48b60fb67e5ee9d5b81a5c3ce73fd118
+src/application/use_cases/save_draft_plan_protocol.py             git blob 14fd42bc914e947c18111bfa524cd366c9ccf5de
+src/application/use_cases/save_draft_plan_validation.py           git blob e0da168ede2bcf9c11444a01c90aefb65221874a
+src/application/use_cases/draft_graph_dto.py                      git blob 773c1969d5afd271d7f8b1e8f87f3b6924270989
+src/application/use_cases/draft_graph_payload.py                  git blob 1ccc8ba201f9a5cc2137c3e218339ba34b8a703c
+src/infrastructure/persistence/plan_draft_ops.py                  git blob a25798fef2a25ef0cfd27c29d9dd691cc5211a29
+src/infrastructure/persistence/plan_draft_support.py              git blob 33f5fddcc4dd966b95e7811de8061ae09a385555
+src/infrastructure/persistence/plan_draft_outcome.py              git blob 4b69c0e42e817487d670013b7253905f28f633af
+src/infrastructure/persistence/plan_draft_uow.py                  git blob ca3b0043f9124948cea3dff150365faddd9d11d8
+src/infrastructure/persistence/plan_uow.py                        git blob 02a3fe6392923def616062ea8f9c865142ecce6d
+src/infrastructure/persistence/plan_sql.py                        git blob 464a5a4e845808dedecf2b49faf13ab7506eeccc
+src/infrastructure/persistence/plan_mappers.py                    git blob de22b36a81588567e883f774e7269cfab118350d
+src/infrastructure/persistence/plan_write_values.py               git blob 4c40852dbe5ba2a1ed363c563a937510c39d7429
+src/domain/entities/plan_topology.py                              git blob e926b52df64d92bc07bf328c22de4c9210ab068e
+src/infrastructure/persistence/migrations/state/versions/0009_plan_draft_revision.py
+                                                                 git blob ea2ffa54685b7f9468d2744b9a4e5745c4aa8f55
+src/infrastructure/persistence/migrations/state/__init__.py       git blob 14bb0d7c0c38ddd8874fb810cce6d2690d0c5c56
+src/infrastructure/persistence/migrations/state/upgrade.py        git blob d728a5ef8e60e23e2129359a69e83c2f09516dbe
+tests/acceptance/g6/test_h24.py                                   git blob 3d7d62836fef407ae84dd930ecb189f0098b22db
+
+implementation
+- SaveDraftPlan.execute(principal, plan_id, request_id, expected_revision,
+  draft) validates the principal project, the plan and request identities, and
+  a non-negative expected revision before the writer is called. A project
+  mismatch raises INGEST_UNAUTHORIZED with details.check = "project".
+- The draft is normalized first. Nodes are sorted by logical key, edges by
+  (source, target, kind), duplicate node keys and duplicate edges raise
+  INVALID_PARAMS, and GraphAlgorithms.validate_acyclic_tarjan rejects unknown
+  edge endpoints, dependency cycles, unknown parents, and parent cycles. No
+  row is read or written for a rejected candidate.
+- State revision 0009 adds plan_topologies.draft_revision INTEGER NOT NULL
+  DEFAULT 0 CHECK(draft_revision >= 0). PlanTopology, plan_sql.py,
+  plan_write_values.py, and plan_mappers.py carry the new column through the
+  existing D17/D18/D19 read and write paths.
+- SqlitePlanDraftUnitOfWork and SqlitePlanUnitOfWork.save_draft_if_current use
+  the published SqliteWriterThread. The callback first looks up
+  operation_replays for the operation plan.save_draft, the canonical JSON scope
+  [plan_id, actor_id], and the request id. A stored request with the same
+  SHA-256 digest returns its receipt before any revision comparison; a different
+  digest raises INVALID_PARAMS with details.check = "request_digest".
+- A new request loads the project-scoped plan, refuses a plan outside the
+  project with INVALID_PARAMS, refuses a non-DRAFT phase with PLAN_FROZEN, and
+  compares plan.topology.draft_revision with expected_revision. A mismatch
+  raises NODE_VERSION_CONFLICT with details.check = "draft_revision" and the
+  expected and current revisions.
+- Node ids are stable: an existing logical key keeps plan.nodes_by_key[key]
+  .node_id, a new key receives IdGenerator.node_id(). Submitted fields replace
+  the editable fields while created_at_epoch_ms and recovery fields stay from
+  the stored row. Edges map both endpoints to the same id table.
+- The new graph, draft_revision + 1, updated_at_epoch_ms, and the replay receipt
+  are written in one writer transaction. insert_replay runs before save_plan,
+  so a later node or edge failure rolls the replay reservation, the graph, and
+  the revision back together. The receipt stores the ordered (key, id) pairs,
+  the (source_id, target_id) edges, and the committed revision as canonical
+  JSON.
+- The protocol lives in save_draft_plan_protocol.py; payloads and validation
+  live in draft_graph_payload.py and save_draft_plan_validation.py; value
+  mapping, refusals, the receipt codec, and the replay-aware operation live in
+  plan_draft_support.py, plan_draft_outcome.py, and plan_draft_ops.py. Every
+  file stays under the 200-line granularity limit.
+
+commands and results
+source ../.venv/bin/activate
+python -m pytest tests/acceptance/g6/test_h24.py -q
+exit: 0
+tests: 4 passed
+
+python -m pytest tests/acceptance/g6 tests/acceptance/g2/test_d18.py tests/acceptance/g2/test_d19.py -q
+exit: 0
+tests: 37 passed
+
+python -m pytest tests -q
+exit: 0
+tests: 285 passed (one expected sqlcipher3 GIL warning)
+
+ruff check src tests scripts main.py
+exit: 0
+All checks passed.
+
+ruff format --check <H24 src files and test>
+exit: 0
+18 files already formatted
+
+basedpyright <H24 src files and test>
+exit: 0
+0 errors, 0 warnings, 0 notes
+
+basedpyright (whole project)
+exit: 0
+0 errors, 0 warnings, 0 notes
+
+lint-imports
+exit: 0
+Contracts: 2 kept, 0 broken.
+
+python scripts/check_no_raw_sql.py
+exit: 0
+
+python scripts/check_no_js.py
+exit: 0
+
+python scripts/check_granularity.py
+exit: 0 for every H24 file (save_draft_plan_validation.py is exactly 200 lines)
+
+acceptance checks confirmed
+- two authors that submit draft revision 1 produce exactly one revision 2 and
+  one NODE_VERSION_CONFLICT with details.check = "draft_revision";
+- a failure on the second node insert leaves the plan at revision 1 with no
+  second node, no edge, and no replay row; after dropping the fault the same
+  request applies exactly one graph;
+- a confirmed request repeated after closing and reopening the writer returns
+  the same node ids, edges, and revision without inserting another replay;
+- existing logical keys keep their stable node ids while new keys receive fresh
+  nod_ ids;
+- duplicate keys, unknown edge endpoints, dependency cycles, and stale draft
+  revisions are rejected before any graph write or replay insert.

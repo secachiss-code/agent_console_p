@@ -24,6 +24,7 @@ class PlanTopology:
     growth_limit_ratio: float = 0.20
     contract_sha256: str | None = None
     gates_sha256: str | None = None
+    draft_revision: int = 0
 
     def freeze(
         self,
