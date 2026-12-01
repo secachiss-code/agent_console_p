@@ -1,0 +1,89 @@
+I24 evidence: read a bounded line range inside the confirmed scope
+
+environment
+python: 3.15.1 (free-threaded build)
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+cwd: aconsole_prototype
+date: 2026-12-01
+
+artefacts
+src/application/use_cases/read_scoped_code.py       git blob c5be2f6fa6310e9e6dc7e929bbc4d39c8025b086
+src/infrastructure/index/scoped_file_reader.py      git blob a4b75c9aba914f2a4b50fda1f25c1630a978d269
+tests/acceptance/g7/test_i24.py                     git blob 28d260b5c9cc4e8b70aca2579a4190ee395e9744
+
+implementation
+- ReadScopedCode.read(principal, path, first_line, last_line, byte_cap)
+  returns CodeSlice. Principal supplies project_id, root, and scope. If the
+  principal also exposes project_ids, the active project must be a member; a
+  foreign project is refused before the reader is called.
+- Inputs are validated before I/O: path is a non-empty relative string without
+  NUL, backslash, or an absolute/home prefix. ScopePolicy.normalize_prefix
+  rejects every `..` component and yields the canonical relative path. first
+  and last are positive integers with first <= last; byte_cap is positive.
+- Scope is checked on the canonical path before the filesystem is touched.
+  PathSanitizer.within_root then resolves the candidate against principal.root
+  and rejects a symlink target outside the root. If resolution changes the
+  path, the resolved path is scope-checked again, so a symlink into another
+  in-root but out-of-scope subtree is refused.
+- The reader port ScopedCodeReader.read_lines(canonical_path, first_line,
+  last_line, byte_cap) is a root-bound scoped opener. ScopedFileReader, the
+  infrastructure adapter, re-checks the root with PathSanitizer, opens the
+  resolved file, streams selected lines in 8 KiB chunks, retains at most
+  byte_cap + 3 bytes, and cuts the prefix on a UTF-8 code-point boundary.
+  Skipped long lines are scanned chunk-by-chunk instead of being buffered.
+- Lines are 1-based and inclusive; the selected text keeps the source line
+  terminators. last_line is clamped to the file. A cap that shortens the range
+  sets truncated=True and never leaves a partial multibyte character.
+- A missing or unreadable file becomes a typed CODEGRAPH_PARSE_ERROR/INFRA with
+  kind=code_slice_read_error; invalid UTF-8 becomes
+  kind=code_slice_encoding_error. Scope refusals use SCOPE_VIOLATION: SECURITY
+  for an absolute/NUL/backslash path or a symlink escape, DOMAIN for a path
+  outside the declared component scope.
+
+independent test
+command: python -m pytest tests/acceptance/g7/test_i24.py -q
+result: 30 passed
+
+1. The allowed file src/pkg/module.py is read with lines 2..4 inclusive; the
+   exact text and lines are reproduced on a second identical call, and a range
+   past EOF is clamped to the last existing line.
+2. docs/notes.md (outside the ("src",) scope), `../outside.py`,
+   `src/../../outside.py`, an absolute path, a home path, and a backslash path
+   are refused with SCOPE_VIOLATION while the spy reader records zero calls.
+3. A NUL path is refused as INVALID_PARAMS before the spy is called; an empty
+   scope and a foreign project id are also refused before I/O.
+4. A symlink to a file outside the root and a symlinked directory outside the
+   root are refused with SCOPE_VIOLATION/SECURITY before the spy is called. A
+   symlink inside the root that targets docs/ (outside the declared scope) is
+   refused with SCOPE_VIOLATION/DOMAIN before the spy is called.
+5. UTF-8 caps 3, 4, 7, 8, 12, and 13 on an emoji line never split a character;
+   a 7-byte cap on Cyrillic returns "при" (6 bytes) and marks the slice
+   truncated. No replacement character appears.
+6. A selected line longer than one 8 KiB chunk is capped correctly, and a long
+   skipped line does not change the following line selection.
+7. Non-positive, bool, and non-integer ranges and a non-positive byte cap raise
+   the typed INVALID_PARAMS validation error before the reader is called.
+8. A missing file raises the typed INFRA error with
+   kind=code_slice_read_error.
+
+regression and static proof
+command: python -m pytest tests/acceptance/g7
+result: 102 passed (72 previous I01-I10/I23 tests plus 30 I24 tests)
+command: python -m pytest tests/unit tests/acceptance/g6
+result: 67 passed
+command: ruff check + ruff format --check on the three changed files
+result: All checks passed; 3 files already formatted
+command: basedpyright on the three changed files
+result: 0 errors, 0 warnings, 0 notes
+command: lint-imports --config pyproject.toml
+result: 2 kept, 0 broken (287 files, 1234 dependencies)
+
+handoff
+- T12 can bind the code.read MCP tool to
+  ReadScopedCode(ScopedFileReader(root)) using the ConfirmedCall fields
+  project_id, root, and scope; the method matches
+  read(principal, path, first_line, last_line, byte_cap) -> CodeSlice.
+- CodeSlice exposes path, first_line/last_line (also start_line/end_line), text
+  (also content), byte_count, truncated, lines, and is_empty. The handoff keeps
+  the application layer independent of infrastructure: only the port is in the
+  use case, while the scoped file opener stays in infrastructure.
