@@ -1,13 +1,14 @@
-"""SQLite unit of work for the H11 writer acquire.
+"""SQLite unit of work for the H11 writer acquire and the H12 release.
 
-The published writer serializes the session read, the domain acquire, and the
-guarded owner update in one ``BEGIN IMMEDIATE`` transaction. The application
-never commits: :class:`SqliteWriterThread` commits after the callback returns
-and rolls the update back when any statement fails.
+The published writer serializes the session read, the domain writer decision,
+and the guarded owner update in one ``BEGIN IMMEDIATE`` transaction. The
+application never commits: :class:`SqliteWriterThread` commits after the
+callback returns and rolls the update back when any statement fails.
 
 The update is keyed by the owner that was read, so a stale read cannot take a
 worktree from the tab that now owns it. A repeat by the current owner is a
-no-op and leaves ``updated_at_epoch_ms`` untouched.
+no-op and leaves ``updated_at_epoch_ms`` untouched. Release applies the same
+guard in reverse: a late release after a handoff leaves the new owner intact.
 """
 
 from __future__ import annotations
@@ -43,6 +44,26 @@ class SqliteSessionUnitOfWork:
         return await self._writer.submit(
             lambda connection: self._acquire(connection, session_id, tab_id),
         )
+
+    async def release(self, session_id: str, tab_id: str) -> WriterState:
+        return await self._writer.submit(
+            lambda connection: self._release(connection, session_id, tab_id),
+        )
+
+    def _release(
+        self,
+        connection: sqlite3.Connection,
+        session_id: str,
+        tab_id: str,
+    ) -> WriterState:
+        session = self._load(connection, session_id)
+        previous_owner = session.writer_tab_id
+        session.release_writer(tab_id)
+        if previous_owner != tab_id:
+            return _state(session)
+        if update_writer_if_owner(connection, session, previous_owner):
+            return _state(session)
+        return _state(self._load(connection, session_id))
 
     def _acquire(
         self,
