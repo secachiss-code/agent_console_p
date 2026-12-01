@@ -1,0 +1,104 @@
+H16 evidence: abort a frozen plan by operator command
+
+environment
+python: 3.15.1 free-threading build (Clang 23.1.3)
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+sqlite: 3.53.1 (state revision 0009)
+cwd: aconsole_prototype
+date: 2026-12-01
+
+artefacts
+src/application/use_cases/abort_plan.py                     git blob 7532a1bc675dc909aeed66ec205cf8355f772322
+src/application/use_cases/abort_plan_dto.py                 git blob 58c16d2025f2d3a4fac5b023442f2217116c0f31
+src/application/use_cases/abort_plan_protocol.py            git blob b4d3ba454891244872f012eb3aa873997bf37a6c
+src/infrastructure/persistence/plan_abort_ops.py            git blob 9337147fb5ba798ca474a7ac1b37ee671cc1f211
+src/infrastructure/persistence/plan_uow.py                  git blob 7443f40e5580365e3d36329631d59e206426da90
+src/infrastructure/persistence/plan_sql.py                  git blob cb3da0fb99428ccc103bb99693f0a9f0bc56cc90
+tests/acceptance/g6/test_h16.py                             git blob 6f2efe9fcf5bd35cb67c1a047170adf2c60be9d3
+
+implementation
+- AbortPlan.execute(principal, plan_id) validates a non-empty plan id, the
+  caller project, and a confirmed HUMAN actor before the writer is called.
+  A foreign project raises INGEST_UNAUTHORIZED with details.check = "project";
+  an agent or missing actor raises ROLE_FORBIDDEN with details.check = "actor".
+- The return value is the committed PlanPhase (a TopologyPhase alias). The
+  optional post-commit publisher receives the AbortedPlan receipt only when
+  the phase actually changed, so an already aborted plan adds no second audit.
+- SqlitePlanUnitOfWork.abort submits one writer callback. plan_abort_ops
+  loads the full plan, calls PlanTopology.abort(actor), cancels every active
+  claim, clears lease_id, lease_tab_id, lease_boot_id, and lease expiry, and
+  advances the stored fence. save_plan writes the topology and nodes in that
+  same transaction.
+- The same writer callback updates node_attempts rows of the plan from
+  "running" to "abandoned" with ended_at_epoch_ms and failure_reason
+  "plan_aborted". A failure in either half rolls the phase, fences, leases,
+  and attempt endings back together.
+- The publisher runs after the writer future completes, so external
+  cancellation and the audit observe the committed ABORTED phase. A publisher
+  is not called for a rejected agent or foreign-project request.
+
+commands and results
+source ../.venv/bin/activate
+python -m pytest tests/acceptance/g6/test_h16.py -q
+exit: 0
+tests: 1 passed
+
+python -m pytest tests/acceptance/g6 -q
+exit: 0
+tests: 30 passed (one expected sqlcipher3 GIL warning)
+
+python -m pytest tests -q
+exit: 0
+tests: 372 passed (one expected sqlcipher3 GIL warning)
+
+ruff check src tests scripts main.py
+exit: 0
+All checks passed.
+
+ruff format --check <H16 files and test>
+exit: 0
+7 files already formatted
+
+basedpyright <H16 files and test>
+exit: 0
+0 errors, 0 warnings, 0 notes
+
+basedpyright (whole project)
+exit: 0
+0 errors, 0 warnings, 0 notes
+
+lint-imports
+exit: 0
+Contracts: 2 kept, 0 broken.
+
+python scripts/check_no_raw_sql.py
+exit: 0
+
+python scripts/check_no_js.py
+exit: 0
+
+python scripts/check_granularity.py
+exit: 1 on the pre-existing project baseline; no finding names any H16 file
+(abort_plan.py 108 lines, DTO 30, ports 46, plan_abort_ops.py 126,
+plan_uow.py 180, plan_sql.py 192, test 360).
+
+acceptance checks confirmed
+- a frozen plan has one claimed leaf with fence 1, a live lease, and one
+  running node_attempts row before the abort;
+- an AGENT abort raises ROLE_FORBIDDEN and the writer journal stays empty, so
+  no row is written or committed and the post-commit audit count is 0;
+- a foreign project raises INGEST_UNAUTHORIZED with the same untouched state;
+- the operator abort returns TopologyPhase.ABORTED and leaves the stored
+  topology in ABORTED;
+- the claimed leaf becomes CANCELLED, loses lease_id, lease_tab_id,
+  lease_boot_id, and lease expiry, and its fence moves from 1 to 2; the
+  untouched root stays PENDING with fence 0;
+- the running attempt becomes ABANDONED with ended_at_epoch_ms and
+  failure_reason "plan_aborted"; a late append_step is refused with
+  NODE_TRANSITION_INVALID and adds no node_step_blocks row;
+- heartbeat with the old fence raises LEASE_EXPIRED (or the stale-fence
+  variant), so the old execution right is no longer accepted;
+- the post-commit audit runs exactly once, observes ABORTED on a fresh read,
+  and a repeated abort or a missing-plan request does not add another audit;
+- reopening the state database still shows ABORTED with a CANCELLED leaf and
+  an ABANDONED attempt.

@@ -163,9 +163,19 @@ SELECT_NODE_IDS = "SELECT node_id FROM plan_nodes WHERE plan_id = ?"
 
 DELETE_NODE = "DELETE FROM plan_nodes WHERE plan_id = ? AND node_id = ?"
 
+ABANDON_RUNNING_ATTEMPTS = " ".join(
+    (
+        "UPDATE node_attempts",
+        "SET status = ?, ended_at_epoch_ms = ?, failure_reason = ?",
+        "WHERE status = ?",
+        "AND node_id IN (SELECT node_id FROM plan_nodes WHERE plan_id = ?)",
+    )
+)
+
 DEFAULT_PLAN_GROWTH = 0.20
 
 __all__ = [
+    "ABANDON_RUNNING_ATTEMPTS",
     "DEFAULT_PLAN_GROWTH",
     "DELETE_NODE",
     "DELETE_PLAN_EDGES",

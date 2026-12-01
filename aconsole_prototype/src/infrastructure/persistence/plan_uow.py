@@ -1,11 +1,12 @@
-"""SQLite unit of work for the H01 freeze and the H10 plan extension.
+"""SQLite unit of work for the H01 freeze, H10 extension, and H16 abort.
 
 The writer serializes the draft read, the domain freeze, the topology/node
 upsert, and the edge replacement in one ``BEGIN IMMEDIATE`` transaction. A
 manual extension reads only the topology row and updates the growth counter in
-place, leaving the frozen graph untouched. The application never commits:
-:class:`SqliteWriterThread` commits after the callback returns and rolls the
-whole change back when any statement fails.
+place, leaving the frozen graph untouched. An operator abort moves the phase,
+revokes active leases and fences, and abandons running attempts in one commit.
+The application never commits: :class:`SqliteWriterThread` commits after the
+callback returns and rolls the whole change back when any statement fails.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ import sqlite3
 from dataclasses import replace
 from typing import final
 
+from application.use_cases.abort_plan_dto import AbortedPlan
 from application.use_cases.draft_graph_dto import DraftEdge, DraftNode, DraftReceipt
 from application.use_cases.freeze_plan import FrozenPlan, prepare_frozen_plan
 from application.use_cases.plan_addition_dto import AdditionReceipt
@@ -24,6 +26,7 @@ from domain.entities.freeze_contract_item import FreezeContractItem
 from domain.entities.plan_aggregate import PlanAggregate
 from domain.entities.plan_edge import PlanEdge
 from domain.enums.domain_enums import ActorRole, TopologyPhase
+from infrastructure.persistence.plan_abort_ops import abort_plan
 from infrastructure.persistence.plan_draft_ops import save_draft_if_current
 from infrastructure.persistence.plan_repository import load_plan, load_topology
 from infrastructure.persistence.plan_validation import now_ms
@@ -54,6 +57,17 @@ class SqlitePlanUnitOfWork:
     ) -> FrozenPlan:
         return await self._writer.submit(
             lambda connection: self._freeze(connection, plan_id, actor, items, edges),
+        )
+
+    async def abort(self, plan_id: str, actor: ActorRole) -> AbortedPlan:
+        """Abort the plan and revoke its live execution rights in one commit."""
+        return await self._writer.submit(
+            lambda connection: abort_plan(
+                connection,
+                self._project_id,
+                plan_id,
+                actor,
+            ),
         )
 
     async def register_manual_addition(
