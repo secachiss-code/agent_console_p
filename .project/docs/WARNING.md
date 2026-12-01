@@ -19,6 +19,18 @@
 
 На контракты и тесты T04 эти нарушения не влияют.
 
+## Гранулярность: карточка и общий baseline
+
+`check_granularity.py` всегда сканирует весь `src/` и не умеет ограничиваться файлами одной карточки. Поэтому его `exit 1` — это состояние общего baseline из раздела «Большие модули», а не автоматический признак нарушения в последней правке. Для приёмки карточки вывод проверки фильтруют по её файлам:
+
+```bash
+python scripts/check_granularity.py 2>&1 \
+  | grep -E 'register_plan_addition|plan_addition_dto|plan_uow|plan_repository|plan_writer' \
+  || true
+```
+
+H10 (коммит `9910670`) в общий список не попадает: `register_plan_addition.py` — 108 строк, protocol — 43, DTO — 32, `plan_uow.py` — 166, `plan_repository.py` — 153, `plan_writer.py` — 137. Тест `tests/acceptance/g6/test_h10.py` (264 строки) вне области скрипта: он проверяет только `src/`. Общий `exit 1` останется, пока не разобраны модули из таблицы выше; это же ограничение зафиксировано в `.project/docs/plan/evidence/h10.txt`.
+
 ## Окружение
 
 Активное окружение — CPython 3.15.1 free-threading (`3.15t`). Для индексатора зафиксированы `tree-sitter==0.27.0`, `tree-sitter-c-sharp==0.24.0`, `tree-sitter-rust==0.24.2` и `tree-sitter-typescript==0.23.2`. На PyPI для них нет готовых колёс с тегом `cp315t`: Rust, TypeScript и C# приходится собирать из sdist. Штатные `setup.py` этих пакетов включают `Py_LIMITED_API`/тег `abi3`, несовместимые с free-threaded сборкой, поэтому для установки в текущем окружении stable ABI был отключён вручную. Чистая переустановка на `3.15t` требует компилятора (`cc`) и той же правки сборочных настроек grammar-пакетов; иначе `uv`/`pip` не найдут совместимое колесо.
