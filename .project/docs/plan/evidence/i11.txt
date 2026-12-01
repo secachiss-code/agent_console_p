@@ -1,0 +1,71 @@
+I11 evidence: freeze a deterministic, cache-reusable prefix
+
+environment
+python: 3.15.1 (free-threaded build)
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+cwd: aconsole_prototype
+date: 2026-12-01
+
+artefacts
+src/application/context/prompt_cache_stabilizer.py   git blob 8ac38eae6a9476680e7746378e241cc5028c9cbb
+src/application/context/token_budget_packer.py       git blob 02817bf5453fdb7378b67253557fb5a1a36d77f6
+tests/acceptance/g7/test_i11.py                      git blob 21b33683aef71134cece5e364c663b51af3d3876
+
+implementation
+- stabilize(stable: tuple[Section, ...], tail: tuple[Section, ...]) ->
+  StabilizedPrompt is the module function; PromptCacheStabilizer.stabilize is
+  the class facade.
+- Stable sections are sorted by (kind, id, body, priority, mandatory). The
+  card requires kind/id; the remaining fields only break duplicate kind/id
+  ties, so the result is independent of input order without discarding a
+  distinguishable section.
+- I10's section frames are now exposed as encode_section/encode_sections and
+  reused by the stabilizer. Both documents start with an explicit schema
+  marker: ACONSOLE-PREFIX/1 and ACONSOLE-TAIL/1. Every frame is length-
+  prefixed by its JSON header, so UTF-8 bodies containing newlines or fake
+  "S999:..." markers cannot move a boundary.
+- prefix_sha256 is SHA-256 over the exact prefix bytes, including the schema
+  marker and canonical stable order. Tail sections keep the caller's order, so
+  handoff, file slice, time, lease, fence, and cursor remain after the frozen
+  prefix and the lease can stay strictly last.
+- The encoded size is cross-checked against I10 section_wire_size for every
+  stable and tail section. The combined prefix+tail must fit I10's
+  MAX_TOTAL_BYTES (256 KiB); otherwise a typed ContextBudgetError with
+  code RESPONSE_TOO_LARGE and details section="prompt" is raised, never a
+  truncated prompt.
+- StabilizedPrompt exposes prefix, tail, prefix_sha256 (plus digest),
+  prefix_text, tail_text, full_prompt, full_prompt_text, prefix_size,
+  tail_size, total_bytes, and the canonical stable/tail_sections tuples.
+
+independent test
+command: python -m pytest tests/acceptance/g7/test_i11.py -q
+result: 7 passed
+
+1. Two prompts are built from the same stable sections in opposite orders and
+   different leases, fences, cursors, and expiry times. Prefix bytes and
+   prefix_sha256 are equal; the tails and full prompts differ. The digest is
+   also verified directly as sha256(prefix).
+2. Changing only the time section leaves the prefix and digest unchanged while
+   the tail changes.
+3. Changing the pinned concept revision changes the stable canonical order,
+   the prefix bytes, and prefix_sha256; the dynamic tail is untouched.
+4. The prefix carries ACONSOLE-PREFIX/1 and the tail ACONSOLE-TAIL/1. An
+   independent parser recovers every frame, including a body that contains a
+   newline and a literal frame-marker lookalike. I10's per-section wire sizes
+   sum exactly to the encoded prefix/tail payloads, the total stays within
+   MAX_TOTAL_BYTES, and stable UTF-8 round-trips byte-for-byte.
+5. Duplicate kind/id sections are ordered by body, so forward and reversed
+   inputs still share one prefix.
+6. A stable or tail payload that pushes the combined prompt over 256 KiB is
+   refused with ContextBudgetError/RESPONSE_TOO_LARGE and section="prompt".
+7. The class facade exposes the same schemas, budget, and stable result.
+
+regression
+command: python -m pytest tests/acceptance/g7 -q
+result: 109 passed
+command: python -m ruff check src/application/context/prompt_cache_stabilizer.py
+         src/application/context/token_budget_packer.py tests/acceptance/g7/test_i11.py
+result: All checks passed
+command: python -m basedpyright src/application/context/prompt_cache_stabilizer.py
+         src/application/context/token_budget_packer.py tests/acceptance/g7/test_i11.py
+result: 0 errors, 0 warnings, 0 notes

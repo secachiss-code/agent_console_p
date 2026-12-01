@@ -30,7 +30,7 @@ frame rather than repairing it.
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from typing import ClassVar, cast
 
@@ -53,6 +53,8 @@ __all__ = [
     "TokenBudgetPacker",
     "WIRE_MAGIC",
     "decode_wire",
+    "encode_section",
+    "encode_sections",
     "pack",
     "section_wire_size",
 ]
@@ -365,15 +367,35 @@ class TokenBudgetPacker:
         return section_wire_size(section)
 
 
-def section_wire_size(section: Section) -> int:
-    """Return the exact number of wire bytes a section occupies."""
-    return _frame_size(
+def encode_section(section: Section) -> bytes:
+    """Return one section in the canonical I10 length-prefixed wire frame.
+
+    The frame is self-delimiting: its JSON header carries the body byte count,
+    so a body may contain any UTF-8 text, including the ``S``/``:``/newline
+    sequences used by the framing itself.
+    """
+    return _section_frame(
         section.kind,
         section.id,
         section.priority,
         section.mandatory,
         section.body,
     )
+
+
+def encode_sections(sections: Iterable[Section]) -> bytes:
+    """Return the canonical I10 frames for ``sections`` in the given order.
+
+    The function does not sort: callers that need a deterministic prefix sort
+    the sections first. It never adds a document magic, so the result can be
+    embedded after a caller-owned schema marker.
+    """
+    return b"".join(encode_section(section) for section in sections)
+
+
+def section_wire_size(section: Section) -> int:
+    """Return the exact number of wire bytes a section occupies."""
+    return len(encode_section(section))
 
 
 def decode_wire(data: bytes | bytearray | memoryview | str) -> PackedContext:
