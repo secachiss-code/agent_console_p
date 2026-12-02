@@ -1,0 +1,65 @@
+I12 evidence: reuse only a provider-acknowledged prefix
+
+environment
+python: 3.15.1 (free-threaded build)
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+cwd: aconsole_prototype
+date: 2026-12-02
+
+artefacts
+src/application/context/delivered_prefix_registry.py   git blob ece1ab180a90513462159a35015d0b3b8c3bb50b
+tests/acceptance/g7/test_i12.py                        git blob d237078d40e206506d1c2771328c51f2497a5510
+
+implementation
+- DeliveredPrefixRegistry(cache) is the D14-backed registry. Its two public
+  operations are confirm(session_id, provider_id, prefix_sha256) -> None and
+  was_delivered(session_id, provider_id, prefix_sha256) -> bool.
+- confirm is the only writer and must be called after the provider ACK. It
+  stores a constant marker in the bounded tmpfs CacheDb. A rejected put is
+  deliberately ignored: no in-memory fallback exists, so the next lookup is
+  a miss and the caller sends the complete I11 prefix.
+- was_delivered performs one CacheDb get and accepts only the exact marker.
+  A missing key, an unavailable cache, a closed/restarted cache, or any
+  non-marker value is false.
+- The cache key is framed with the UTF-8 byte length of every field:
+  ACONSOLE-DELIVERED-PREFIX/1|<len>:<session>|<len>:<provider>|<len>:<sha>.
+  Replacing exactly one field changes the key, and values containing the
+  delimiter (for example "a", "b:c" versus "a:b", "c") remain distinct.
+- The registry depends on a small PrefixCache protocol, so the application
+  layer does not import the infrastructure CacheDb type. None is accepted as
+  an unavailable cache and keeps the safe full-prefix path.
+- Module-level confirm(..., cache=...) and was_delivered(..., cache=...) are
+  thin forms of the same class methods.
+
+independent test
+command: python -m pytest tests/acceptance/g7/test_i12.py -q
+result: 7 passed
+
+1. An I11 prefix is confirmed for provider X after a prior miss. The same
+   session/provider receives only the tail in the repeat, while provider Y
+   receives the complete package; the full package starts with the prefix and
+   the tail-only repeat does not contain the prefix.
+2. The module-level confirm/was_delivered forms obey the same rule.
+3. Replacing exactly one of session, provider, or prefix_sha256 produces a
+   miss and the complete prefix. The unconfirmed state before the first ACK is
+   also a miss.
+4. The length-framed key keeps separator-containing fields distinct:
+   ("a", "b:c", "d") is not ("a:b", "c", "d").
+5. A cache whose put returns false records nothing and forces the full prefix.
+6. Closing and reopening the D14 tmpfs cache (restart) loses the delivery fact
+   and forces the full prefix.
+7. A CacheDb with no connection and a None cache both return false and keep
+   the complete context.
+
+regression
+command: python -m pytest tests/acceptance/g7 -q
+result: 116 passed
+command: python -m ruff check src/application/context/delivered_prefix_registry.py
+         tests/acceptance/g7/test_i12.py
+result: All checks passed
+command: python -m ruff format --check src/application/context/delivered_prefix_registry.py
+         tests/acceptance/g7/test_i12.py
+result: 2 files already formatted
+command: python -m basedpyright src/application/context/delivered_prefix_registry.py
+         tests/acceptance/g7/test_i12.py
+result: 0 errors, 0 warnings, 0 notes
