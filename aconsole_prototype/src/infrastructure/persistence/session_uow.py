@@ -1,4 +1,4 @@
-"""SQLite unit of work for the H11 writer acquire and the H12 release.
+"""SQLite unit of work for the H11 writer acquire and the H12/H13 session state.
 
 The published writer serializes the session read, the domain writer decision,
 and the guarded owner update in one ``BEGIN IMMEDIATE`` transaction. The
@@ -9,6 +9,10 @@ The update is keyed by the owner that was read, so a stale read cannot take a
 worktree from the tab that now owns it. A repeat by the current owner is a
 no-op and leaves ``updated_at_epoch_ms`` untouched. Release applies the same
 guard in reverse: a late release after a handoff leaves the new owner intact.
+
+The H13 archive uses one guarded transition from ``active`` to ``archived``.
+An already archived session is returned from the stored row without an UPDATE,
+so a repeat cannot move the timestamp or apply a second removal record.
 """
 
 from __future__ import annotations
@@ -17,12 +21,17 @@ import sqlite3
 from typing import final
 
 from application.use_cases.acquire_writer import WriterState
+from contracts.snapshot_dto import SessionSnapshot
 from core.errors.aconsole_error import AconsoleError
 from core.errors.error_category import ErrorCategory
 from core.errors.error_code import ErrorCode
 from domain.entities.work_session import WorkSession
+from domain.enums.domain_enums import SessionStatus
 from infrastructure.persistence.session_repository import load_session
-from infrastructure.persistence.session_writer_ops import update_writer_if_owner
+from infrastructure.persistence.session_writer_ops import (
+    archive_session_state,
+    update_writer_if_owner,
+)
 from infrastructure.persistence.sqlite_writer_thread import SqliteWriterThread
 
 
@@ -49,6 +58,29 @@ class SqliteSessionUnitOfWork:
         return await self._writer.submit(
             lambda connection: self._release(connection, session_id, tab_id),
         )
+
+    async def archive(
+        self,
+        session_id: str,
+        workspace_removed: bool,
+    ) -> SessionSnapshot:
+        return await self._writer.submit(
+            lambda connection: self._archive(connection, session_id, workspace_removed),
+        )
+
+    def _archive(
+        self,
+        connection: sqlite3.Connection,
+        session_id: str,
+        workspace_removed: bool,
+    ) -> SessionSnapshot:
+        session = self._load(connection, session_id)
+        if session.status is SessionStatus.ARCHIVED:
+            return _snapshot(session)
+        session.archive(workspace_removed=workspace_removed)
+        if archive_session_state(connection, session):
+            return _snapshot(session)
+        return _snapshot(self._load(connection, session_id))
 
     def _release(
         self,
@@ -121,6 +153,16 @@ def _state(session: WorkSession) -> WriterState:
         project_id=session.project_id,
         writer_tab_id=session.writer_tab_id,
         status=session.status,
+    )
+
+
+def _snapshot(session: WorkSession) -> SessionSnapshot:
+    return SessionSnapshot(
+        session_id=session.session_id,
+        project_id=session.project_id,
+        title=session.title,
+        status=session.status.value,
+        writer_tab_id=session.writer_tab_id,
     )
 
 

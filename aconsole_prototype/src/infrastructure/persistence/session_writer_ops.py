@@ -1,8 +1,10 @@
-"""Conditional writer update used by the H11 session unit of work.
+"""Conditional session writes used by the H11/H12/H13 session unit of work.
 
-The helper stays separate from the D17 repository so the transaction boundary
+The helpers stay separate from the D17 repository so the transaction boundary
 and the owner predicate each remain small. ``update_writer_if_owner`` requires
 an already open writer transaction and returns whether exactly one row changed.
+``archive_session_state`` applies the same guarded-write rule to the H13
+archive transition.
 """
 
 from __future__ import annotations
@@ -11,7 +13,10 @@ import sqlite3
 import time
 
 from domain.entities.work_session import WorkSession
-from infrastructure.persistence.session_sql import UPDATE_WRITER_IF_OWNER
+from infrastructure.persistence.session_sql import (
+    UPDATE_SESSION_ARCHIVE,
+    UPDATE_WRITER_IF_OWNER,
+)
 
 
 def update_writer_if_owner(
@@ -40,8 +45,33 @@ def update_writer_if_owner(
     return changed == 1
 
 
+def archive_session_state(
+    connection: sqlite3.Connection,
+    session: WorkSession,
+) -> bool:
+    """Persist the archived fields only while the stored session is active.
+
+    The UPDATE is scoped by ``(session_id, project_id)``. A repeat archive or a
+    concurrent transition changes zero rows, so the caller can re-read and
+    return the committed state without a second transition. The caller keeps
+    the transaction boundary; this function never commits.
+    """
+    values: tuple[object, ...] = (
+        1 if session.workspace_removed else 0,
+        _now_ms(),
+        session.session_id,
+        session.project_id,
+    )
+    cursor = connection.execute(UPDATE_SESSION_ARCHIVE, values)
+    try:
+        changed = cursor.rowcount
+    finally:
+        cursor.close()
+    return changed == 1
+
+
 def _now_ms() -> int:
     return time.time_ns() // 1_000_000
 
 
-__all__ = ["update_writer_if_owner"]
+__all__ = ["archive_session_state", "update_writer_if_owner"]

@@ -1,8 +1,9 @@
-"""SQL used by the D17 WorkSession repository.
+"""SQL used by the D17 WorkSession repository and the H13 archive transition.
 
-Both statements bind the session id and project id. The upsert updates an
-existing row only when the stored project id matches the aggregate, so one
-project cannot read or overwrite another project's session.
+Every session statement binds the session id and project id. The upsert updates
+an existing row only when the stored project id matches the aggregate, so one
+project cannot read or overwrite another project's session. The H13 archive
+UPDATE additionally requires the stored status to still be ``active``.
 """
 
 from __future__ import annotations
@@ -44,6 +45,15 @@ UPDATE_WRITER_IF_OWNER = " ".join(
     )
 )
 
+UPDATE_SESSION_ARCHIVE = " ".join(
+    (
+        "UPDATE work_sessions",
+        "SET status = 'archived', writer_tab_id = NULL,",
+        "workspace_removed = ?, updated_at_epoch_ms = ?",
+        "WHERE session_id = ? AND project_id = ? AND status = 'active'",
+    )
+)
+
 SESSION_COLUMNS = (
     "session_id",
     "project_id",
@@ -61,4 +71,5 @@ __all__ = [
     "SELECT_SESSION",
     "SESSION_COLUMNS",
     "UPDATE_WRITER_IF_OWNER",
+    "UPDATE_SESSION_ARCHIVE",
 ]

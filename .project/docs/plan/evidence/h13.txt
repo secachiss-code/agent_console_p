@@ -1,0 +1,87 @@
+H13 evidence: archive a stopped work session
+
+environment
+python: 3.15.1
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+sqlite: 3.53.1 (state revision 0009)
+cwd: aconsole_prototype
+date: 2026-12-02
+
+artefacts
+src/application/use_cases/archive_session.py             git blob 39687d43af051b5ce47a1fe9cf0dad391367fa14
+src/application/use_cases/archive_session_protocol.py    git blob 520c14cce18bd25f93fcd68dab660e5db4b561df
+src/infrastructure/persistence/session_uow.py            git blob d061586f6141a4825c94f85628fa9c095992d8d8
+src/infrastructure/persistence/session_sql.py            git blob 82c98184ad50a0bc253046927e8a86f2e4b6c136
+src/infrastructure/persistence/session_writer_ops.py     git blob 5a5bc611fc8e1882843cc6022a39dce57eb33a2d
+tests/acceptance/g6/test_h13.py                          git blob 2de141067be319be2880b2a4334dc6d53c357734
+
+implementation
+- ArchiveSession.archive(principal, session_id, workspace_removed) validates a
+  non-empty session id, a strict boolean removal flag, and the principal
+  project before the writer is called. A foreign project raises
+  INGEST_UNAUTHORIZED with details.check = "project"; a non-boolean flag raises
+  INVALID_PARAMS with details.check = "workspace_removed".
+- The optional SessionProcessGate confirms a coordinated stop before any write.
+  A live PTY or isolated helper yields NODE_TRANSITION_INVALID with
+  details.check = "process_stopped" and leaves the stored row unchanged.
+  execute() is a router-facing alias of archive().
+- SqliteSessionUnitOfWork.archive submits one writer callback. The callback
+  loads the D17 WorkSession, returns an already archived row without an UPDATE,
+  otherwise calls WorkSession.archive(workspace_removed=...), and persists the
+  transition with a guarded UPDATE from status = 'active'.
+- The guarded UPDATE clears writer_tab_id, stores status = 'archived' and the
+  confirmed workspace_removed flag, and moves updated_at_epoch_ms once. A
+  concurrent or repeated archive changes zero rows; the callback re-reads and
+  returns the committed snapshot. No second transition is recorded.
+- Archive only writes work_sessions. The handover rows and the linked
+  plan_topologies/plan_nodes/plan_edges stay untouched and readable after the
+  commit, so the plan history and the plan graph remain in the audit surface.
+- The confirmed removal flag is recorded, never inferred: the archive path does
+  not delete the worktree directory, so a repeat cannot remove it a second time.
+- The result is contracts.snapshot_dto.SessionSnapshot with the archived status
+  string, a null writer, and the unchanged session identity and title.
+
+commands and results
+source ../.venv/bin/activate
+python -m pytest tests/acceptance/g6/test_h13.py -o addopts="" -q
+exit: 0
+tests: 3 passed
+
+python -m pytest tests/acceptance/g6 -o addopts="" -q
+exit: 0
+tests: 38 passed (one expected sqlcipher3 GIL warning)
+
+python -m pytest -o addopts="" -q
+exit: 0
+tests: 422 passed (one expected sqlcipher3 GIL warning)
+
+ruff check src tests scripts main.py
+exit: 0
+All checks passed.
+
+ruff format --check <H13 src files and test>
+exit: 0
+6 files already formatted
+
+basedpyright (H13 files)
+exit: 0
+0 errors, 0 warnings, 0 notes
+
+basedpyright (whole project)
+exit: 0
+0 errors, 0 warnings, 0 notes
+
+lint-imports
+exit: 0
+Contracts: 2 kept, 0 broken.
+
+python scripts/check_no_js.py
+exit: 0
+
+repository-wide notes
+- python scripts/check_no_raw_sql.py exits 1 on the pre-existing
+  application/use_cases/route_model_profile.py:43 finding; no H13 file is
+  listed.
+- python scripts/check_granularity.py exits 1 on pre-existing findings; no H13
+  file is listed. archive_session.py is 118 lines, its protocol module is 56,
+  session_uow.py is 169, and test_h13.py is 406.
