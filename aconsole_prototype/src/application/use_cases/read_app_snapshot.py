@@ -66,6 +66,7 @@ class _Principal:
     project_id: str
     actor_id: str = ""
     actor: ActorRole = ActorRole.HUMAN
+    tab_id: str = ""
 
 
 @dataclass(frozen=True, slots=True)

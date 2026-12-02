@@ -8,9 +8,10 @@ from collections.abc import Awaitable
 
 from application.use_cases.read_app_snapshot import Principal
 from contracts.pty_frame import PtyFrame, PtyFrameKind, decode_pty_frame
+from core.errors.aconsole_error import AconsoleError
 from core.errors.error_code import ErrorCode
 from presentation.transport.rpc_decoder import RpcDecodeError, RpcRequest, decode_rpc
-from presentation.transport.rpc_router import RpcRouter
+from presentation.transport.rpc_router import RpcReply, RpcRouter
 from presentation.transport.ws_frame_queue import BoundedFrameQueues
 from presentation.transport.ws_gateway_dto import ConnectionStats, OutboundFrame
 from presentation.transport.ws_gateway_protocol import PtyInputSink, WebSocketPort
@@ -109,7 +110,14 @@ class Connection:
             )
             return
         if self.pty_input is not None:
-            _ = await _deliver_pty_input(self.pty_input, self.principal, frame)
+            try:
+                _ = await _deliver_pty_input(self.pty_input, self.principal, frame)
+            except AconsoleError as error:
+                _ = self.queues.offer_control(
+                    OutboundFrame.control(
+                        encode_reply(RpcReply(request_id=None, error=error)),
+                    ),
+                )
 
 
 async def _deliver_pty_input(

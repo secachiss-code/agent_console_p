@@ -1,0 +1,84 @@
+T14 evidence: bind binary PTY input to the current writer tab
+
+environment
+python: 3.15.1 (free-threaded build)
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+cwd: aconsole_prototype
+date: 2026-12-02
+base revision: 877dbcececf0d086566835b70d328ea387555b3e
+
+artefacts
+src/presentation/transport/pty_input_router.py       git blob 9a2f2e6de4ea14fa4ba3e12e030102f2643d3679
+src/presentation/transport/pty_input_protocol.py     git blob 2b1ed31537fa5c52cd003647fa988127ace3a92b
+src/presentation/transport/ws_gateway_connection.py  git blob 85f8036bd5a421523167d7ca06332b26c232c76c
+src/application/use_cases/read_app_snapshot.py       git blob b7f1e4e08527563c7dff9c98f68f187fb4f3fe05
+tests/acceptance/g3/test_t14.py                      git blob 71924cc0f4ad45f76caeaea86c51818cddfb9c3d
+
+implementation
+- PtyInputRouter.dispatch(principal, raw) decodes exactly one P01 0x02 INPUT
+  frame. An OUTPUT tag, a short header, a payload above 32 KiB, or a malformed
+  length is refused as INVALID_PARAMS with details.check = "frame" before any
+  terminal call.
+- write_for_writer(principal, pty_id, payload) is also the W01 three-argument
+  sink, so the gateway's already-decoded binary path uses the same barrier. The
+  router resolves the PTY through the server-side PtyTerminal.owner_of lookup.
+  An unknown UUID is INVALID_PARAMS (check "pty_id"); a PTY of another project
+  is INGEST_UNAUTHORIZED (check "project"); a tab that is not the current writer
+  is WORKTREE_BUSY (check "writer", owner_tab_id in details).
+- The owner lookup and tab comparison run in one synchronous step before the
+  terminal call, so a completed A→B handoff rejects A's next frame even though
+  the PTY UUID is unchanged. A terminal without an active writer returns
+  tab_id=None and no input is queued.
+- The terminal owns queue-level refusal. PtySession.write_input documents that
+  a chunk which does not fit is refused intact; the router maps such a terminal
+  exception to SERVER_BUSY (retryable, check "pty_input") without a partial
+  write being observable in the PTY.
+- W01's receive loop now catches AconsoleError from the PTY sink and returns a
+  JSON-RPC error with id null on the same connection. A refused client sends no
+  PTY bytes and stays connected.
+- read_app_snapshot.Principal gained an optional tab_id (default empty), which
+  carries the authenticated tab into the transport without changing existing
+  snapshot callers.
+- The target file is 144 lines and contains one public class. PtyOwner and the
+  PtyTerminal port live in pty_input_protocol.py, so the granularity check
+  reports no T14 finding.
+
+independent test
+command: python -m pytest tests/acceptance/g3/test_t14.py -q
+result: 5 passed
+
+1. test_only_the_current_writer_reaches_the_input_queue
+   The owner's dispatch writes b"ls\n" exactly once. A contender, an OUTPUT
+   frame, an unknown UUID, a foreign project and a 32 KiB+1 frame are all
+   refused; the terminal queue and write list stay byte-for-byte unchanged.
+2. test_handoff_moves_the_input_right_without_changing_the_pty_uuid
+   A writes b"a"; the owner changes to B. A's next frame gets WORKTREE_BUSY,
+   B's frame is accepted, and the queue is exactly b"ab" for the same PTY.
+3. test_no_active_writer_is_refused_before_the_queue
+   tab_id=None yields WORKTREE_BUSY and the terminal receives no call.
+4. test_input_overflow_is_refused_without_a_partial_write
+   A 4-byte terminal queue accepts b"ab", then refuses b"cde" with SERVER_BUSY;
+   the queue remains b"ab" and there is no third write.
+5. test_two_websocket_clients_send_the_same_frame_but_only_owner_writes
+   Two admitted clients send the identical INPUT frame. Only A changes process
+   input. B receives id=null / WORKTREE_BUSY / check=writer and both connections
+   remain alive. After A→B handoff the same frame from A is refused and B is
+   accepted. The queue is b"same\nsame\n" with exactly two writes.
+
+regression
+command: python -m pytest tests/acceptance/g10 tests/acceptance/g3 tests/acceptance/g9 -q
+result: 78 passed
+command: python -m pytest -o addopts='' -q
+result: 453 passed, 1 warning (expected sqlcipher3 GIL message)
+command: python -m ruff check src/presentation/transport/pty_input_router.py \
+  src/presentation/transport/pty_input_protocol.py \
+  src/presentation/transport/ws_gateway_connection.py \
+  src/application/use_cases/read_app_snapshot.py tests/acceptance/g3/test_t14.py
+result: All checks passed
+command: python -m ruff format --check <same files>
+result: 3 files already formatted
+command: python -m basedpyright <same files>
+result: 0 errors, 0 warnings, 0 notes
+command: python scripts/check_granularity.py | grep touched modules
+result: no findings in pty_input_router.py, pty_input_protocol.py,
+        ws_gateway_connection.py or read_app_snapshot.py
