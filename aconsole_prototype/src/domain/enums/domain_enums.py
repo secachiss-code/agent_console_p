@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from enum import StrEnum
+from enum import IntEnum, StrEnum
+from typing import override
 
 
 class ActorRole(StrEnum):
@@ -38,6 +39,56 @@ class AttemptStatus(StrEnum):
     PASSED = "passed"
     FAILED = "failed"
     ABANDONED = "abandoned"
+
+
+class NodeLevel(IntEnum):
+    """The three plan levels that can own model work."""
+
+    L0 = 0
+    L1 = 1
+    L2 = 2
+
+    @classmethod
+    @override
+    def _missing_(cls, value: object) -> NodeLevel | None:
+        normalized = _level_label(value)
+        if normalized is None or not normalized.isdigit():
+            return None
+        number = int(normalized)
+        return cls(number) if number in cls._value2member_map_ else None
+
+    @classmethod
+    def coerce(cls, value: object) -> NodeLevel:
+        """Accept a level enum, its integer value, or a label such as ``L2``."""
+        if isinstance(value, cls):
+            return value
+        if isinstance(value, int) and not isinstance(value, bool):
+            try:
+                return cls(value)
+            except ValueError:
+                pass
+        normalized = _level_label(value)
+        if normalized is not None and normalized.isdigit():
+            try:
+                return cls(int(normalized))
+            except ValueError:
+                pass
+        raise ValueError(f"unknown node level: {value!r}")
+
+
+def _level_label(value: object) -> str | None:
+    if isinstance(value, str):
+        text = value.strip()
+    elif isinstance(value, int) and not isinstance(value, bool):
+        text = str(value)
+    else:
+        return None
+    if not text:
+        return None
+    normalized = text.casefold().removeprefix("level")
+    if normalized.startswith("l") and len(normalized) == 2:
+        normalized = normalized[1:]
+    return normalized
 
 
 class L2StepCursor(StrEnum):

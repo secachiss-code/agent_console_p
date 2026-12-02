@@ -1,0 +1,128 @@
+K07 evidence: choose an available model profile by level and quota
+
+environment
+python: 3.15.1 (free-threaded build)
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+cwd: aconsole_prototype
+date: 2026-12-02
+base revision: fa0eae9
+
+artefacts
+src/application/use_cases/route_model_profile.py          git blob 7565f48a0a58b8d390e2dc2d72ac986c58a09b0c
+src/application/use_cases/route_model_profile_dto.py      git blob b6988343cf6a0968ef39d040635ae94219820380
+src/application/use_cases/route_model_profile_support.py  git blob 2b4912e75ead14cba8d9da5c2b4be42c2cb3bf93
+src/domain/enums/domain_enums.py                          git blob 3eb0f63138e9477d7ad408e975a0d03b221e7cb6
+tests/acceptance/g5/test_k07.py                           git blob b1feb10f730d481eff0c67baaf43ffde2c9b03ff
+
+implementation
+- choose(level: NodeLevel, verdict: PaceVerdict, profiles:
+  tuple[ModelProfile, ...]) -> RoutingDecision returns the first configured
+  profile that serves the level, is available, and whose advertised
+  capabilities contain its required capabilities. RouteModelProfile.choose is
+  the command-style boundary object over the same function.
+- Normal and warn verdicts preserve the configured tuple order. A profile for
+  another level, an unavailable profile, and a profile with missing required
+  capabilities are skipped before selection.
+- A critical verdict never reuses the primary profile. K07 first looks in
+  configured order for the provider named by verdict.fallback_provider, then
+  for the first usable profile marked as a fallback. If should_reroute is
+  false, or no usable fallback exists, the result is paused=True with
+  profile=None before any launch.
+- Only profiles passed by the caller are considered. An available profile that
+  is absent from the configured tuple cannot be selected.
+- RoutingDecision preserves the chosen profile's session id, falling back to
+  the first configured non-empty session id for a pause. provider_cursors is an
+  immutable mapping keyed by provider id; entries are merged in configured
+  order with the first value winning, so OpenCode and other providers keep
+  separate cursors.
+- NodeLevel accepts L0/L1/L2, their integer values, and labels such as L2 or
+  level2. ModelProfile normalizes levels, flags, capabilities, and cursors in
+  its constructor.
+- File granularity is preserved for the card: route_model_profile.py is 200
+  lines with one public class, the DTO file carries the value types, and the
+  support module carries normalization helpers. No new file uses cast or Any.
+
+commands and results
+source ../.venv/bin/activate
+python -m pytest tests/acceptance/g5/test_k07.py -q
+exit: 0
+tests: 8 passed
+
+python -m pytest tests/acceptance/g5 -q
+exit: 0
+tests: 24 passed
+
+python -m pytest -q
+exit: 0
+tests: 403 passed (one expected sqlcipher3 GIL warning)
+
+ruff check <K07 source files and test>
+exit: 0
+All checks passed.
+
+ruff format --check <K07 source files and test>
+exit: 0
+5 files already formatted
+
+basedpyright <K07 source files and test>
+exit: 0
+0 errors, 0 warnings, 0 notes
+
+lint-imports
+exit: 0
+Contracts: 2 kept, 0 broken.
+
+python scripts/check_granularity.py | grep -E 'route_model_profile|test_k07|domain_enums'
+exit: 0 (no matching findings)
+The unfiltered script still reports the pre-existing baseline modules described
+in WARNING.md; none of the K07 files appear in that output.
+
+test evidence
+test_l2_selects_opencode_then_configured_fallback_at_critical_quota
+- The real QuotaPolicy evaluates an OpenCode 5h window at 50%: OK. K07 selects
+  the available profile-opencode profile for L2 before the critical quota.
+- The same policy evaluates the OpenCode window at 99%: CRITICAL, reroute to
+  chatgpt_instant. K07 selects the configured chatgpt_instant fallback and
+  never returns OpenCode.
+- Both decisions keep session ses_k07_model_route and the separate OpenCode,
+  Claude, and ChatGPT cursors.
+
+test_l2_pauses_when_no_configured_fallback_is_usable
+- With no fallback, an unavailable fallback, or a fallback that only serves
+  L1, a critical L2 verdict returns paused=True, profile=None, provider_id=None,
+  and a reason beginning with pause:. No primary profile is selected.
+
+test_unavailable_opencode_uses_fallback_and_unavailable_primary_never_launches
+- A normal verdict with unavailable OpenCode selects the configured fallback.
+- An unavailable OpenCode plus an unavailable fallback returns a pause instead
+  of launching either profile.
+
+test_configured_order_level_scope_and_capabilities_decide_the_profile
+- An available L0 profile placed first is not selected for L2.
+- A profile missing a required capability is skipped.
+- The first compatible L2 profile in configured order is selected.
+
+test_only_a_configured_fallback_is_used_and_fallback_order_is_stable
+- With an unknown fallback provider, the first configured profile marked as a
+  fallback is selected.
+- An available profile that is neither the named provider nor marked as a
+  fallback is not used; the critical decision pauses.
+
+test_critical_without_reroute_pauses_before_launch
+- A critical verdict with should_reroute=false pauses even when an available
+  fallback exists. The decision still preserves the session id and all provider
+  cursors.
+
+test_provider_cursors_are_separate_and_aliases_remain_read_only
+- The three provider cursors are distinct, cursors aliases provider_cursors,
+  and assignment through the public mapping raises TypeError.
+
+test_provider_cursor_entries_can_be_read_from_the_decision
+- ProviderCursor exposes a provider id and cursor value; cursor_for returns the
+  chatgpt_instant cursor and None for an unknown provider.
+
+handoff
+- P13 can call RouteModelProfile.choose or choose(level, verdict, profiles) and
+  must not launch when the returned decision is paused.
+- G5 test design can reuse the critical OpenCode fixture to verify a configured
+  fallback and the pause boundary without a real provider process.
