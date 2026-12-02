@@ -1,0 +1,88 @@
+W01 evidence: open WS with two bounded frame queues
+
+environment
+python: 3.15.1 (free-threaded build)
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+cwd: aconsole_prototype
+date: 2026-12-02
+base revision: ea8ea60
+
+artefacts
+src/presentation/transport/ws_gateway.py                  git blob f242d034a89a34fa1b879c9c9b9d5bb32defdc7a
+src/presentation/transport/ws_frame_queue.py              git blob 281123f8a172debb1ead27f5bea5d705f507976e
+src/presentation/transport/ws_gateway_admission.py        git blob 34bbd45c2445af637e7cc002b74e4e7e4ef34fa3
+src/presentation/transport/ws_gateway_connection.py       git blob 7306b4363f7d005451a4925264e945933735b7f0
+src/presentation/transport/ws_gateway_dto.py              git blob b517e8fa8abbb67767702dae6a4f42737f9269bc
+src/presentation/transport/ws_gateway_protocol.py         git blob 032e2e32c75d69bbf2e3cb5e87a0591c7dfc7f10
+src/presentation/transport/ws_gateway_wire.py             git blob 44dac3131d1a3af4ab68cf27cbb7f189d3527d5f
+tests/acceptance/g10/test_w01.py                         git blob e3fd0890ab0e04d37f93e196cf314e56d8ec9b7f
+
+implementation
+- WsGateway.serve(socket: WebSocketPort, principal: Principal) -> None admits
+  the connection before it creates queues, registers the connection, or starts
+  a task. Origin is compared to the loopback allow-list; when a LoopbackGuard
+  and a token are supplied, the guard also confirms session powers and project
+  ownership. A refused connection is closed and contributes no state.
+- Each admitted connection owns one BoundedFrameQueues(control_capacity,
+  pty_capacity) with separate control and PTY deques and one send loop.
+  Control frames are drained with priority over PTY frames.
+- offer_control is non-blocking and never evicts an older control frame. A full
+  control queue marks control_overflowed and closes that connection only.
+- offer_pty is non-blocking. On overflow it drops the oldest PTY frame,
+  increments dropped_pty_frames, and records pty_overflow. The send loop emits
+  one events.resync notification with code -32001 / RESYNC_REQUIRED before the
+  next PTY frame; the queue never exceeds pty_capacity frames.
+- Text frames go through T02 decode_rpc and T05 RpcRouter with the already
+  confirmed Principal. Replies and AconsoleError values keep the request id.
+  Binary frames are decoded as 0x02 PTY input and delivered to the injected
+  T14 sink (write_for_writer or a three-argument callable).
+- Every connection has its own receive task and send task. A blocked send of
+  one client therefore cannot delay another client's RPC reply. On disconnect
+  the gateway removes the connection, clears its subscriptions, cancels both
+  tasks, and closes the socket.
+- publish_event, publish_pty, and publish_resync fan frames out only to
+  connections of the requested project. push_event and push_pty are aliases.
+- The target file stays at 190 lines. Queue, admission, connection, DTO,
+  protocol, and wire helpers are separate modules; each is below the 200-line
+  granularity limit and check_granularity reports no W01 finding.
+
+independent test
+command: python -m pytest tests/acceptance/g10/test_w01.py -q
+result: 5 passed
+
+1. pty_overflow_keeps_the_newest_frames_and_marks_resync
+   A capacity-3 PTY queue receives five frames. Depth stays at 3, the oldest
+   two are dropped, pty_overflow is recorded, and the remaining frames are
+   the newest three in order.
+2. control_overflow_closes_the_connection_and_drops_both_queues
+   Two control frames fit; the third overflows, closes the queue, clears both
+   deques, and returns no next frame.
+3. foreign_origin_is_refused_before_registration_or_receive
+   A foreign Origin is closed with no sent frame, no registration, and no task.
+4. fast_client_gets_its_snapshot_while_the_slow_one_is_bounded
+   The slow client's first PTY send blocks. Ten more PTY frames keep its queue
+   at capacity 4, record drops, and mark resync. The fast client's app.snapshot
+   returns epoch-w01 and seq 7 while the slow send is still blocked. After the
+   slow send is released the client receives events.resync with code -32001,
+   reason pty_overflow, and the dropped count. Disconnect leaves zero
+   connections and zero gateway tasks.
+5. binary_input_reaches_the_owner_resolver
+   A 0x02 input frame is decoded and delivered once as (principal, pty_id,
+   payload); disconnect removes the connection and its tasks.
+
+regression
+command: python -m pytest tests/acceptance/g10 tests/acceptance/g3 tests/acceptance/g9 -q
+result: 73 passed
+command: python -m pytest -o addopts='' -q
+result: 412 passed, 1 warning (expected sqlcipher3 GIL message)
+command: python -m ruff check <W01 source files and test>
+result: All checks passed.
+command: python -m ruff format --check <W01 source files and test>
+result: 8 files already formatted
+command: python -m basedpyright <W01 source files and test>
+result: 0 errors, 0 warnings, 0 notes
+command: lint-imports
+result: Contracts: 2 kept, 0 broken.
+command: python scripts/check_granularity.py | grep -E 'ws_gateway|ws_frame_queue|test_w01'
+result: no findings (the unfiltered script still reports the pre-existing
+        baseline modules listed in WARNING.md)
