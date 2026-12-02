@@ -1,0 +1,108 @@
+K08 evidence: fold an available provider response into the job state
+
+environment
+python: 3.15.1 (free-threaded build)
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+cwd: aconsole_prototype
+date: 2026-12-02
+base revision: 39ccb9a
+
+artefacts
+src/infrastructure/research/api_research_provider.py           git blob 59ce02583da4baa416a72870ae8c0a634d63a71a
+src/infrastructure/research/api_research_provider_dto.py       git blob 2b525d6cea1aeea99c686120e179395143c1ceac
+src/infrastructure/research/api_research_provider_http_dto.py  git blob a65c17bd76fd2d7b38d50856d5fee1c7ceacc719
+src/infrastructure/research/api_research_provider_protocol.py  git blob 8ff040f4c29c32db791574bba4b91fbe220eba3e
+src/infrastructure/research/api_research_provider_support.py   git blob 465b4bd7e414c3213b011454b6da523c383c6993
+tests/acceptance/g5/test_k08.py                                git blob 8b2b3bc9774dce5256137087141d30379bedc0ca
+
+implementation
+- ApiResearchProvider.run(request: RedactedRequest, *, deadline: float) ->
+  ProviderOutcome is the K08 boundary. The provider is built with an injected
+  HttpPort and a fixed max_attempts budget; no network client is imported.
+- The body sent to the port is deterministic JSON containing the already
+  redacted fields, mode, and focus. A 2xx response is parsed through the
+  project JSON codec and validated as ResearchAnswer (body plus optional
+  sources); an empty or malformed 2xx body is a bounded non-retryable decode
+  failure.
+- 401, 403, and 429 return action_required after exactly one request. They are
+  never retried, so a missing permission or exhausted quota does not burn the
+  retry budget.
+- A temporary transport error, transport timeout, or 5xx response is retried
+  only while attempts remain and the single absolute deadline has not passed.
+  The final result is retryable_failure. Other 4xx and 3xx responses are
+  terminal failures without retry.
+- An already-expired deadline returns retryable_failure(deadline_exceeded,
+  attempts=0) before constructing or sending an HTTP request. A deadline that
+  expires between attempts prevents the next call.
+- ProviderOutcome maps onto the existing D22 status table: complete ->
+  succeeded, action_required -> failed, retryable_failure -> failed.
+  to_job_outcome() returns the structured JobOutcome stored in result_json.
+- The implementation is split below the 200-line granularity limit: the target
+  class, result DTOs, HTTP DTOs, port protocol, and decode helpers.
+
+commands and results
+source ../.venv/bin/activate
+python -m pytest tests/acceptance/g5/test_k08.py -q
+exit: 0
+tests: 4 passed
+
+python -m pytest tests/acceptance/g5 -q
+exit: 0
+tests: 28 passed
+
+python -m pytest -q
+exit: 0
+tests: 407 passed (one expected sqlcipher3 GIL warning)
+
+ruff check <K08 source files and test>
+exit: 0
+All checks passed.
+
+ruff format --check <K08 source files and test>
+exit: 0
+6 files already formatted
+
+basedpyright <K08 source files and test>
+exit: 0
+0 errors, 0 warnings, 0 notes
+
+lint-imports
+exit: 0
+Contracts: 2 kept, 0 broken.
+
+python scripts/check_granularity.py | grep -E 'api_research_provider|test_k08'
+exit: 0 (no matching findings)
+The unfiltered script still reports the pre-existing baseline modules
+described in WARNING.md; none of the K08 files appear in that output.
+
+test evidence
+test_200_403_and_timeout_produce_complete_action_and_retryable_failure
+- A fake local HTTP port returns 200, 403, and two transport failures.
+- 200 gives complete/succeeded with the parsed answer and source; 403 gives
+  action_required/provider_forbidden after one request; the temporary transport
+  failure is retried exactly twice and gives retryable_failure/failed.
+
+test_200_403_429_and_timeout_stay_within_the_fixed_budget
+- The boundary matrix covers 200, 401, 403, 429, and a timeout with a
+  three-attempt budget.
+- 401/403/429 each make exactly one request and return action_required with
+  provider_unauthorized, provider_forbidden, and provider_rate_limited.
+- The timeout makes exactly three requests, then returns retryable_failure.
+  The total request count equals 1 + 1 + 1 + 1 + 3, so no retry loop is
+  unbounded.
+- socket.socket.connect is patched to fail before the run. The test passes, so
+  the adapter reached only the injected fake and no external HTTP in CI.
+
+test_expired_deadline_and_bad_dto_forbid_extra_calls
+- An already-expired deadline returns deadline_exceeded with attempts=0 and an
+  empty request transcript.
+- A malformed 2xx DTO returns provider_invalid_response after exactly one
+  request, not after a retry loop.
+- A 503 that advances the injected clock past the deadline stops before the
+  second HTTP call: one request and deadline_exceeded.
+
+test_temporary_503_is_retried_only_within_the_budget
+- 503 followed by 200 completes on the second attempt with exactly two
+  requests.
+- Three consecutive 503 responses exhaust the three-attempt budget and return
+  retryable_failure/provider_http_503 with exactly three requests.
