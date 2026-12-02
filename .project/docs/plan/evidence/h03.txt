@@ -9,7 +9,8 @@ date: 2026-12-02
 
 artefacts
 src/application/use_cases/claim_node.py            git blob 999e9a98febf2c98a2a995938d27636a4d7873ac
-src/infrastructure/persistence/plan_claim_ops.py   git blob a5e77cc0bb1aa2a8cc6186616249eecd4e814c1b
+src/application/use_cases/list_ready_nodes.py      git blob f45fa9e12ad37273027d45f1414eae899c29bcc1
+src/infrastructure/persistence/plan_claim_ops.py   git blob bf224c4a3844cb44a1ef0713ed441036d0958968
 src/infrastructure/persistence/plan_uow.py         git blob 84221267619b795156649f757f542c92b1df124a
 src/infrastructure/persistence/node_sql.py         git blob f84f808bd2d2e698b40f6ec29ae61acabb14cb99
 tests/acceptance/g6/test_h03.py                    git blob f8652dded4732540803efffe589c476f66f6c3bf
@@ -26,15 +27,14 @@ implementation
 - SqlitePlanUnitOfWork.compare_and_set_claim runs one BEGIN IMMEDIATE callback.
   The callback resolves the node's plan inside the principal project, loads
   the full D18 aggregate, and then performs every check on that same snapshot.
-- Readiness is rechecked under the writer: the plan is frozen with a contract
-  hash, the candidate is a pending L1 node with attempt budget left, every
-  incoming blocks edge points at a DONE or ACCEPTED node, and a present L0
-  parent still has a complete gate profile.
-- Scope is rechecked under the writer: a pending candidate is refused with
-  SCOPE_VIOLATION when its paths overlap an active IN_PROGRESS or VERIFYING
-  node owned by another tab. A tab's own second lease does not trip the rule.
+- Readiness is the H02 projection: plan_claim_ops builds live scopes from the
+  other tabs' active leases, then calls list_ready_nodes.readiness_issue on the
+  same plan snapshot. The frozen phase, contract hash, L1 level, pending status,
+  attempt budget, live lease, blocking predecessors, parent L0 gate profile,
+  and path-scope overlap are therefore defined in one place.
 - A live foreign lease is refused. An expired lease is cleared in the same
-  transaction and the node is treated as pending before readiness is checked.
+  transaction and the node is treated as pending before the H02 projection is
+  evaluated.
 - The version predicate runs before the readiness write. Two tabs that claim
   the same stored version produce one commit; the loser reads the new version
   and receives NODE_VERSION_CONFLICT, so the fence advances exactly once.
@@ -54,21 +54,21 @@ tests: 2 passed
 
 python -m pytest tests/acceptance/g6 -q
 exit: 0
-tests: 32 passed (one expected sqlcipher3 GIL warning)
+tests: 35 passed (one expected sqlcipher3 GIL warning)
 
 python -m pytest -q
 exit: 0
-tests: 416 passed (one expected sqlcipher3 GIL warning)
+tests: 419 passed (one expected sqlcipher3 GIL warning)
 
-../.venv/bin/ruff check <H03 files and test>
+../.venv/bin/ruff check <H02/H03 files and tests>
 exit: 0
 All checks passed.
 
-../.venv/bin/ruff format --check <H03 files and test>
+../.venv/bin/ruff format --check <H02/H03 files and tests>
 exit: 0
-files already formatted
+7 files already formatted
 
-../.venv/bin/basedpyright <H03 files and test>
+../.venv/bin/basedpyright <H02/H03 files and tests>
 exit: 0
 0 errors, 0 warnings, 0 notes
 

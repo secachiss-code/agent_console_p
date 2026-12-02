@@ -1,0 +1,69 @@
+H02 evidence: project the ready L1 nodes of one frozen plan
+
+environment
+python: 3.15.1
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+cwd: aconsole_prototype
+date: 2026-12-02
+
+artefacts
+src/application/use_cases/list_ready_nodes.py      git blob f45fa9e12ad37273027d45f1414eae899c29bcc1
+src/infrastructure/persistence/plan_claim_ops.py   git blob bf224c4a3844cb44a1ef0713ed441036d0958968
+tests/acceptance/g6/test_h02.py                    git blob 76d0f3b06d69ee817b76aa69ea767973486f89d2
+
+implementation
+- list_ready(plan, live_scopes=(), now=None) returns the tuple of ReadyNode
+  values ordered by stable node key and node id. ReadyNode aliases the domain
+  PlanNode, so the scheduler and claim call see the stored version, fence,
+  priority, paths, and attempt budget without a lossy copy.
+- Scope is a path perimeter plus optional tab/node identity. live_scopes()
+  projects active IN_PROGRESS or VERIFYING nodes into that shape, skips the
+  caller's tab and candidate node, and ignores leases whose expiry is in the
+  past.
+- readiness_issue() returns a structured reason for every exclusion: plan not
+  frozen, missing contract hash, non-L1 node, non-pending status, exhausted
+  attempt budget, live lease, unfinished blocking predecessor, incomplete L0
+  parent gate profile, or overlapping live scope. It returns None only when the
+  node is ready.
+- unfinished_predecessors() resolves every incoming blocks edge and treats
+  DONE and ACCEPTED predecessors as satisfied. Unknown endpoints stay
+  unfinished rather than silently ready.
+- overlapping_scope() uses ScopePolicy.paths_overlap, so nesting and shared
+  component prefixes are both refused. The result is independent of the order
+  in the live_scopes tuple.
+- The ready projection is deterministic: input rows are sorted after filtering
+  and no plan state is mutated.
+- H03 now consumes the same H02 projection under the writer transaction:
+  plan_claim_ops calls live_scopes(), then readiness_issue(), and maps the
+  structured issue to the existing SCOPE_VIOLATION, ATTEMPTS_EXHAUSTED, or
+  NODE_TRANSITION_INVALID errors. This removes the duplicated readiness rule.
+
+commands and results
+source ../.venv/bin/activate
+python -m pytest tests/acceptance/g6/test_h02.py -q
+exit: 0
+tests: 3 passed
+
+python -m pytest tests/acceptance/g6 -q
+exit: 0
+tests: 35 passed (one expected sqlcipher3 GIL warning)
+
+python -m pytest -q
+exit: 0
+tests: 419 passed (one expected sqlcipher3 GIL warning)
+
+../.venv/bin/ruff check <H02/H03 files and tests>
+exit: 0
+All checks passed.
+
+../.venv/bin/ruff format --check <H02/H03 files and tests>
+exit: 0
+7 files already formatted
+
+../.venv/bin/basedpyright <H02/H03 files and tests>
+exit: 0
+0 errors, 0 warnings, 0 notes
+
+../.venv/bin/lint-imports
+exit: 0
+Contracts: 2 kept, 0 broken.

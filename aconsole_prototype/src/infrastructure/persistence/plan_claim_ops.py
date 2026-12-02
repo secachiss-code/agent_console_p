@@ -14,14 +14,17 @@ import sqlite3
 import time
 
 from application.use_cases.claim_node import LeaseReceipt
+from application.use_cases.list_ready_nodes import (
+    Scope,
+    live_scopes,
+    readiness_issue,
+)
 from core.errors.aconsole_error import AconsoleError
 from core.errors.error_category import ErrorCategory
 from core.errors.error_code import ErrorCode
 from domain.entities.plan_aggregate import PlanAggregate
 from domain.entities.plan_node import PlanNode
-from domain.enums.domain_enums import NodeStatus, TopologyPhase
-from domain.policies.gate_profile_validator import GateProfileValidator
-from domain.policies.scope_policy import ScopePolicy
+from domain.enums.domain_enums import NodeStatus
 from infrastructure.persistence.node_sql import (
     SELECT_NODE_PLAN_SCOPE,
     UPDATE_NODE_CLAIM_IF_VERSION,
@@ -35,10 +38,6 @@ _LEASE_TTL_SECONDS = 900.0
 _ACTIVE_NODE_STATUSES: tuple[NodeStatus, ...] = (
     NodeStatus.IN_PROGRESS,
     NodeStatus.VERIFYING,
-)
-_SATISFIED_PREDECESSOR_STATUSES: tuple[NodeStatus, ...] = (
-    NodeStatus.DONE,
-    NodeStatus.ACCEPTED,
 )
 
 
@@ -192,106 +191,64 @@ def _ensure_ready(
     now: float,
 ) -> None:
     """Recheck the H02 projection and the path-scope exclusion in the writer."""
-    if plan.topology.phase is not TopologyPhase.FROZEN:
-        raise _not_ready(
-            node,
-            "plan_phase",
-            f"Plan '{plan.plan_id}' is not frozen",
-            phase=plan.topology.phase.value,
-        )
-    if plan.topology.contract_sha256 is None:
-        raise _not_ready(
-            node,
-            "contract",
-            f"Plan '{plan.plan_id}' has no frozen contract",
-        )
-    if node.level != 1:
-        raise _not_ready(
-            node,
-            "level",
-            f"Only L1 nodes can be claimed, got level {node.level}",
-        )
-    if node.status is not NodeStatus.PENDING:
-        raise _not_ready(
-            node,
-            "status",
-            f"Node '{node.node_key}' is not pending",
-            status=node.status.value,
-        )
-    if node.attempts_used >= node.max_attempts:
+    scopes = live_scopes(
+        plan,
+        exclude_tab_id=tab_id,
+        exclude_node_id=node.node_id,
+        now=now,
+    )
+    issue = readiness_issue(plan, node, scopes, now=now)
+    if issue is None:
+        return
+    if issue.check == "attempts":
         raise AconsoleError(
             code=ErrorCode.ATTEMPTS_EXHAUSTED,
             category=ErrorCategory.DOMAIN,
-            message=f"Node '{node.node_key}' exhausted {node.max_attempts} attempts",
+            message=issue.message,
             hint="Operator must resolve via acceptCommit or replaceNode",
             details={"check": "attempts", "node_id": node.node_id},
         )
-    unfinished = _unfinished_predecessors(plan, node)
-    if unfinished:
-        raise _not_ready(
-            node,
-            "predecessors",
-            f"Node '{node.node_key}' has unfinished blocking predecessors",
-            unfinished_predecessors=unfinished,
-        )
-    _require_parent_profile(plan, node)
-    conflicting = _conflicting_active_node(plan, node, tab_id, now)
-    if conflicting is not None:
-        raise AconsoleError(
-            code=ErrorCode.SCOPE_VIOLATION,
-            category=ErrorCategory.DOMAIN,
-            message=(f"Node '{node.node_key}' paths overlap active node '{conflicting.node_key}'"),
-            hint="Choose another ready node or wait for the active scope to finish",
-            details={
-                "check": "paths_overlap",
-                "node_id": node.node_id,
-                "node_key": node.node_key,
-                "conflicting_node_id": conflicting.node_id,
-                "conflicting_node_key": conflicting.node_key,
-            },
-        )
+    if issue.check == "paths_overlap":
+        raise _scope_overlap(node, issue.conflicting_scope)
+    raise _not_ready(
+        node,
+        issue.check,
+        issue.message,
+        **_readiness_details(plan, node, issue.unfinished_predecessors),
+    )
 
 
-def _unfinished_predecessors(plan: PlanAggregate, node: PlanNode) -> tuple[str, ...]:
-    by_id = plan.nodes_by_id
-    unfinished: list[str] = []
-    for edge in plan.edges:
-        if edge.kind != "blocks" or edge.dst_node_id != node.node_id:
-            continue
-        source = by_id.get(edge.src_node_id)
-        if source is None:
-            unfinished.append(edge.src_node_id)
-        elif source.status not in _SATISFIED_PREDECESSOR_STATUSES:
-            unfinished.append(source.node_key)
-    return tuple(sorted(unfinished))
+def _scope_overlap(node: PlanNode, conflict: Scope | None) -> AconsoleError:
+    conflicting_node_key = None if conflict is None else conflict.node_key
+    conflicting_node_id = None if conflict is None else conflict.node_id
+    label = conflicting_node_key or conflicting_node_id or "scope"
+    return AconsoleError(
+        code=ErrorCode.SCOPE_VIOLATION,
+        category=ErrorCategory.DOMAIN,
+        message=f"Node '{node.node_key}' paths overlap active node '{label}'",
+        hint="Choose another ready node or wait for the active scope to finish",
+        details={
+            "check": "paths_overlap",
+            "node_id": node.node_id,
+            "node_key": node.node_key,
+            "conflicting_node_id": conflicting_node_id,
+            "conflicting_node_key": conflicting_node_key,
+        },
+    )
 
 
-def _require_parent_profile(plan: PlanAggregate, node: PlanNode) -> None:
-    if node.parent_node_id is None:
-        return
-    parent = plan.by_id(node.parent_node_id)
-    if parent is not None and parent.level == 0:
-        GateProfileValidator.require_complete(parent.node_key, parent.gate_profile)
-
-
-def _conflicting_active_node(
+def _readiness_details(
     plan: PlanAggregate,
     node: PlanNode,
-    tab_id: str,
-    now: float,
-) -> PlanNode | None:
-    for other in plan.nodes:
-        if other.node_id == node.node_id:
-            continue
-        if other.status not in _ACTIVE_NODE_STATUSES:
-            continue
-        if other.lease_tab_id == tab_id:
-            continue
-        if other.lease_expires_at > 0.0 and other.lease_expires_at <= now:
-            continue
-        if ScopePolicy.paths_overlap(node.paths, other.paths):
-            return other
-    return None
+    unfinished: tuple[str, ...],
+) -> dict[str, object]:
+    details: dict[str, object] = {}
+    if unfinished:
+        details["unfinished_predecessors"] = unfinished
+    if node.status is not NodeStatus.PENDING:
+        details["status"] = node.status.value
+    details["phase"] = plan.topology.phase.value
+    return details
 
 
 def _receipt(plan: PlanAggregate, node: PlanNode) -> LeaseReceipt:
