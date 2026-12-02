@@ -1,0 +1,102 @@
+B02 evidence: open and unload E1 by project id
+
+environment
+python: 3.15.1 (free-threaded build)
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+sqlite: 3.53.1 via sqlcipher3 import path
+cwd: aconsole_prototype
+date: 2026-12-03
+base revision: 167ac8f
+
+artefacts
+src/bootstrap/project_lifecycle.py            git blob 843fdc77a4b83114fc077a6fa808ebc7eb5f6a4c
+tests/acceptance/g2/test_b02.py               git blob 1ca6bd6f119e2accc4a90c4c5d50554bf451986d
+
+implementation
+- ProjectLifecycle.activate(project_id, principal) validates the id, rejects
+  a principal whose active project differs with INGEST_UNAUTHORIZED, and then
+  delegates to ProjectDbRegistry.open. D15 remains the single-flight owner:
+  one project id still maps to one published writer, read pool, cache, and
+  generation. A repeated activation returns the same ProjectResources.
+- Per-project asyncio gates serialize activation and deactivation on the
+  running loop. A deactivation marks the id as closing before waiting for the
+  gate, so an activation that starts during close fails with SERVER_BUSY
+  instead of publishing a half-retired generation.
+- deactivate(project_id) removes the id from admission, then awaits the
+  optional E3 release hook, then the optional E2 release hook, and only then
+  calls ProjectDbRegistry.close. That final D15 step stops the writer from
+  accepting, drains accepted work, closes the read pool, and releases the
+  cache. The first hook/close failure is re-raised after all cleanup has run.
+- Release hooks are injected callables. B03 can pass its project-scoped E2
+  stop and B04 its E3 stop without importing either lifecycle here. A failed
+  hook does not leave the project writer or read pool published.
+- active_project_ids/is_active expose the lifecycle's published set; get
+  returns the current D15 contour without opening anything.
+
+commands and results
+source ../.venv/bin/activate && \
+  python -m pytest tests/acceptance/g2/test_b02.py -q
+exit: 0
+tests: 2 passed in 1.14s
+
+source ../.venv/bin/activate && python -m pytest tests/acceptance/g2 -q
+exit: 0
+tests: 65 passed (one expected sqlcipher3 GIL warning)
+
+source ../.venv/bin/activate && python -m pytest -o addopts='' -q
+exit: 0
+tests: 455 passed, 1 warning (expected sqlcipher3 GIL message)
+
+source ../.venv/bin/activate && \
+  python -m ruff check src/bootstrap/project_lifecycle.py \
+    tests/acceptance/g2/test_b02.py
+exit: 0
+All checks passed.
+
+source ../.venv/bin/activate && \
+  python -m ruff format --check src/bootstrap/project_lifecycle.py \
+    tests/acceptance/g2/test_b02.py
+exit: 0
+2 files already formatted
+
+source ../.venv/bin/activate && \
+  python -m basedpyright src/bootstrap/project_lifecycle.py \
+    tests/acceptance/g2/test_b02.py
+exit: 0
+0 errors, 0 warnings, 0 notes
+
+source ../.venv/bin/activate && lint-imports
+exit: 0
+Contracts: 2 kept, 0 broken.
+
+source ../.venv/bin/activate && python scripts/check_granularity.py
+- no findings for src/bootstrap/project_lifecycle.py; pre-existing findings
+  elsewhere are unchanged.
+
+source ../.venv/bin/activate && python scripts/check_no_raw_sql.py
+- no findings for the B02 files.
+
+acceptance facts
+test_switch_releases_a_before_reopening_and_keeps_b_responsive
+- Two real state databases A and B open through ProjectLifecycle. A is
+  selected first, then B. Each has a real PTY session plus the real D15
+  writer and read pool.
+- deactivate(A) records E3 then E2. During both hooks A's writer still accepts
+  and its read pool still answers. The E2 hook stops A's PTY and proves the
+  manager no longer serves that pty id.
+- After deactivate(A), A's writer has stopped accepting, its read pool rejects
+  checkout, its cache is empty, and the registry no longer publishes A.
+- B still writes, reads, and serves its PTY across A's cleanup. Reopening A
+  publishes a different object in a later generation. Closing it again leaves
+  B untouched. A third activation creates another generation.
+
+test_a_foreign_principal_is_rejected_before_e1_is_opened
+- Activating B as a principal scoped to A raises INGEST_UNAUTHORIZED. No E1 is
+  published for B. An empty project id raises INVALID_PARAMS.
+
+handoff
+- B03 can receive ProjectLifecycle and register its E2 stop as release_e2.
+- B04 can register diagnostics cleanup as release_e3; the order E3 -> E2 ->
+  E1 is enforced by deactivate.
+- G2 close-A/read-B acceptance now has the lifecycle-level proof, and the
+  reopened project has a new writer/read-pool generation.
