@@ -1,23 +1,44 @@
+"""Composition root: start E0 once, in order, or release what was created.
+
+Settings are opened and migrated first on the owning thread. Only then does
+the loopback listener bind. Readiness is published after both steps succeed,
+so a failed bind closes the settings connection and leaves no half-open E0.
+E1, E2, and E3 are deliberately absent from this entry; their own cards open
+them when a project or a feature is requested.
+"""
+
 from __future__ import annotations
 
-import sqlite3
-from collections.abc import Generator
-from contextlib import contextmanager
-from dataclasses import dataclass
+from contextlib import AbstractContextManager
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from bootstrap.app_config import AppConfig
+from bootstrap.e0_runtime import E0Runtime
+from bootstrap.e0_start_support import (
+    attach_state,
+    close_gateway_quietly,
+    close_settings_quietly,
+    coerce_config,
+    coerce_gateway,
+    open_settings,
+    start_gateway,
+)
+from bootstrap.gateway_port_protocol import GatewayPort, LoopbackEndpoint
+from bootstrap.settings_lease import SettingsConnection
 from bootstrap.wire_core import wire_core
+from presentation.transport.ws_gateway import WsGateway
 
 if TYPE_CHECKING:
     from infrastructure.runtime.execution_services import ExecutionServices
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True)
 class AppContainer:
     loaded_modules: tuple[str, ...]
-
     execution: ExecutionServices | None = None
+    _runtime: E0Runtime | None = field(default=None, init=False, repr=False, compare=False)
 
     @staticmethod
     def boot(*, runtime_profile: Path | None = None) -> AppContainer:
@@ -28,13 +49,71 @@ class AppContainer:
         from infrastructure.runtime.execution_services import ExecutionServices
         from infrastructure.runtime.runtime_profile import load_runtime
 
-        return AppContainer(loaded_modules=modules, execution=ExecutionServices(
-            load_runtime(runtime_profile),
-        ))
+        return AppContainer(
+            loaded_modules=modules,
+            execution=ExecutionServices(load_runtime(runtime_profile)),
+        )
 
-    @contextmanager
-    def settings(self, path: Path) -> Generator[sqlite3.Connection]:
+    @property
+    def runtime(self) -> E0Runtime | None:
+        return self._runtime
+
+    async def start_e0(
+        self,
+        config: AppConfig | Path | AbstractContextManager[SettingsConnection],
+        gateway: GatewayPort | WsGateway | None = None,
+    ) -> E0Runtime:
+        """Open settings, bind loopback, and only then publish E0 ready."""
+        current = self._runtime
+        if current is not None and not current.closed:
+            return current
+
+        app_config = coerce_config(config)
+        modules = self.loaded_modules if self.loaded_modules else wire_core()
+        settings = open_settings(config, app_config)
+        transport = coerce_gateway(gateway, app_config)
+        try:
+            endpoint = await start_gateway(transport, app_config)
+            runtime = E0Runtime(
+                loaded_modules=modules,
+                endpoint=endpoint,
+                settings=settings,
+                gateway=transport,
+                config=app_config,
+            )
+            attach_state(transport, runtime)
+        except BaseException:
+            await close_gateway_quietly(transport)
+            close_settings_quietly(settings)
+            raise
+        self._runtime = runtime
+        return runtime
+
+    async def aclose(self) -> None:
+        """Release the current E0 runtime. A repeat is a no-op."""
+        runtime = self._runtime
+        self._runtime = None
+        if runtime is not None:
+            await runtime.aclose()
+
+    async def __aenter__(self) -> AppContainer:
+        return self
+
+    async def __aexit__(self, *_: object) -> None:
+        await self.aclose()
+
+    @classmethod
+    def settings(cls, path: Path) -> AbstractContextManager[SettingsConnection]:
+        """Legacy per-call settings entry, kept for existing daemon users."""
         from infrastructure.persistence.migrations.settings import migrated_settings
 
-        with migrated_settings(path) as connection:
-            yield connection
+        return migrated_settings(path)
+
+
+__all__ = [
+    "AppConfig",
+    "AppContainer",
+    "E0Runtime",
+    "GatewayPort",
+    "LoopbackEndpoint",
+]

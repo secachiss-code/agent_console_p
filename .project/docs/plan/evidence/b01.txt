@@ -1,0 +1,74 @@
+B01 evidence: start E0 through the composition root
+
+environment
+python: 3.15.1 (free-threaded build)
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+cwd: aconsole_prototype
+date: 2026-12-02
+base revision: aff9fda
+
+artefacts
+src/bootstrap/app_container.py              git blob 35c7b60c7b2877d526495998e9c8bfc8834de934
+src/bootstrap/app_config.py                 git blob e4bfdcfbd7bc79aa14c4556aeb85c0883896d3ba
+src/bootstrap/e0_runtime.py                 git blob 198c2f7e5d67f9455c75b6069e546475192b2151
+src/bootstrap/e0_start_support.py           git blob 8fe1f513ac6489e1c358ee55869c21aaade9ebb3
+src/bootstrap/gateway_port_protocol.py      git blob 243b9bc099955803844969a1681b85620e8a1d09
+src/bootstrap/loopback_gateway.py           git blob b8b377ec4254be81148c4220cab3746e62778caa
+src/bootstrap/loopback_http.py              git blob 7b9ce00b3fa88cd9af4a2447824b7563f75439c3
+src/bootstrap/loopback_websocket.py         git blob 030977f0a499a3b5319df0f2da012786e84cf8b5
+src/bootstrap/settings_lease.py             git blob 17a23a66479af06f735f1c779053101876ce7ad3
+tests/acceptance/g1/test_b01.py             git blob 8c829eeb98e7c22ad0e43848b41f927e58b48b0f
+
+implementation
+- AppContainer.start_e0 opens AppContainer.settings through migrated_settings
+  first. SettingsLease records the owner thread and enforces it on every
+  connection access and on close, so the SQLCipher connection is created,
+  used, and closed by the same thread.
+- Only after settings succeeds does the E0 listener bind 127.0.0.1 and an
+  ephemeral port. The real bound address is returned as LoopbackEndpoint.
+  Readiness is published only after that bind.
+- LoopbackGateway owns the real asyncio server. GET /health and GET /snapshot
+  answer without a selected project. /ws performs the RFC 6455 handshake and
+  hands the socket to W01 WsGateway.serve. Closing the gateway stops accepts
+  and closes every accepted stream.
+- E0Runtime records loaded E0 modules, the endpoint, the settings lease, and
+  the gateway. opened_echelons is (E0,) and factory_counts is
+  {"e1": 0, "e2": 0, "e3": 0}. No project writer, read pool, PTY, or
+  diagnostic process exists at this point.
+- A gateway start failure closes the gateway and the already open settings
+  lease, then re-raises the start error. AppContainer.runtime stays None.
+- pyproject.toml now declares the predecessor B07 persistence profile
+  persistence = ["SQLAlchemy", "alembic", "keyring"].
+
+independent test
+command: python -m pytest tests/acceptance/g1/test_b01.py -q
+result: 2 passed
+
+1. test_e0_starts_without_a_project_and_serves_health_and_snapshot
+   E0 starts from AppContainer.boot() with no project selected. A real TCP
+   connection succeeds. GET /health returns status ok, E0 ready, E1/E2/E3
+   false, and zero factory counts. GET /snapshot returns epoch e0, seq 0,
+   and empty sessions/nodes. runtime.snapshot() returns the same empty
+   SnapshotEnvelope. Accessing the settings connection from another thread
+   raises POLICY_UNSUPPORTED. After aclose the settings lease is closed and
+   the port no longer accepts connections.
+2. test_gateway_bind_failure_closes_the_open_settings_connection
+   The gateway raises "loopback bind refused" after settings were opened.
+   T03's already opened settings context is exited, the gateway is closed,
+   the error is re-raised, and AppContainer.runtime remains None.
+
+regression
+command: python -m pytest -o addopts='' -q
+result: 414 passed, 1 warning (expected sqlcipher3 GIL message)
+command: python -m pytest tests/acceptance/g1 tests/acceptance/g10 tests/acceptance/g3 -q
+result: all selected acceptance tests passed
+command: python -m ruff check <B01 source files and test>
+result: All checks passed
+command: python -m ruff format --check <B01 source files and test>
+result: all files already formatted
+command: python -m basedpyright <B01 source files and test>
+result: 0 errors, 0 warnings, 0 notes
+command: lint-imports
+result: Contracts: 2 kept, 0 broken
+command: python scripts/check_granularity.py | grep <B01 module names>
+result: no B01 findings

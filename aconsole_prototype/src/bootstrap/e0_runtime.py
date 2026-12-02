@@ -1,0 +1,113 @@
+"""Owned E0 state returned by the composition root.
+
+E0 owns settings, the loopback listener, and the project-free health and
+snapshot views. E1, E2, and E3 are not part of this value and their factory
+counters stay at zero until their own activation cards run.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from bootstrap.app_config import AppConfig
+from bootstrap.echelon import Echelon
+from bootstrap.gateway_port_protocol import GatewayPort, LoopbackEndpoint
+from bootstrap.settings_lease import SettingsConnection, SettingsLease
+from contracts.snapshot_dto import AppSnapshot, SnapshotEnvelope
+
+
+@dataclass(slots=True)
+class E0Runtime:
+    """The start gate. ``ready`` becomes true only after settings and bind."""
+
+    loaded_modules: tuple[str, ...]
+    endpoint: LoopbackEndpoint
+    settings: SettingsLease
+    gateway: GatewayPort
+    config: AppConfig
+    opened_echelons: tuple[Echelon, ...] = (Echelon.E0,)
+    factory_counts: dict[str, int] = field(
+        default_factory=lambda: {"e1": 0, "e2": 0, "e3": 0},
+    )
+    _closed: bool = field(default=False, init=False, repr=False)
+
+    @property
+    def ready(self) -> bool:
+        return not self._closed and not self.settings.closed
+
+    @property
+    def closed(self) -> bool:
+        return self._closed
+
+    @property
+    def connection(self) -> SettingsConnection:
+        return self.settings.connection
+
+    @property
+    def host(self) -> str:
+        return self.endpoint.host
+
+    @property
+    def port(self) -> int:
+        return self.endpoint.port
+
+    @property
+    def address(self) -> tuple[str, int]:
+        return self.endpoint.address
+
+    @property
+    def base_url(self) -> str:
+        return self.endpoint.base_url
+
+    @property
+    def websocket_url(self) -> str:
+        return self.endpoint.websocket_url
+
+    @property
+    def settings_connection(self) -> SettingsConnection:
+        return self.settings.connection
+
+    def health(self) -> dict[str, object]:
+        """Return the project-free health document served by E0."""
+        ready = self.ready
+        return {
+            "status": "ok" if ready else "closed",
+            "ready": ready,
+            "epoch": self.config.epoch,
+            "endpoint": {
+                "host": self.endpoint.host,
+                "port": self.endpoint.port,
+                "base_url": self.endpoint.base_url,
+            },
+            "settings": {
+                "open": not self.settings.closed,
+                "path": None if self.settings.path is None else str(self.settings.path),
+            },
+            "echelons": {
+                "e0": ready,
+                "e1": False,
+                "e2": False,
+                "e3": False,
+            },
+            "factories": dict(self.factory_counts),
+        }
+
+    def snapshot(self) -> SnapshotEnvelope:
+        """Return the empty project-free snapshot. No project is selected."""
+        return SnapshotEnvelope(
+            epoch=self.config.epoch,
+            snapshot=AppSnapshot(seq=0, sessions=(), nodes=()),
+        )
+
+    async def aclose(self) -> None:
+        """Stop accepting connections, then release the settings contour."""
+        if self._closed:
+            return
+        self._closed = True
+        try:
+            await self.gateway.aclose()
+        finally:
+            self.settings.close()
+
+
+__all__ = ["E0Runtime"]

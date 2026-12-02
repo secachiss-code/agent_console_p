@@ -21,6 +21,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+persistence = ["SQLAlchemy", "alembic", "keyring"]
 e2 = ["alembic"]
 dev = [
     "basedpyright",

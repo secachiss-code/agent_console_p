@@ -1,0 +1,144 @@
+"""Start helpers for the E0 composition root.
+
+They keep the target file to the ownership order: settings, bind, ready.
+"""
+
+from __future__ import annotations
+
+import inspect
+import sqlite3
+from collections.abc import Awaitable, Callable
+from pathlib import Path
+from typing import TypeGuard
+
+import sqlcipher3
+
+from bootstrap.app_config import AppConfig
+from bootstrap.e0_runtime import E0Runtime
+from bootstrap.gateway_port_protocol import GatewayPort, LoopbackEndpoint
+from bootstrap.loopback_gateway import LoopbackGateway
+from bootstrap.settings_lease import SettingsLease
+from presentation.transport.ws_gateway import WsGateway
+
+
+def coerce_config(source: object) -> AppConfig:
+    if isinstance(source, AppConfig):
+        return source
+    if isinstance(source, (str, Path)):
+        return AppConfig(settings_path=Path(source))
+    return AppConfig()
+
+
+def open_settings(source: object, config: AppConfig) -> SettingsLease:
+    if isinstance(source, AppConfig):
+        if source.settings_path is None:
+            raise ValueError("AppConfig.settings_path is required for E0")
+        return SettingsLease.open(source.settings_path, source.read_password)
+    if isinstance(source, (str, Path)):
+        return SettingsLease.open(Path(source), config.read_password)
+    if isinstance(source, (sqlite3.Connection, sqlcipher3.Connection)):
+        return SettingsLease.adopt_connection(source)
+    return SettingsLease.adopt_manager(source)
+
+
+def coerce_gateway(gateway: object, config: AppConfig) -> GatewayPort:
+    if gateway is None:
+        return LoopbackGateway(WsGateway(allowed_origins=config.allowed_origins))
+    if isinstance(gateway, WsGateway):
+        return LoopbackGateway(gateway)
+    if not _is_gateway_port(gateway):
+        raise TypeError("E0 gateway must expose start() and aclose()")
+    return gateway
+
+
+async def start_gateway(gateway: GatewayPort, config: AppConfig) -> LoopbackEndpoint:
+    result = await _await_value(_call_start(gateway.start, config))
+    return _endpoint_from(result, gateway, config)
+
+
+def attach_state(gateway: object, runtime: E0Runtime) -> None:
+    attach = getattr(gateway, "set_state", None)
+    if callable(attach):
+        _ = attach(runtime.health, runtime.snapshot)
+
+
+async def close_gateway_quietly(gateway: object) -> None:
+    close = getattr(gateway, "aclose", None)
+    if not callable(close):
+        return
+    try:
+        _ = await _await_value(close())
+    except Exception:
+        return
+
+
+def close_settings_quietly(settings: SettingsLease) -> None:
+    try:
+        settings.close()
+    except Exception:
+        return
+
+
+def _is_gateway_port(value: object) -> TypeGuard[GatewayPort]:
+    return callable(getattr(value, "start", None)) and callable(
+        getattr(value, "aclose", None),
+    )
+
+
+def _call_start(start: Callable[..., object], config: AppConfig) -> object:
+    try:
+        signature = inspect.signature(start)
+    except TypeError, ValueError:
+        return start(config)
+    positional = tuple(
+        parameter
+        for parameter in signature.parameters.values()
+        if parameter.kind
+        in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
+    )
+    if len(positional) == 0:
+        return start()
+    if len(positional) == 1:
+        return start(config)
+    return start(config.host, config.port)
+
+
+async def _await_value(value: object) -> object:
+    if _is_awaitable(value):
+        return await value
+    return value
+
+
+def _is_awaitable(value: object) -> TypeGuard[Awaitable[object]]:
+    return inspect.isawaitable(value)
+
+
+def _endpoint_from(result: object, gateway: object, config: AppConfig) -> LoopbackEndpoint:
+    if isinstance(result, LoopbackEndpoint):
+        return result
+    if _is_address(result):
+        return LoopbackEndpoint(result[0], result[1])
+    nested: object = getattr(gateway, "endpoint", None)
+    if isinstance(nested, LoopbackEndpoint):
+        return nested
+    return LoopbackEndpoint(config.host, config.port)
+
+
+def _is_address(value: object) -> TypeGuard[tuple[str, int]]:
+    return (
+        isinstance(value, tuple)
+        and len(value) >= 2  # pyright: ignore[reportUnknownArgumentType]
+        and isinstance(value[0], str)
+        and isinstance(value[1], int)
+    )
+
+
+__all__ = [
+    "attach_state",
+    "close_gateway_quietly",
+    "close_settings_quietly",
+    "coerce_config",
+    "coerce_gateway",
+    "open_settings",
+    "start_gateway",
+]
