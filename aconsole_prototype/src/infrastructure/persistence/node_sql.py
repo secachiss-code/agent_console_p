@@ -39,9 +39,29 @@ SELECT_NODE_VERSION = " ".join(
     )
 )
 
+SELECT_NODE_PLAN_SCOPE = " ".join(
+    (
+        "SELECT nodes.plan_id FROM plan_nodes AS nodes",
+        "JOIN plan_topologies AS plans ON plans.plan_id = nodes.plan_id",
+        "WHERE nodes.node_id = ? AND plans.project_id = ?",
+    )
+)
+
+UPDATE_NODE_CLAIM_IF_VERSION = " ".join(
+    (
+        "UPDATE plan_nodes SET",
+        "status = ?, updated_at_epoch_ms = ?, version = version + 1,",
+        "attempts_used = ?, fence = ?, lease_id = ?, lease_tab_id = ?,",
+        "lease_boot_id = ?, lease_expires_at_epoch_ms = ?",
+        "WHERE node_id = ? AND plan_id = ? AND version = ? AND fence = ?",
+    )
+)
+
 __all__ = [
+    "SELECT_NODE_PLAN_SCOPE",
     "SELECT_NODE_VERSION",
     "SELECT_PLAN_SCOPE",
+    "UPDATE_NODE_CLAIM_IF_VERSION",
     "UPDATE_NODE_IF_VERSION",
     "UPDATE_NODE_IF_VERSION_AND_FENCE",
 ]

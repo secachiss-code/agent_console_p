@@ -16,6 +16,7 @@ from dataclasses import replace
 from typing import final
 
 from application.use_cases.abort_plan_dto import AbortedPlan
+from application.use_cases.claim_node import LeaseReceipt
 from application.use_cases.draft_graph_dto import DraftEdge, DraftNode, DraftReceipt
 from application.use_cases.freeze_plan import FrozenPlan, prepare_frozen_plan
 from application.use_cases.plan_addition_dto import AdditionReceipt
@@ -27,6 +28,7 @@ from domain.entities.plan_aggregate import PlanAggregate
 from domain.entities.plan_edge import PlanEdge
 from domain.enums.domain_enums import ActorRole, TopologyPhase
 from infrastructure.persistence.plan_abort_ops import abort_plan
+from infrastructure.persistence.plan_claim_ops import compare_and_set_claim
 from infrastructure.persistence.plan_draft_ops import save_draft_if_current
 from infrastructure.persistence.plan_repository import load_plan, load_topology
 from infrastructure.persistence.plan_validation import now_ms
@@ -67,6 +69,27 @@ class SqlitePlanUnitOfWork:
                 self._project_id,
                 plan_id,
                 actor,
+            ),
+        )
+
+    async def compare_and_set_claim(
+        self,
+        node_id: str,
+        expected_version: int,
+        lease_id: str,
+        tab_id: str,
+        boot_id: str | None = None,
+    ) -> LeaseReceipt:
+        """Recheck and commit one node claim in the project writer."""
+        return await self._writer.submit(
+            lambda connection: compare_and_set_claim(
+                connection,
+                self._project_id,
+                node_id,
+                expected_version,
+                lease_id,
+                tab_id,
+                boot_id,
             ),
         )
 

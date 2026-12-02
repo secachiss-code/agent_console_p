@@ -1,0 +1,77 @@
+H03 evidence: commit a node claim with one atomic fence
+
+environment
+python: 3.15.1
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+sqlite: project state database upgraded through the current state revisions
+cwd: aconsole_prototype
+date: 2026-12-02
+
+artefacts
+src/application/use_cases/claim_node.py            git blob 999e9a98febf2c98a2a995938d27636a4d7873ac
+src/infrastructure/persistence/plan_claim_ops.py   git blob a5e77cc0bb1aa2a8cc6186616249eecd4e814c1b
+src/infrastructure/persistence/plan_uow.py         git blob 84221267619b795156649f757f542c92b1df124a
+src/infrastructure/persistence/node_sql.py         git blob f84f808bd2d2e698b40f6ec29ae61acabb14cb99
+tests/acceptance/g6/test_h03.py                    git blob f8652dded4732540803efffe589c476f66f6c3bf
+
+implementation
+- ClaimNode.claim(principal, node_id, expected_version, lease_id) validates a
+  non-empty node id, a non-negative version, a non-empty lease id, the
+  principal project, the authenticated tab, and an optional boot id before the
+  writer is called. ClaimNode.execute is the same boundary for command
+  bindings that spell the entry point execute.
+- LeaseReceipt carries node/plan/key ids, lease id, fence, owner tab, boot id,
+  expiry, attempt counter, node status, and committed version. Aliases expose
+  lease_tab_id, lease_expires_at, expires_at_epoch_ms, and attempt_no.
+- SqlitePlanUnitOfWork.compare_and_set_claim runs one BEGIN IMMEDIATE callback.
+  The callback resolves the node's plan inside the principal project, loads
+  the full D18 aggregate, and then performs every check on that same snapshot.
+- Readiness is rechecked under the writer: the plan is frozen with a contract
+  hash, the candidate is a pending L1 node with attempt budget left, every
+  incoming blocks edge points at a DONE or ACCEPTED node, and a present L0
+  parent still has a complete gate profile.
+- Scope is rechecked under the writer: a pending candidate is refused with
+  SCOPE_VIOLATION when its paths overlap an active IN_PROGRESS or VERIFYING
+  node owned by another tab. A tab's own second lease does not trip the rule.
+- A live foreign lease is refused. An expired lease is cleared in the same
+  transaction and the node is treated as pending before readiness is checked.
+- The version predicate runs before the readiness write. Two tabs that claim
+  the same stored version produce one commit; the loser reads the new version
+  and receives NODE_VERSION_CONFLICT, so the fence advances exactly once.
+- PlanNode.claim advances the fence and attempts_used. One conditional UPDATE,
+  guarded by node_id, plan_id, stored version, and the previous fence, stores
+  status, attempts, fence, lease id, owner tab, boot id, expiry, and
+  version + 1. A zero-row update is converted to NODE_VERSION_CONFLICT.
+- Repeating the same live lease id from the same tab returns the committed
+  receipt without another fence or row version. Returning the node to pending
+  and claiming it again produces the next fence value.
+
+commands and results
+source ../.venv/bin/activate
+python -m pytest tests/acceptance/g6/test_h03.py -q
+exit: 0
+tests: 2 passed
+
+python -m pytest tests/acceptance/g6 -q
+exit: 0
+tests: 32 passed (one expected sqlcipher3 GIL warning)
+
+python -m pytest -q
+exit: 0
+tests: 416 passed (one expected sqlcipher3 GIL warning)
+
+../.venv/bin/ruff check <H03 files and test>
+exit: 0
+All checks passed.
+
+../.venv/bin/ruff format --check <H03 files and test>
+exit: 0
+files already formatted
+
+../.venv/bin/basedpyright <H03 files and test>
+exit: 0
+0 errors, 0 warnings, 0 notes
+
+../.venv/bin/lint-imports
+exit: 0
+Contracts: 2 kept, 0 broken.
