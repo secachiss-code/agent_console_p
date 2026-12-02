@@ -1,0 +1,119 @@
+K10 evidence: create a separate redacted diff review job
+
+environment
+python: 3.15.1 (free-threaded build)
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+cwd: aconsole_prototype
+date: 2026-12-02
+base revision: f455028
+state revision: 0010 (review_diff job kind)
+
+artefacts
+src/application/use_cases/request_second_opinion.py                  git blob 25b5b798f2a025138a1ad50b7993f6f6a2316ecd
+src/application/use_cases/request_second_opinion_payload.py          git blob 8728311a59903c2a232e9fdff4f111674162037e
+src/application/use_cases/request_second_opinion_protocol.py         git blob da92774ba8ab963ac0ecf21ceb09e8b8114e611e
+src/application/use_cases/request_second_opinion_validation.py       git blob 073a5bf7555ff88d9e7b3e4ee06d727077e84f60
+src/infrastructure/git/scoped_diff_reader.py                         git blob 4437cb4926193c423bbd0e94117fda8e77d1ec30
+src/infrastructure/persistence/review_job_store.py                   git blob 40a861939546e0c0ab06d058cfed5b327946cc1f
+src/infrastructure/persistence/review_job_store_support.py           git blob e85dfaeb3e77c45977c0cb7483b776b2a12c8ee2
+src/infrastructure/persistence/migrations/state/versions/0010_review_job_kind.py
+                                                                     git blob 8fed655ba04e21aaeea4195cd99670ff7e90b067
+tests/acceptance/g5/test_k10.py                                      git blob 2ce8a8ee48537aebcf129fd64f5c8684abb6ee2b
+
+supporting edits
+src/domain/enums/domain_enums.py                                     git blob 21b9ecae94d814fb96a597e3a7ac5654320eb6d7
+src/infrastructure/persistence/job_repository.py                     git blob 7f1a54cdebe5d369408d195221a7bfe6161fd588
+src/infrastructure/persistence/migrations/state/knowledge_ddl.py      git blob 8f80a1381e1bd7c25effd557909bba0659925a70
+tests/acceptance/g2/test_d08.py                                      git blob 5cc0ad9a1b6e04d7c4f6a8ab46318c99b4e84589
+
+implementation
+- RequestSecondOpinion.submit(principal, request_id, diff_ref) -> JobRef
+  authorizes the principal, rejects a job store or diff source bound to
+  another project before I/O, reads one project-relative diff through
+  ScopedDiffReader, and applies K03's redact_export to the final diff text.
+- ScopedDiffReader resolves a stored diff path under the worktree root,
+  rejects parent components, absolute paths, backslashes, NUL bytes, symlink
+  escapes, non-UTF-8 input, and bytes over the 256 KiB export boundary. It
+  only reads a file: no Git command, index write, ref update, or worktree write
+  is performed.
+- The redacted diff is submitted to SqliteReviewJobUnitOfWork as
+  kind=review_diff with a canonical digest over the safe content. A repeat with
+  the same request id and digest returns the same job; a different digest is
+  INVALID_PARAMS/request_digest before a second row.
+- When a K08-shaped provider is supplied, the new queued job is claimed through
+  D22 and ApiResearchProvider receives RedactedRequest(fields=(safe_diff,),
+  mode=review_diff, focus=diff). The terminal ProviderOutcome and the provider
+  answer body plus sources are stored in async_jobs.result_json as read-only
+  research data. A repeat of a terminal job does not call the provider again.
+- State revision 0010 widens only the async_jobs.kind CHECK with review_diff by
+  copying every prior row into a STRICT replacement table. Downgrade removes
+  review jobs and their submit replay rows before restoring the revision 0004
+  kind dictionary, so the old CHECK never rejects a stored value.
+
+commands and results
+source ../.venv/bin/activate
+python -m pytest tests/acceptance/g5/test_k10.py
+exit: 0
+tests: 3 passed
+
+python -m pytest tests/acceptance/g5 tests/acceptance/g2/test_d08.py tests/acceptance/g2/test_d22.py
+exit: 0
+tests: 43 passed
+
+python -m pytest
+exit: 0
+tests: 444 passed (one expected sqlcipher3 GIL warning)
+
+ruff check <K10 source files and test>
+exit: 0
+All checks passed.
+
+ruff format --check <K10 source files and test>
+exit: 0
+13 files already formatted
+
+basedpyright <K10 source files and test>
+exit: 0
+0 errors, 0 warnings, 0 notes
+
+lint-imports
+exit: 0
+Contracts: 2 kept, 0 broken.
+
+python scripts/check_granularity.py | grep -E 'request_second_opinion|scoped_diff_reader|review_job_store|0010_review'
+exit: 0 (no matching findings)
+The unfiltered script still reports pre-existing modules outside K10.
+
+migration smoke (temporary state.db)
+- upgrade 0009 -> insert ci_run row -> upgrade head -> ci_run row preserved and
+  review_diff accepted.
+- downgrade 0009 -> old ci_run row preserved, review_diff removed, the table SQL
+  no longer contains review_diff, and alembic_version is 0009.
+
+test evidence
+test_provider_sees_redacted_diff_and_worktree_stays_unchanged
+- A real temporary Git worktree has a tracked file modified with an artificial
+  Authorization config value and sk- API token. The local git diff is stored as
+  review/changes.patch.
+- submit returns one created/succeeded review_diff job. The local fake HTTP port
+  receives one request whose context contains [REDACTED] and the safe review
+  line, and contains neither test secret. The stored result_json contains the
+  review answer and neither secret.
+- The before/after git status, HEAD OID, and digest over every non-.git file are
+  identical.
+
+test_repeat_returns_one_job_and_no_second_provider_call
+- The same project request id and diff return the same job id. The second call
+  is created=false and terminal, so the provider transcript remains one request
+  and async_jobs remains one row.
+
+test_foreign_project_diff_is_refused_before_reading
+- A diff source bound to another project is refused with
+  INGEST_UNAUTHORIZED/SECURITY before the provider is called and before any
+  async_jobs row is written.
+
+handoff
+- G5 gate can read the terminal review answer from async_jobs.result_json by
+  job id, or through RequestSecondOpinion.read_review.
+- K06/K11 consumers may project the same review_diff row in a later card; K10
+  stores only safe redacted data, never the original diff or explicit secret.

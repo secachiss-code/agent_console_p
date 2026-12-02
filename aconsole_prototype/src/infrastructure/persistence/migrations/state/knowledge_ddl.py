@@ -12,7 +12,13 @@ from alembic import op
 _CONCEPT_STATUSES = ("draft", "verified", "deprecated", "superseded")
 _RESEARCH_MODES = ("perplexity_concept", "perplexity_deep", "manual")
 _AUTHOR_ROLES = ("human", "agent", "system")
-_JOB_KINDS = ("perplexity_deep", "gate_blast", "code_profile", "ci_run")
+_JOB_KINDS = (
+    "perplexity_deep",
+    "gate_blast",
+    "code_profile",
+    "ci_run",
+    "review_diff",
+)
 _JOB_STATUSES = ("queued", "running", "succeeded", "failed", "cancelled")
 _MESSAGE_ROLES = ("user", "assistant", "system")
 _CURSOR_PROVIDERS = ("perplexity", "chatgpt")

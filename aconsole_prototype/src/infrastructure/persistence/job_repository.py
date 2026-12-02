@@ -70,19 +70,32 @@ def complete_job(
     *,
     progress_pct: int = 100,
     stage_label: str = "finished",
+    result_json: str | None = None,
 ) -> Job | None:
-    """Store a terminal outcome only while ``job_id`` is still running."""
+    """Store a terminal outcome only while ``job_id`` is still running.
+
+    ``result_json`` may carry the provider answer beside the typed outcome.
+    When omitted, the compact :meth:`JobOutcome.to_json` payload is stored.
+    """
     _ = required_text(project_id, "project_id")
     _ = required_text(job_id, "job_id")
     chosen = coerce_outcome(outcome)
     _ = required_now(now_ms)
     _ = required_progress(progress_pct)
     _ = required_text(stage_label, "stage_label")
+    stored_result = (
+        chosen.to_json()
+        if result_json is None
+        else required_text(
+            result_json,
+            "result_json",
+        )
+    )
     parameters: tuple[object, ...] = (
         chosen.terminal_status.value,
         progress_pct,
         stage_label,
-        chosen.to_json(),
+        stored_result,
         now_ms,
         job_id,
     )

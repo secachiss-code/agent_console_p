@@ -133,6 +133,7 @@ class JobKind(StrEnum):
     GATE_BLAST = "gate_blast"
     CODE_PROFILE = "code_profile"
     CI_RUN = "ci_run"
+    REVIEW_DIFF = "review_diff"
 
 
 class JobOutcomeKind(StrEnum):
