@@ -1,0 +1,108 @@
+K09 evidence: collect provider messages after the confirmed cursor
+
+environment
+python: 3.15.1 (free-threaded build)
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+cwd: aconsole_prototype
+date: 2026-12-02
+base revision: 4d952b3
+
+artefacts
+src/application/use_cases/read_provider_delta.py             git blob d7c1fc4321318fe854eb6b6a994dbb8644a0a0b9
+src/application/use_cases/read_provider_delta_dto.py         git blob d12a04c0484894f491881c7fc33f5a295636064e
+src/application/use_cases/read_provider_delta_protocol.py    git blob 81947ee929587fade4262693c37d8391b6b6fb4d
+src/application/use_cases/read_provider_delta_validation.py  git blob 93e8736d7990c4792bfbeef26efd078c0ec426c0
+src/application/use_cases/read_provider_delta_errors.py      git blob 0aea2ee88119b5cdcb570e04d580eda265caa4d9
+tests/acceptance/g5/test_k09.py                              git blob 890b23fd8589845fb2509bddbadcd743c1c21e6a
+
+implementation
+- ReadProviderDelta.read_delta(principal, session_id, provider_id, cursor)
+  returns ProviderDelta. The confirmed cursor is read first and wins over an
+  optional caller cursor; the caller cursor is used only to bootstrap an empty
+  store. A read never calls advance_cursor, so two reads before ACK return the
+  same tail and the same proposed_next.
+- SessionMessageReader.read_after(session_id, provider_cursor) is the only
+  transcript read. The use case filters the result to the requested session and
+  provider, refuses duplicate ids or one cursor mapped to two ids, and sorts by
+  (sequence, cursor, message id). The port may be sync or async.
+- ProviderCursorStore keeps one saved token per (session_id, provider_id).
+  session_scope rejects an unknown session and a session owned by another
+  project before any cursor work. read_cursor is observation only.
+- acknowledge(principal, session_id, provider_id, cursor) validates the cursor
+  provider, refuses a backwards token, treats an equal token as an idempotent
+  ACK, and calls advance_cursor with the observed token as the compare-and-set
+  expected value. A lost CAS is retryable and leaves the saved token unchanged.
+- Provider cursors are ordered tokens supplied by the provider; the fixture
+  uses zero-padded numeric tokens so monotonic comparison is exact.
+- The implementation is split below the 200-line granularity limit: target use
+  case, DTOs, ports, validation/order projection, and fixed refusals.
+
+commands and results
+source ../.venv/bin/activate
+python -m pytest tests/acceptance/g5/test_k09.py -q
+exit: 0
+tests: 5 passed
+
+python -m pytest tests/acceptance/g5 -q
+exit: 0
+tests: 33 passed
+
+python -m pytest -q
+exit: 0
+tests: 441 passed (one expected sqlcipher3 GIL warning)
+
+ruff check <K09 source files and test>
+exit: 0
+All checks passed.
+
+ruff format --check <K09 source files and test>
+exit: 0
+6 files already formatted
+
+basedpyright <K09 source files and test>
+exit: 0
+0 errors, 0 warnings, 0 notes
+
+lint-imports
+exit: 0
+Contracts: 2 kept, 0 broken.
+
+python scripts/check_granularity.py | grep -E 'read_provider_delta|test_k09'
+exit: 0 (no matching findings)
+
+test evidence
+test_two_reads_return_the_same_tail_until_ack_moves_the_cursor
+- The store has the provider cursor after message 2. Two reads return only
+  message 3, propose cursor 3, report confirmed cursor 2, and leave the saved
+  token at 2 with an empty advance transcript.
+- ACK of cursor 3 moves the store to 3. The next read is empty and still
+  proposes 3. Passing the old cursor 2 after ACK is still empty because the
+  confirmed position wins over a stale caller cursor.
+
+test_ack_rejects_a_foreign_session_provider_mismatch_and_backwards_cursor
+- ACK for a session owned by another project returns INGEST_UNAUTHORIZED with
+  check=session and does not create a saved token for that session.
+- A cursor whose provider_id differs returns INVALID_PARAMS with
+  check=provider and leaves the saved token unchanged.
+- After accepting cursor 3, ACK of cursor 2 returns INVALID_PARAMS with
+  check=cursor and reason=stale. Repeating ACK of cursor 3 is idempotent.
+
+test_another_provider_keeps_its_own_cursor
+- The same session has two provider messages for chatgpt. Reading chatgpt after
+  its own cursor returns only its second message and proposes its own cursor.
+- Acking chatgpt leaves the perplexity saved cursor at 2. Reading perplexity
+  afterwards still returns message 3 and proposes cursor 3.
+
+test_explicit_cursor_bootstraps_an_empty_store_and_order_is_provider_order
+- With no saved token, an explicit cursor after message 1 returns messages 2
+  and 3 in provider order even though the reader list was unsorted, and the
+  store remains empty.
+- A cursor for another provider, an unknown session, and a principal for
+  another project are refused with their typed checks.
+- The module-level read_delta form shares the same rule as the class method.
+
+test_lost_compare_and_set_is_retryable_and_leaves_the_cursor_unchanged
+- The store rejects the atomic advance once. ACK returns INVALID_PARAMS with
+  check=cursor, reason=concurrent, retryable=true.
+- The saved token remains 2, and the advance transcript proves the expected
+  value was the observed token 2.
