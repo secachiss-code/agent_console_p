@@ -19,6 +19,7 @@ from application.use_cases.abort_plan_dto import AbortedPlan
 from application.use_cases.approve_verifying_dto import (
     NodeSnapshot as ApproveVerifyingSnapshot,
 )
+from application.use_cases.begin_node_step_dto import OpenStep
 from application.use_cases.cancel_node_dto import NodeSnapshot as CancelNodeSnapshot
 from application.use_cases.claim_node import LeaseReceipt
 from application.use_cases.draft_graph_dto import DraftEdge, DraftNode, DraftReceipt
@@ -44,6 +45,7 @@ from infrastructure.persistence.attempt_repository import (
 from infrastructure.persistence.node_approve_ops import (
     approve_verifying as persist_approve_verifying,
 )
+from infrastructure.persistence.node_begin_step_ops import open_node_step
 from infrastructure.persistence.node_cancel_ops import (
     cancel_node as persist_cancel_node,
 )
@@ -269,6 +271,29 @@ class SqlitePlanUnitOfWork:
         """Read one committed L2 receipt through the published writer."""
         return await self._writer.submit(
             lambda connection: find_step_by_request(connection, attempt_id, request_id),
+        )
+
+    async def open_step(
+        self,
+        node_id: str,
+        attempt_id: str,
+        fence: int,
+        tab_id: str,
+        boot_id: str | None,
+        now: float,
+    ) -> OpenStep:
+        """Read the live attempt cursor and scoped node in the project writer."""
+        return await self._writer.submit(
+            lambda connection: open_node_step(
+                connection,
+                self._project_id,
+                node_id,
+                attempt_id,
+                fence,
+                tab_id,
+                boot_id,
+                now,
+            ),
         )
 
     async def submit_step(

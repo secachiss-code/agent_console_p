@@ -1,0 +1,115 @@
+H20 evidence: open the current L2 step under its live lease
+
+environment
+python: 3.15.1 free-threading build
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+sqlite: 3.53.1 (state revision 0010)
+cwd: aconsole_prototype
+date: 2026-12-05
+
+artefacts
+src/application/use_cases/begin_node_step.py             git blob c0eb8b52d0a3e33c0b3c2eb2020880c4d9023f1d
+src/application/use_cases/begin_node_step_dto.py         git blob 27de973ff0c2be2657e99f1d6366562989253055
+src/application/use_cases/begin_node_step_payload.py     git blob 70428366edfcf5a954ff8209a8a8f71d72167128
+src/application/use_cases/begin_node_step_protocol.py    git blob e298d1c8021ec46819f5d3b5b4452265b67b0803
+src/application/use_cases/begin_node_step_source.py      git blob 2551da7a4abe1fefee802479546dff04b0d71ade
+src/infrastructure/persistence/node_begin_step_ops.py    git blob 575a934dfb075305c4ce4d65a75ac40c693f7859
+src/infrastructure/persistence/plan_uow.py              git blob d62acae04bf259433d81e7ecc7bb527f2dffb650
+tests/acceptance/g6/test_h20.py                          git blob d28f20ab6aea376dea766c0af0feb2fe7dbdbe0c
+
+implementation
+- BeginNodeStep.begin(principal, node_id, attempt_id, fence) validates a
+  non-empty node id, a non-empty attempt id, a non-negative integer fence, the
+  scoped project, and the principal tab/boot before the writer read. execute and
+  the module-level begin share the same path.
+- SqlitePlanUnitOfWork.open_step submits one writer callback. The callback runs
+  under the serialized project writer, resolves the attempt through D20
+  read_attempt, resolves the node through SELECT_NODE_PLAN_SCOPE plus the
+  project-scoped plan, and never writes.
+- The attempt must belong to the requested node. A mismatch raises INVALID_PARAMS
+  with details.check=attempt_scope.
+- The attempt must be RUNNING and its attempt_no must equal node.attempts_used.
+  Every other state raises NODE_TRANSITION_INVALID with
+  details.check=attempt_status or details.check=current_attempt.
+- The lease must be active: node status in_progress/verifying, exact stored
+  fence, same lease owner tab, same boot id, and now strictly before expiry.
+  A stale fence raises LEASE_STALE_FENCE with details.check=fence and the
+  received value; owner, boot, status, and expiry raise LEASE_EXPIRED.
+- The cursor comes only from NodeAttempt.get_cursor() over the committed D20
+  block chain. Nothing is opened, resumed, or written by begin. A restart
+  therefore rebuilds the same cursor from stored blocks.
+- OpenStep carries project, plan, node key, attempt number, max attempts,
+  cursor, next block sequence, node revision, LeaseSnapshot, scope, title,
+  description, invariants, and the attempt contract digest.
+- The default SnapshotContextSource builds valid I13 inputs from that snapshot;
+  a deployment can inject the scoped target source, handoff, direction, or
+  contract text without changing the command contract.
+- StepContextShaper.shape performs the actual I13 assembly, including the
+  pinned/scope/budget checks and the stable-prefix hash.
+- The open-step key is SHA-256 over canonical JSON
+  (attempt_id, cursor, fence, version=node_step.begin.v1). Two begins with the
+  same live key return the same StepContext and the same I13 context. The
+  command keeps one bounded entry, so memory stays O(context cap).
+- A successful H05 submit moves the D20 cursor; the next begin returns the new
+  cursor and a different open-step key. No completed step is reopened.
+- StepContext exposes node_id, attempt_id, lease_id, fence, revision, cursor,
+  next_seq, open_step_key, and the ShapedContext, plus step, seq, digest, and
+  open aliases.
+- New source files stay below the 200-line granularity gate:
+  begin_node_step.py 186, begin_node_step_dto.py 85,
+  begin_node_step_payload.py 30, begin_node_step_protocol.py 41,
+  begin_node_step_source.py 62, node_begin_step_ops.py 199.
+  plan_uow.py was already over the limit (434 lines at H19) and grows to 459.
+
+commands and results
+source ../.venv/bin/activate
+python -m pytest tests/acceptance/g6/test_h20.py -q
+exit: 0
+tests: 2 passed
+
+python -m pytest tests/acceptance/g6 -q
+exit: 0
+tests: 67 passed (one expected sqlcipher3 GIL warning)
+
+python -m pytest tests/acceptance/g7/test_i13.py tests/acceptance/g2/test_d20.py -q
+exit: 0
+tests: 13 passed
+
+ruff check <H20 source files, plan_uow change, and test>
+exit: 0
+All checks passed.
+
+ruff format --check <H20 source files, plan_uow change, and test>
+exit: 0
+7 files already formatted.
+
+basedpyright <H20 source files, plan_uow change, and test>
+exit: 0
+0 errors, 0 warnings, 0 notes.
+
+lint-imports
+exit: 0
+Contracts: 2 kept, 0 broken.
+
+python scripts/check_no_raw_sql.py
+Only the pre-existing literals in route_model_profile.py and
+schedule_ready_node.py and the pre-existing call in trusted_git_runner.py are
+reported. No H20 file is named.
+
+python scripts/check_granularity.py
+No H20 file is named. plan_uow.py is named at 459 lines and already exceeded
+200 before H20; the new modules stay within the limit.
+
+acceptance checks confirmed
+- The live fence opens the same spec cursor twice; the open-step key, digest,
+  prefix hash, and full StepContext are identical and the context source is
+  called once.
+- The previous fence after the fence handoff is refused with
+  LEASE_STALE_FENCE/details.check=fence before the source is called.
+- Submit of spec with the current fence succeeds; the next begin returns patch,
+  next seq 2, a different key, and a different context.
+- After a writer restart the same attempt and fence rebuild the identical patch
+  cursor, open-step key, and context from committed D20 blocks.
+- A foreign project, invalid node/attempt/fence, wrong tab, wrong boot, a
+  non-current attempt, a missing attempt, and an expired lease are all refused
+  without assembling context.
