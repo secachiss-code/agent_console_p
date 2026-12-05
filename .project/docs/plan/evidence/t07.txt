@@ -1,0 +1,133 @@
+T07 evidence: finish one pending approval exactly once
+
+environment
+python: 3.15.1 (free-threaded build)
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+sqlite: 3.53.1 (state revision 0010, approvals revision 0003)
+cwd: aconsole_prototype
+date: 2026-12-06
+base revision: 77c4a0391fc10c86163556a2ef89a50a5dcd4071
+
+artefacts
+aconsole_prototype/src/application/use_cases/resolve_approval.py git blob 12f32715e8d492456594a99475cc61be94480e7e
+aconsole_prototype/src/application/use_cases/resolve_approval_base.py git blob d433b3cd9e4731b162425571028b6730d0ddb5fc
+aconsole_prototype/src/application/use_cases/resolve_approval_checks.py git blob 254ac1c9847ec66119341129baf35688d92abdd2
+aconsole_prototype/src/application/use_cases/resolve_approval_commit.py git blob 3b8831f26862931c7784b9c3ef51db7aaa8fac41
+aconsole_prototype/src/application/use_cases/resolve_approval_compat.py git blob 33508b0332f4ba9b6d824c023b3d4bdb2fdc7e8c
+aconsole_prototype/src/application/use_cases/resolve_approval_context.py git blob 9c435b55981476c9e6219df19e37c5d76dfb48ff
+aconsole_prototype/src/application/use_cases/resolve_approval_dto.py git blob 59628c99549260534c20b7090422ec430b477ec4
+aconsole_prototype/src/application/use_cases/resolve_approval_enums.py git blob e335ac30c01a369d69d0223fc85a6e4a36dec8f8
+aconsole_prototype/src/application/use_cases/resolve_approval_flow.py git blob cc2f1fba40773d28b6e4f581574ad47479bcd8a5
+aconsole_prototype/src/application/use_cases/resolve_approval_invoke.py git blob fcf403140d87bd1ae9c7734e9c3a3d651ba898b9
+aconsole_prototype/src/application/use_cases/resolve_approval_pending_dto.py git blob 4799ea993e93131fe9e1b2e797e0cba8ef1b83aa
+aconsole_prototype/src/application/use_cases/resolve_approval_protocol.py git blob 3a44dc03497483eca6342c304fc83c4c407d388e
+aconsole_prototype/src/application/use_cases/resolve_approval_publish.py git blob cf7ca46d8ccdc49294e842b528a3568494371e77
+aconsole_prototype/src/application/use_cases/resolve_approval_registry.py git blob 72f7bae3cd0da604fdf718b5ffdb121c4e2b23a3
+aconsole_prototype/src/application/use_cases/resolve_approval_result.py git blob 1d01d3b26df03a8bf45faeb5fd3c74fa7be87576
+aconsole_prototype/src/application/use_cases/resolve_approval_result_dto.py git blob 72b6d42dc3222bf7849818432f667373f7d6eae6
+aconsole_prototype/src/application/use_cases/resolve_approval_state.py git blob 048ce091ff3b11d8002fb5e3f1842440143d862f
+aconsole_prototype/src/application/use_cases/resolve_approval_types.py git blob 2b6861630b40617cf168b5047cd0ad5899f10fb3
+aconsole_prototype/src/application/use_cases/resolve_approval_values.py git blob 0addcde6b9b53e225a0427ab5d6f30eb92f65205
+aconsole_prototype/src/application/use_cases/resolve_approval_writer.py git blob a8c9ffceecb2ffe5a6ebf01527532a986b6ee2de
+aconsole_prototype/tests/acceptance/g3/test_t07.py             git blob f3f18912182296fa7468fe82547508fa1c652418
+
+implementation
+- ResolveApproval is the public T07 boundary. resolve(principal,
+  approval_id, nonce, choice) returns ApprovalResult. Compatibility aliases
+  cover ApprovalBroker, ApprovalHold, resolve_once, decide, release,
+  release_to_native, expire, expire_due, hold, and wait.
+- The pending index is keyed by (session_id, tab_id, event_id). A duplicate
+  event with the same nonce/digest returns the first card; a different
+  nonce, digest, session, tab, or event is refused before any settled outcome
+  is read. D21's UNIQUE(session_id, nonce) is mirrored by a second index.
+- Each card owns one shielded shared future and one waiter counter. Cancelling
+  one HTTP waiter decrements only that waiter. The last waiter leaving commits
+  the native fallback and removes the card. No waiter can cancel the future
+  other callers are waiting on.
+- A decision passes project, session, tab, event, nonce, and digest checks
+  before the write. Allow, Deny, Release, and Timeout all call the same D21
+  conditional UPDATE through the writer port. The first applied change wins.
+  A losing caller is given the stored terminal status and decision.
+- At or after created_at + 540000 ms a non-timeout decision is converted to
+  Timeout before the single CAS. The resulting status is expired, the
+  decision is timeout, and native_fallback is published only when the card
+  allows it. A late decision never overwrites the stored expiry.
+- Publication runs after the writer returns, i.e. after commit, and only for
+  the applied call. Late and cancelled waiters never publish. The deadline
+  watcher is cancelled and removed with the same terminal settlement.
+- A writer can be a plain async callable, the D21 repository plus its writer
+  thread, a fake with decide/decide_async/resolve_once, or a dict-shaped
+  result. A clock can expose now_ms(), epoch_ms(), now(), or be callable.
+- The target file is 133 lines. The runtime is split into registry, flow,
+  commit, compatibility, values, context, and adapter modules; every module
+  is below the 200-line granularity ceiling. D21 remains the owner of SQL;
+  the application layer contains no SQL and imports no infrastructure module.
+
+independent test
+command: python -m pytest tests/acceptance/g3/test_t07.py -q
+result: 4 passed
+
+1. test_cancelled_waiter_leaves_the_shared_future_and_one_terminal_outcome
+   Two HTTP waiters attach to one card. The first is cancelled; the second is
+   still pending and the D21 row is still pending. Allow commits one approved
+   row, the remaining waiter receives approved/Allow, one terminal publication
+   exists, the pending card and its watcher are gone. A later Deny receives
+   the stored approved/Allow result without a second write or publication.
+2. test_competing_allow_and_release_write_exactly_one_terminal_row
+   At 539999 ms Allow and Release race. Exactly one call is applied, the other
+   receives the stored outcome; one terminal row is approved or
+   released_to_native, one publication exists, and no watcher remains.
+3. test_deadline_returns_native_fallback_and_a_late_decision_loses
+   Allow at 539999 ms commits approved. Release exactly at 540000 ms commits
+   expired with resolved_by=timeout at the boundary and native_fallback=true.
+   A later Allow returns existing expired/timeout and changes neither the row
+   nor the publication count.
+4. test_foreign_tab_nonce_and_digest_are_refused_before_the_row
+   A foreign tab, session, action digest, and stale nonce are each refused
+   with a typed security/validation error while the row stays pending and no
+   publication occurs. The correct Deny then commits one rejected row. A
+   foreign tab is still refused after settlement instead of receiving the
+   stored outcome.
+
+regression
+command: python -m pytest tests/acceptance/g3 -q
+result: passed (60 collected)
+command: python -m pytest tests/acceptance/g2 -q
+result: passed (65 collected)
+command: python -m pytest tests/acceptance -q
+result: all acceptance tests passed; only the known sqlcipher3 GIL warning
+command: ruff check <T07 source and test files>
+result: All checks passed
+command: ruff format --check <T07 source and test files>
+result: all files formatted
+command: basedpyright <T07 source and test files>
+result: 0 errors, 0 warnings, 0 notes
+command: python scripts/check_granularity.py | grep resolve_approval
+result: no findings; all T07 modules are <= 196 lines
+command: python scripts/check_no_raw_sql.py | grep resolve_approval
+result: no findings
+command: python scripts/check_no_js.py | grep resolve_approval
+result: no findings
+command: lint-imports
+result: Contracts: 2 kept, 0 broken
+
+acceptance facts
+- one shielded future serves every waiter; cancelling one waiter leaves the
+  others and the D21 row untouched;
+- Allow and Release before the deadline produce exactly one terminal row and
+  one publication;
+- the exact 540 s boundary converts Release to the single Timeout CAS;
+- an expired card reports native_fallback and a later decision receives the
+  stored expiry without a second write;
+- foreign tab, session, nonce, and digest are refused before the stored
+  outcome is exposed;
+- the pending card and its deadline watcher disappear with settlement.
+
+handoff
+- T10 can call resolve/release through the same boundary and read the stored
+  ApprovalResult instead of inventing another pending registry.
+- W02/W08/T11 can register a decoded HookApproval card and call resolve with
+  the current card id and nonce. A timeout result with native_fallback=true
+  is the signal for the native CLI/HTTP fallback.
+- A late request after the card was removed still receives the stored status,
+  so a reconnect cannot resurrect an old approval.
