@@ -1,0 +1,106 @@
+P12 evidence: project Cursor events and native-only capabilities
+
+environment
+python: 3.15.1 (free-threaded build, ../.venv/bin/python)
+cwd: aconsole_prototype
+date: 2026-12-05
+base revision: 124c219
+
+artefacts
+src/infrastructure/agents/cursor_adapter.py             git blob 6fea6ba95978ef302cafbdd382ad46bd7f9524e8
+src/infrastructure/agents/cursor_capabilities_dto.py    git blob bf08fa02aa7f3c45942d5317485a89bf48db8bf4
+src/infrastructure/agents/cursor_event_dto.py           git blob 06c26012b89ff6b251a68cbdad769da78f4be0a8
+src/infrastructure/agents/cursor_screen.py              git blob f71b394bca20a145475272646e0a473a4ca8cf58
+tests/acceptance/g9/test_p12.py                         git blob 070cc2d0f8cc1f0701a63fc18fde1b870c9a92eb
+
+implementation
+- capabilities() returns CURSOR_CAPABILITIES.with_permissions(native_only=True)
+  exactly as the card fragment asks. The projection keeps modes native and
+  permission native and advertises the screen_fallback, native_approval,
+  resume, mcp_http, and limits features.
+- AgentCapabilities names the absent approval_protocol, hooks, statusline, and
+  stream_json protocols explicitly. supports_mode/allows_mode reject a mode
+  whose required protocol is absent. with_permissions(native_only=False) drops
+  such modes instead of advertising them, and with_permissions(native_only=True)
+  intersects both modes and permissions with the native subset.
+- require_mode raises AconsoleError(POLICY_UNSUPPORTED) with details.check=mode,
+  the requested mode, the supported set, native_only, and required_protocol for
+  auto-allow/full-auto. The refusal happens in the capability object before any
+  profile or PTY can be created.
+- CursorEvent accepts recorded raw screen_chunks/chunks, a single chunk/raw,
+  already cleaned line/text, optional terminal input, and a shared CursorState.
+  Raw chunks are not rewritten; P08's StreamNormalizer performs the semantic
+  decode and keeps the split CSI/UTF-8 state between chunks.
+- CursorState keeps the P08 normalizer, a bounded visible-line tail, the
+  projected status, the pending partial input, the expected approval echo, and
+  the count of real turns. CursorStreamAdapter.feed/read/push share that state
+  between events; normalize_cursor uses the event state or a fresh one.
+- Every completed visible line becomes a line StreamItem bound to the verified
+  tab and source cursor. A recognized approval prompt additionally emits
+  status_change waiting_approval; a Done/complete line emits idle. Status items
+  carry both line and text so a consumer can render the projection directly.
+- An approval answer is native: partial keys do not submit, y/yes/n/no and the
+  other answer words with a newline set expected_echo instead of starting a
+  turn, and the echoed answer line is emitted only as content. The tab stays
+  waiting_approval until Done. A non-answer submission starts working and
+  increments turns exactly once.
+
+independent test
+command: python -m pytest tests/acceptance/g9/test_p12.py -q
+result: 5 passed
+
+1. test_recorded_transcript_projects_lines_and_native_status
+   cli-cases.json cursor.screen_chunks yields Approve action? [y/N], y, Done;
+   waiting_approval then idle; all items are bound to the tab and cursor; the
+   last visible line is Done and no turn was started.
+2. test_every_byte_cut_between_chunks_gives_the_same_items
+   The recorded transcript is replayed one byte per feed and is byte-for-byte
+   equal to the whole-input items, including the split escape sequences.
+3. test_automatic_allow_is_refused_before_a_profile_starts
+   auto-allow, auto_allow, full-auto, allow, hooks, and stream raise
+   POLICY_UNSUPPORTED/details.check=mode. native and native_only are accepted.
+   A wider capability set loses auto-allow when no protocol exists, and an
+   AgentProfile requesting auto-allow reports mode_supported false before launch.
+4. test_echoed_answer_is_not_a_new_turn_and_done_finishes
+   The approval prompt emits waiting_approval. Partial y, the newline answer,
+   and the echoed y line keep the tab waiting with turns=0; Done emits idle;
+   a normal prompt then emits working and turns=1.
+5. test_clean_line_input_and_rejected_tab_are_explicit
+   An already cleaned Done line still produces idle plus its line item; an
+   empty tab is rejected by normalize_cursor and by an unbound stream adapter.
+
+regression
+command: python -m pytest tests/acceptance/g9 -q
+result: 55 passed
+command: python -m pytest tests/acceptance -q
+result: 504 passed (expected sqlcipher3 GIL warning)
+command: python -m ruff check src/infrastructure/agents/cursor_*.py \
+  tests/acceptance/g9/test_p12.py
+result: All checks passed
+command: python -m ruff format --check (same files)
+result: 5 files already formatted
+command: python -m basedpyright (same files)
+result: 0 errors, 0 warnings, 0 notes
+command: python scripts/check_granularity.py | grep cursor_
+result: no findings; the largest new source file is 197 lines
+command: lint-imports
+result: Contracts: 2 kept, 0 broken
+
+acceptance facts
+- Cursor advertises only its native approval mode and reports absent protocols;
+- automatic Allow and every mode that needs a missing protocol are refused by
+  capabilities before a profile can start;
+- the recorded transcript keeps its visible lines and yields waiting_approval
+  then idle;
+- the last visible line from the recorded screen_chunks is Done;
+- the echoed y line is content and does not start a new turn;
+- arbitrary byte cuts of the transcript produce identical StreamItems.
+
+handoff
+- W15 can read AgentCapabilities.modes, approval_mode, permissions,
+  capabilities/names, and supports_mode to disable unsupported options.
+- B03 can build a Cursor profile whose supported_modes come from
+  capabilities().modes and call require_mode(mode) before AgentLauncher.
+- B03 can consume normalize_cursor or CursorStreamAdapter.feed/read/push per
+  CursorEvent and switch on line and status_change items. A status item carries
+  status, event=screen_probe, line, and text.
