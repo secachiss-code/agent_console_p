@@ -1,0 +1,100 @@
+P09 evidence: convert Claude events into StreamItems
+
+environment
+python: 3.15.1 (free-threading build, ../.venv/bin/python)
+cwd: aconsole_prototype
+date: 2026-12-05
+base revision: 8eaad19
+
+artefacts
+src/infrastructure/agents/claude_adapter.py             git blob e7ab836668ae6c2a520282cd6294ae682d933aa3
+src/infrastructure/agents/claude_content_adapter.py     git blob 6b240cb3ee841f3c2a88264da3f343dd55f89b55
+src/infrastructure/agents/claude_statusline_adapter.py  git blob dcec74ad29f24905250a1471f645f9f083162d30
+tests/acceptance/g9/test_p09.py                         git blob 54ca06685f692aa8414d29bf41a9ce6d4ec26d03
+
+implementation
+- normalize_claude(tab_id, raw) binds every StreamItem to the verified tab
+  passed by T06 and to source "claude". A tab id claimed in the body is not
+  trusted and does not replace the argument.
+- Claude hooks are read from hook_event_name, not the generic type field.
+  CLAUDE_HOOK_STATES maps SessionStart/Stop/SessionEnd to idle,
+  UserPromptSubmit/PreToolUse/PostToolUse/SubagentStop to working,
+  PermissionRequest to waiting_approval, Notification to waiting_input, and
+  StopFailure to error.
+- A known hook emits kind status_change with payload status plus the event
+  name, session id, tool name/input where present, and prompt/message text
+  where present. PermissionRequest therefore keeps its Read tool metadata and
+  waiting_approval transition.
+- An unknown hook emits kind hook with fallback=true and the event name but no
+  status field, so it cannot create a false transition. A malformed line is
+  skipped and later lines in the same packet are still processed.
+- A statusline is a separate source. One rate_limit item is emitted for each
+  present five_hour and seven_day window. used_percentage stays a float, so
+  12.5 and 43.0 are preserved. resets_at is epoch seconds and becomes
+  resets_at_epoch_ms exactly once; an already-millisecond value is passed
+  through without multiplying again.
+- Recorded stream-json content is handled by claude_content_adapter:
+  tool_use, text, thinking, and tool_result blocks keep their kinds, both as a
+  bare block and inside message.content. An unknown record reaches the hook
+  fallback instead.
+- The target file is 194 lines; the two helpers are 104 and 72 lines. Each is
+  below the 200-line granularity limit, and all three have no forbidden Any or
+  cast names.
+
+independent test
+command: python -m pytest tests/acceptance/g9/test_p09.py -q
+result: 5 passed
+
+1. test_recorded_content_and_unknown_event_keep_their_types
+   A recorded tool_use, text, and unknown record produce tool_use, text, and
+   hook items in that order. Tool name/id/input, text, fallback event, and the
+   absence of a fallback status are checked.
+2. test_cleaned_capture_then_unknown_hook_keeps_the_status_order
+   cli-cases.json cleaned_capture followed by FutureEvent gives exactly
+   working -> waiting_approval -> working -> idle. PermissionRequest keeps
+   Read metadata. The unknown hook gets one fallback item with no status and
+   does not change the sequence.
+3. test_statusline_keeps_fraction_and_converts_seconds_once
+   The fixture statusline gives two rate_limit items with 12.5 and 43.0,
+   window kinds 5h/7d, and 1793317107000/1793784697000 epoch milliseconds.
+   A second normalization produces identical items, proving no double scaling.
+4. test_foreign_tab_claim_is_ignored_and_malformed_line_does_not_stop
+   A malformed first line is skipped; a valid Stop claiming another tab is
+   still bound to the verified tab and yields idle.
+5. test_hook_matrix_matches_the_documented_states
+   The local matrix matches the event-to-state table from material 05.
+
+regression
+command: python -m pytest tests/acceptance/g9 -q
+result: 41 passed
+command: python -m ruff check src/infrastructure/agents/claude_adapter.py \
+  src/infrastructure/agents/claude_content_adapter.py \
+  src/infrastructure/agents/claude_statusline_adapter.py \
+  tests/acceptance/g9/test_p09.py
+result: All checks passed
+command: python -m ruff format --check (same four files)
+result: 4 files already formatted
+command: python -m basedpyright (same four files)
+result: 0 errors, 0 warnings, 0 notes
+command: python scripts/check_granularity.py | grep claude_
+result: no findings for the three claude modules
+command: lint-imports
+result: Contracts: 2 kept, 0 broken
+note: the repository-wide granularity and raw-SQL scripts still report
+pre-existing findings in unrelated modules; none name a claude module or this
+test.
+
+acceptance facts
+- known Claude hooks map to the documented tab states and preserve event order;
+- PermissionRequest is waiting_approval and carries the tool action;
+- an unknown hook yields a fallback without a status transition;
+- statusline fractional percentages survive and resets_at is epoch_ms once;
+- tool_use and text content keep their own StreamItem kinds;
+- every item is bound to the verified tab and the claude source.
+
+handoff
+- B03 can consume normalize_claude for the Claude feature and switch on
+  item.kind: status_change/hook/rate_limit/tool_use/text/thinking/tool_result.
+- The adapter exports CLAUDE_HOOK_STATES, SOURCE, STATUS_KIND, FALLBACK_KIND,
+  RATE_LIMIT_KIND, TOOL_KIND, TEXT_KIND, THINKING_KIND, and TOOL_RESULT_KIND
+  for wiring and later tests.
