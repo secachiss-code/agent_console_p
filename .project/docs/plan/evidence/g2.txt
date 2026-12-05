@@ -1,0 +1,151 @@
+G2 persistence gate report
+base revision: 3d37979667b756924bb7dcc0e733d6769d56b464 (main)
+candidate tree: 766d3ca0d8c8d80d6be1874f9c4a191e5ebb81e0
+tree scope: HEAD plus aconsole_prototype/tests/release/test_g2_persistence.py;
+            local .project documentation edits are outside the candidate tree
+test blob: 8ced859e6f7ad6d69c39cefd4d103fcdb8096e1b
+cwd: aconsole_prototype
+date: 2026-12-05
+
+environment
+python: 3.15.1 free-threading build (Clang 23.1.3), Py_GIL_DISABLED=1
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+pytest: 9.2.0
+pytest-run-parallel: 0.10.0
+SQLAlchemy: 2.1.9
+alembic: 1.20.1
+sqlcipher3: 0.6.5
+SQLite: 3.53.1, threadsafety=3
+parent GIL in the gate command: enabled (PYTHON_GIL=1)
+settings lane GIL: enabled (PYTHON_GIL=1, asserted by the child)
+state lane GIL: disabled (PYTHON_GIL=0, asserted by the child)
+
+gate command
+source ../.venv/bin/activate
+G2_EVIDENCE_DIR=/tmp/opencode/g2-final \
+  env PYTHON_GIL=1 python -m pytest tests/acceptance/g2 \
+    tests/release/test_g2_persistence.py -q
+exit: 0
+result: 66 passed (65 acceptance + 1 release); the repeated run with
+        -o addopts='' reported 66 passed in 22.08s
+
+release file only on the same candidate
+env PYTHON_GIL=1 python -m pytest tests/release/test_g2_persistence.py -q
+exit: 0, 1 passed in 8.77s
+
+release directory on the same candidate
+env PYTHON_GIL=0 python -m pytest tests/release -q -o addopts=''
+exit: 0, 8 passed in 9.75s
+
+static checks for the new release test
+ruff check tests/release/test_g2_persistence.py: exit 0, All checks passed
+ruff format --check tests/release/test_g2_persistence.py: exit 0, already formatted
+basedpyright tests/release/test_g2_persistence.py: exit 0, 0 errors, 0 warnings
+
+environment preflight (same interpreter, PYTHON_GIL=0)
+socket:   exit 0
+callback: exit 0
+executor: exit 0
+
+settings contour (SQLCipher, PYTHON_GIL=1)
+- clean settings.db migrated to revision 0001; before=0001, after=0001.
+- cipher_version: 4.20.0 community.
+- correct key reopened the encrypted file, read projects_registry row
+  prj_g2_control, and kept revision 0001.
+- wrong key was rejected with INVALID_PARAMS / SECURITY. The error text,
+  message, hint, and details contain neither the correct nor the wrong key.
+  Reopening with the correct key still read the row and revision 0001.
+- ordinary sqlite3 raised DatabaseError "file is not a database" on the
+  encrypted file. The file header does not start with "SQLite format 3".
+- missing keyring entry was rejected with INVALID_PARAMS / VALIDATION.
+- two settings databases were upgraded and opened in parallel threads at a
+  barrier. Both threads created, used, and closed their own SQLCipher
+  connection (thread_same=true). Three repeated parallel open rounds read
+  the same stored marker and revision 0001.
+
+state contour (migrations, PYTHON_GIL=0)
+- migrations were started from each older revision 0001..0009. Every case
+  stored the expected starting revision, preserved its fixture rows, ended at
+  revision 0010, and left PRAGMA foreign_key_check empty (39 tables).
+  start -> before -> after:
+    0001 -> 0001 -> 0010: session, handover, STRICT
+    0002 -> 0002 -> 0010: session, plan, plan-edge, attempt, step-block,
+                          receipt, inbox, STRICT
+    0003 -> 0003 -> 0010: session, approval, session-rule, STRICT
+    0004 -> 0004 -> 0010: session, concept, job, message, obscura, FTS, STRICT
+    0005 -> 0005 -> 0010: session, code-file, code-symbol, code-edge, kb,
+                          quality, files-FTS, STRICT
+    0006 -> 0006 -> 0010: session, usage, STRICT
+    0007 -> 0007 -> 0010: session, node version/lease columns, STRICT
+    0008 -> 0008 -> 0010: session, operation replay, STRICT
+    0009 -> 0009 -> 0010: session, plan draft revision, STRICT
+
+migration error history (real Alembic revision 0010, not a mock)
+- fixture at revision 0009 had one work session and one gate_blast job.
+- attempt 1: before=0009. CREATE TABLE async_jobs_0010 conflicted with a
+  pre-existing table. Outcome=error, type=OperationalError,
+  after=0009. The work session and the job row were still present, so the
+  failed revision left no partial replacement table or lost row.
+- attempt 2: the conflicting table was removed; before=0009,
+  outcome=success, after=0010. The same session and job row survived, and
+  the widened revision accepted a new review_diff job.
+
+two projects, close A with a busy writer lease and waiters
+- A and B were opened together through the real ProjectLifecycle/D15
+  registry. Revisions: A before=None, after open=0010, after close=0010,
+  after reopen=0010; B before=None, after open=0010, after close=0010.
+- A held one writer lease in the worker thread. A second writer request was
+  accepted and queued as a waiter. All read-pool slots were borrowed, and a
+  read-pool waiter was blocked.
+- deactivate(A) stopped the writer from accepting and waited for the lease.
+  The close task was still pending while the lease holder ran. After release,
+  the holder committed, the queued writer waiter committed exactly once, and
+  the close completed. The read-pool waiter was woken with
+  "read pool is closed".
+- A writer stopped, A pool closed, A cache released; B stayed published.
+- B was readable after A closed: SELECT on B returned session-B, its writer
+  ping returned 1, and its revision remained 0010.
+- Reopening A created generation 3 and read back session-A-lease, one token
+  telemetry row, and one queued-writer replay row.
+
+telemetry replay
+- one event with fresh_input=100, cache_read=25 was written twice with the
+  same fingerprint (different local event id).
+- first inserted=true, replay inserted=false, token_usage_events rows=1,
+  event_count=1, fresh_input_tokens=100, cache_read_tokens=25,
+  cache_read_pct=25.0. The aggregate was unchanged after the replay.
+
+cache limit and sidecars on tmpfs
+- cache.db lived in a private tmpfs directory. Capacity=67,108,864 bytes,
+  page=4096.
+- 62 one-MiB values were accepted; the 63rd put returned false after
+  SQLITE_FULL. Maximum total size of all files in the cache directory was
+  65,110,016 bytes, below 64 MiB.
+- The directory contained only cache.db: no -journal, -wal, or -shm sidecar.
+  The value read back after filling was intact, oversize input was rejected,
+  and close removed the directory and its files.
+- A regular-filesystem runtime returned the miss mode (get=None, put=false)
+  and left no files.
+
+contract checks
+- settings revision before/after: 0001 / 0001.
+- state revision before/after: each 0001..0009 / 0010.
+- migration error history: 0009 -> 0009 (error) -> 0010 (retry).
+- A revision before/after close: 0010 / 0010; B revision after A close: 0010.
+- B read after A close: session-B, writer ping 1.
+- plaintext SQLite access: denied (DatabaseError).
+- cache sidecars: none; total bytes <= 64 MiB.
+
+evidence paths
+/tmp/opencode/g2-final/g2_provenance.json   full parent + lane evidence
+/tmp/opencode/g2-final/pytest.log           exact gate command output
+/tmp/opencode/g2-final/pytest-addopts.log   summary run with 66 passed
+
+conclusion
+The G2 candidate passes the persistence gate. SQLCipher rejects the wrong key
+and ordinary sqlite3, both settings databases survive parallel threaded opens,
+state migrations from every older revision preserve their rows through 0010,
+a mid-migration error is recorded and retried without data loss, telemetry
+replay keeps one aggregate, A drains a held lease and both waiters while B
+stays readable, and the tmpfs cache respects the 64 MiB limit with no sidecar
+files.
