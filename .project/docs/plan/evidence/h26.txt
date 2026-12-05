@@ -1,0 +1,69 @@
+H26 evidence: choose one compatible ready L1 node
+
+environment
+python: 3.15.1
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+sqlite: project state database upgraded through the current state revisions
+cwd: aconsole_prototype
+date: 2026-12-05
+
+artefacts
+src/application/use_cases/schedule_ready_node.py      git blob f44ac01d8e35ce21f64a08cdf205d524e9281b4d
+src/infrastructure/persistence/plan_uow.py            git blob 814e5771ce2371dd83a92c35a9c5396daa9466dc
+tests/acceptance/g6/test_h26.py                       git blob 26e9ec8b1635540dfaea6c341b673b5c3dbb28e1
+
+implementation
+- ScheduleReadyNode.schedule(principal, plan_id, tab_id) validates the plan
+  id, the explicit scheduling tab, the optional boot id, and the principal
+  project before it reads or claims anything.
+- SqlitePlanUnitOfWork.load_plan(plan_id) exposes the current project plan
+  snapshot to the scheduler. The scheduler does not depend on infrastructure.
+- select_ready_node() runs H02 list_ready with the live scopes of other tabs,
+  then chooses the candidate by the longest remaining blocking path descending
+  and the stable node key ascending. Equal priorities are resolved by node key
+  and node id, so the choice is independent of stored row order.
+- longest_remaining_paths() follows only blocks edges, reuses the Kahn layer
+  order from GraphAlgorithms, and computes the distance to a sink in O(V+E).
+- The selected node version is passed to H03 ClaimNode.claim, which rechecks
+  readiness and commits the atomic fence inside the project writer.
+- NODE_VERSION_CONFLICT, NODE_TRANSITION_INVALID, SCOPE_VIOLATION, and
+  ATTEMPTS_EXHAUSTED are candidate conflicts: the scheduler reloads the plan
+  and picks again, at most DEFAULT_CLAIM_ATTEMPTS times. A persistent conflict
+  re-raises the last typed error. Other errors propagate immediately.
+- An empty ready projection returns None before the claim call, so no lease,
+  fence, attempt, row version, or row content changes.
+- Two schedulers that load the same pending node race on the H03 fence. One
+  commits; the loser reloads, sees the active lease, and returns None instead
+  of issuing a second lease for that L1 node.
+
+commands and results
+source ../.venv/bin/activate
+python -m pytest tests/acceptance/g6/test_h26.py -q
+exit: 0
+tests: 5 passed
+
+python -m pytest tests/acceptance/g6 -q
+exit: 0
+tests: 50 passed (one expected sqlcipher3 GIL warning)
+
+../.venv/bin/ruff check <H26 files and test>
+exit: 0
+All checks passed.
+
+../.venv/bin/ruff format --check <H26 files and test>
+exit: 0
+3 files already formatted
+
+../.venv/bin/basedpyright <H26 files and test>
+exit: 0
+0 errors, 0 warnings, 0 notes
+
+../.venv/bin/lint-imports
+exit: 0
+Contracts: 2 kept, 0 broken.
+
+notes
+- A full `python -m pytest -q` run in this container reaches the unrelated
+  G1 release checks and fails because sqlcipher3 enables the GIL during import
+  and because an earlier test has already imported E1-E3 modules. The G6 gate
+  and the H26 test are green; the failures do not touch H26.

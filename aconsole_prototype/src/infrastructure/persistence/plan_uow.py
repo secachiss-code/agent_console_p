@@ -73,6 +73,12 @@ class SqlitePlanUnitOfWork:
             ),
         )
 
+    async def load_plan(self, plan_id: str) -> PlanAggregate | None:
+        """Read the current plan graph for the H26 ready-node projection."""
+        return await self._writer.submit(
+            lambda connection: load_plan(connection, self._project_id, plan_id),
+        )
+
     async def compare_and_set_claim(
         self,
         node_id: str,
