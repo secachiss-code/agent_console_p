@@ -16,6 +16,7 @@ from dataclasses import replace
 from typing import final
 
 from application.use_cases.abort_plan_dto import AbortedPlan
+from application.use_cases.apply_gate_verdict_dto import VerdictApplication
 from application.use_cases.approve_verifying_dto import (
     NodeSnapshot as ApproveVerifyingSnapshot,
 )
@@ -23,6 +24,7 @@ from application.use_cases.begin_node_step_dto import OpenStep
 from application.use_cases.cancel_node_dto import NodeSnapshot as CancelNodeSnapshot
 from application.use_cases.claim_node import LeaseReceipt
 from application.use_cases.draft_graph_dto import DraftEdge, DraftNode, DraftReceipt
+from application.use_cases.enqueue_gate_blast import GateReceipt
 from application.use_cases.freeze_plan import FrozenPlan, prepare_frozen_plan
 from application.use_cases.plan_addition_dto import AdditionReceipt
 from application.use_cases.recover_attempts_dto import RecoverySummary
@@ -55,6 +57,9 @@ from infrastructure.persistence.node_return_ops import (
     return_node_to_queue as persist_return_to_queue,
 )
 from infrastructure.persistence.node_step_submit_ops import submit_node_step
+from infrastructure.persistence.node_verdict_ops import (
+    apply_gate_verdict as persist_gate_verdict,
+)
 from infrastructure.persistence.plan_abort_ops import abort_plan
 from infrastructure.persistence.plan_claim_ops import compare_and_set_claim
 from infrastructure.persistence.plan_draft_ops import save_draft_if_current
@@ -271,6 +276,44 @@ class SqlitePlanUnitOfWork:
         """Read one committed L2 receipt through the published writer."""
         return await self._writer.submit(
             lambda connection: find_step_by_request(connection, attempt_id, request_id),
+        )
+
+    async def apply_gate_verdict(
+        self,
+        job_id: str,
+        node_id: str,
+        attempt_id: str,
+        fence: int,
+        receipt: GateReceipt,
+    ) -> VerdictApplication:
+        """Attach one gate verdict to its current attempt in the project writer."""
+        return await self._writer.submit(
+            lambda connection: persist_gate_verdict(
+                connection,
+                self._project_id,
+                job_id,
+                node_id,
+                attempt_id,
+                fence,
+                receipt,
+            ),
+        )
+
+    async def apply_verdict(
+        self,
+        job_id: str,
+        node_id: str,
+        attempt_id: str,
+        fence: int,
+        receipt: GateReceipt,
+    ) -> VerdictApplication:
+        """Alias matching the H25 application command name."""
+        return await self.apply_gate_verdict(
+            job_id,
+            node_id,
+            attempt_id,
+            fence,
+            receipt,
         )
 
     async def open_step(

@@ -1,0 +1,123 @@
+H25 evidence: attach a gate verdict to the current attempt
+
+environment
+python: 3.15.1 free-threading build
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+sqlite: state revision 0010
+cwd: aconsole_prototype
+date: 2026-12-05
+
+artefacts
+src/application/use_cases/apply_gate_verdict.py             git blob b75558900ab3b5e93f080fa3f8581b92af98b094
+src/application/use_cases/apply_gate_verdict_dto.py         git blob 24152a7c1c1ad9c70a27375d1000b4ada125d0ed
+src/application/use_cases/apply_gate_verdict_protocol.py    git blob 6130c9f5a52b885a3ad1be35176a33aeadcf6094
+src/application/use_cases/apply_gate_verdict_validation.py  git blob ae6c707088d9d952826d9f6a8e28f8c49c0d04d7
+src/infrastructure/persistence/node_verdict_checks.py       git blob a4fd38d1cc8a0d1beae5a0baabeeb743c358ca09
+src/infrastructure/persistence/node_verdict_errors.py       git blob 3586043ccdbd2b963c332c5fb0dd36e55ab70712
+src/infrastructure/persistence/node_verdict_load.py         git blob 92aa231498630f3fd77e3f7b0aa694711405e058
+src/infrastructure/persistence/node_verdict_ops.py          git blob 5102e3d8b4160ea97d56dc7b5f52787367c17598
+src/infrastructure/persistence/node_verdict_outcome.py      git blob 56086a4b70e797e40c94e334cb23afd0a90b1dfb
+src/infrastructure/persistence/node_verdict_persist.py      git blob 252ff2682f4508dd4a842f567c78b5ea6f766d4e
+src/infrastructure/persistence/node_verdict_receipt.py      git blob 735757d440fd1cb1a65e81196ee153151787428c
+src/infrastructure/persistence/node_verdict_replay.py       git blob 3da8316987270257aab8e65045434bbaa409dc44
+src/infrastructure/persistence/node_verdict_sql.py          git blob 18460d80d9710fce79739922cab150b2e5fce8dc
+src/infrastructure/persistence/plan_uow.py                  git blob 16400e19dd20a2812f548fa0674668fc15b546c9
+tests/acceptance/g6/test_h25.py                              git blob 5df90670d269193fe1e77ddf1e5380e513bbc45e
+
+implementation
+- ApplyGateVerdict.apply(job_id, node_id, attempt_id, fence, receipt) validates
+  non-empty ids, a non-negative integer fence, and the receipt fields before
+  the writer is called. execute, apply_verdict, and the module-level
+  apply_verdict(...) share the same path. The module-level function takes the
+  scoped unit of work by the uow keyword, like the other H-cards.
+- The writer checks the receipt project before crossing layers. The scoped
+  writer then loads the node through the project topology join, so another
+  project's node id is indistinguishable from a missing node.
+- The replay row is read first under operation node.apply_gate_verdict with
+  scope (project_id, node_id, attempt_id) and request id receipt_id. An equal
+  digest returns the first VerdictApplication with replayed=True and writes
+  nothing. A different digest under the same receipt id is refused with
+  INVALID_PARAMS/details.check=request_digest.
+- A new application requires the node to be IN_PROGRESS, the fence to equal
+  node.fence, and the attempt to belong to the node, be numbered by
+  attempts_used, and still be RUNNING. A stale fence raises LEASE_STALE_FENCE
+  with details.check=fence before the attempt or status predicates, so a late
+  passed receipt from an old claim cannot close the new attempt.
+- The gate job must exist as GATE_BLAST. A passing receipt requires a
+  succeeded job; a failing receipt requires a failed job. The stored job
+  document is read without exposing raw result_json to the caller.
+- The receipt must name the offered job and project, its receipt id must match
+  any stored receipt id, and its verified OID must match the job's stored
+  verified OID. The receipt state hash and the job state hash must agree when
+  both are present; at least one must be present. This is the verified tree
+  check from I15.
+- node.handle_blast_verdict(receipt.passed) is the only domain transition.
+  The same transaction closes the attempt as PASSED or FAILED. On pass, the
+  I15 verified_oid is stored in node_attempts.checkpoint_oid; the requested
+  target is not used as provenance. On failure the attempt gets
+  failure_reason=gate_verdict_failed.
+- The node UPDATE repeats the inspected version, previous status, and fence.
+  The attempt UPDATE repeats attempt_id, node_id, attempt_no, and
+  status='running'. The replay outcome is inserted in the same writer
+  transaction, so a failure rolls back the node, attempt, and replay together.
+- Job rows are only read. Their stored outcomes remain in job history; H25
+  does not rewrite an old job or turn a late old receipt into a new job result.
+- VerdictApplication exposes job, receipt, node, attempt, fence, both previous
+  and committed statuses, passed, verified_oid/accepted_commit_oid, state_hash,
+  version, updated stamp, and applied/changed/replayed aliases.
+- Every new source file stays below the 200-line granularity gate. plan_uow.py
+  was already over the limit before H25 and grows only by the adapter method.
+
+commands and results
+source ../.venv/bin/activate
+python -m pytest tests/acceptance/g6/test_h25.py -q
+exit: 0
+tests: 2 passed
+
+python -m pytest tests/acceptance/g6 -q
+exit: 0
+tests: 69 passed (one expected sqlcipher3 GIL warning)
+
+python -m pytest tests/acceptance -q
+exit: 0
+tests: 485 passed (one expected sqlcipher3 GIL warning)
+
+ruff check <H25 source files, plan_uow change, and test>
+exit: 0
+All checks passed.
+
+ruff format --check <H25 source files, plan_uow change, and test>
+exit: 0
+15 files already formatted.
+
+basedpyright <H25 source files, plan_uow change, and test>
+exit: 0
+0 errors, 0 warnings, 0 notes.
+
+lint-imports
+exit: 0
+Contracts: 2 kept, 0 broken.
+
+python scripts/check_granularity.py
+No H25 file is named. plan_uow.py was already over 200 lines before H25.
+
+python scripts/check_no_raw_sql.py
+Only the pre-existing literals in route_model_profile.py and
+schedule_ready_node.py and the pre-existing call in trusted_git_runner.py are
+reported. No H25 file is named.
+
+acceptance checks confirmed
+- The current receipt closes the current running attempt as passed, moves the
+  node to done, sets lease expiry to zero, stores the verified OID, increments
+  only the node version, and leaves attempts_used and max_attempts unchanged.
+- The old-attempt receipt presented with the old fence is refused with
+  LEASE_STALE_FENCE/details.check=fence after the current verdict. The node,
+  both attempts, all job rows, the receipts, and the replay count are unchanged.
+- Repeating the current receipt returns replayed=True/changed=False with the
+  first committed version and does not add a replay row or another transition.
+- A receipt with a different state hash, a missing job, a failed job with a
+  passing receipt, an old attempt with the current fence, the old fence with
+  the current attempt, and a foreign-project receipt are all refused without
+  changing any row or writing a replay row.
+- After a writer restart the still-stored current receipt returns the first
+  result; the old-fence receipt remains refused.
