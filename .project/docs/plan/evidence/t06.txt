@@ -1,0 +1,145 @@
+T06 evidence: verify and accept one hook event
+
+environment
+python: 3.15.1 (free-threading build)
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+sqlite: 3.53.1 (state revision 0010, token_usage_events)
+cwd: aconsole_prototype
+date: 2026-12-05
+base revision: e572a482e5d6b44532e526dfae4f7209d971bcca
+
+artefacts
+src/presentation/transport/hook_ingest.py                       git blob 834866037a1822499cc6024825987eea994cc27b
+src/presentation/transport/hook_ingest_request_dto.py           git blob 80b73c4cd36df65b2369ae0efc6fb603eae83334
+src/presentation/transport/hook_ingest_event_dto.py             git blob 355b77db856fcebfaa500e34786bdda100db9f70
+src/presentation/transport/hook_ingest_dto.py                   git blob 9a0df37c50e25bab3ed61e33fc7de77a59f21dc6
+src/presentation/transport/hook_ingest_protocol.py              git blob 4ac841cff2f865eb117f212267349f90468cb827
+src/presentation/transport/hook_ingest_decode.py                git blob a61867a862793be6a8f550c3827e38a27777ae20
+src/presentation/transport/hook_ingest_canonical.py             git blob 7e8f1dc1066816ca93f3e0ea3e102a7918b79367
+src/presentation/transport/hook_ingest_values.py                git blob cfb7b848b690469a0ea9c69f58d5e8723c3f7633
+src/presentation/transport/hook_ingest_usage_payload.py         git blob f0dfb08416f29040525f1305cb9c3c75867f2b16
+src/presentation/transport/hook_ingest_approval_payload.py      git blob f667a41839f1eb4b6bf8e2f4130b9c34d0f2f99d
+src/presentation/transport/hook_ingest_payload.py               git blob 4484b2a000f1caaeb0e8e0c56ed354a32b9aeb6b
+tests/acceptance/g3/test_t06.py                                 git blob f5a7e81c6d5a9740ad228fc4e38f2c705e946b25
+
+implementation
+- HookIngest.accept(request, tab) calls T03's LoopbackGuard first. The guard
+  compares Origin with the loopback allow-list, confirms the presented token
+  against the session token, and checks the project claimed by the request
+  envelope against the confirmed session project. No body field participates
+  in this admission step.
+- The authenticated tab is then bound to the confirmed project and to the tab
+  named by the request. A missing tab identity, another tab project, or a
+  request tab different from the authenticated tab raises INGEST_TAB_MISMATCH
+  with details.check = "tab" before decoding.
+- decode_hook enforces one positive body limit (the request can only reduce
+  the service limit), decodes exactly one JSON object, and rejects an empty,
+  oversized, malformed, or non-object body as INGEST_PAYLOAD_INVALID /
+  VALIDATION / details.check = "payload" before the writer.
+- The body is bound to the confirmed project and tab. A body project different
+  from the confirmed project raises INGEST_UNAUTHORIZED / details.check =
+  "project"; a body tab different from the authenticated tab raises
+  INGEST_TAB_MISMATCH / details.check = "tab".
+- The decoded event has project_id, tab_id, provider, event_type,
+  provider_event_id, canonical body_json, digest, the raw typed payload, one
+  StreamItem, an optional D16 TokenUsageEvent, and an optional HookApproval.
+  The provider event id prefers provider_event_id, upstream_event_id,
+  source_event_id, source_cursor, turn_id, event_id, requestID, id, then a
+  stable body-cursor fallback derived from the body digest.
+- The durable key is (tab_id, provider_event_id). The digest is SHA-256 over
+  canonical JSON with sorted keys and fixed separators, so key reordering does
+  not create a second event. The writer port owns the durable lookup: the
+  same digest returns the first receipt, a different digest under that key
+  raises INVALID_PARAMS / details.check = "digest".
+- Usage fields map to D16 TokenUsageEvent before the writer. The event keeps
+  fresh and cache-read counters separate, binds provider/session/project/tab,
+  and uses the provider event id as the upstream event id. D16 remains the
+  idempotency owner for the committed usage row. Approval-bearing events also
+  carry a HookApproval with the action digest and a stable approval id.
+- An optional status callable reads the T15 FeatureStatus. An unavailable
+  Ingest raises SERVER_BUSY / INFRA / retryable / details.check = "ingest" with
+  the safe reason. The check runs after T03 and tab binding, before decoding.
+- The target file is 198 lines and one public class. DTO, protocol, decoder,
+  canonicalizer, value helpers, usage extraction, and approval extraction are
+  separate modules, all below the 200-line granularity limit.
+
+independent test
+command: python -m pytest tests/acceptance/g3/test_t06.py -q
+result: 12 passed
+
+1. test_duplicate_hook_is_one_receipt_and_one_stream_item
+   Two deliveries of one valid PermissionRequest hook carry the same key and
+   digest. The writer commits one receipt and one StreamItem; the replay
+   returns the first event id and receipt. The decoded D16 event keeps 100
+   fresh input and 25 cache-read tokens for project A and tab A.
+2. test_changed_body_under_one_event_id_is_a_conflict
+   The same provider event id with input=101 raises INVALID_PARAMS with
+   details.check = "digest". The first receipt and StreamItem stay unchanged.
+3. test_foreign_tab_project_and_origin_stop_before_the_writer
+   A request header tab, a body tab, a body project, a foreign Origin, and a
+   mismatched token are each refused with the typed security code. The writer
+   receives no call and commits no message or approval.
+4. test_invalid_body_is_a_typed_refusal_before_the_writer, seven cases
+   Malformed JSON, an array, an empty object, an empty body, a negative
+   counter, a non-text provider event id, and an oversized body all raise
+   INGEST_PAYLOAD_INVALID / VALIDATION / details.check = "payload". The
+   reported field identifies the boundary; the writer receives no call.
+5. test_unavailable_ingest_is_refused_with_a_safe_reason
+   A T15-shaped status with available=false and reason=ingest_port_in_use
+   raises retryable SERVER_BUSY / INFRA / details.check = "ingest"; the writer
+   receives no call.
+6. test_two_deliveries_commit_one_d16_row
+   The same test drives the real state revision and SQLite telemetry through
+   RecordTokenUsage. Two accepted deliveries produce one token_usage_events
+   row, event_count=1, input=100, cache_read=25, cache_read_pct=25.0, one
+   StreamItem, and one replayed D16 result.
+
+regression
+command: python -m pytest tests/acceptance/g3 -o addopts='' -q
+result: 56 passed, 1 expected sqlcipher3 GIL warning
+command: python -m pytest tests/acceptance -o addopts='' -q
+result: 468 passed, 1 expected sqlcipher3 GIL warning
+command: python -m pytest -q
+result: the known whole-suite G1 environment failures described in
+        .project/docs/WARNING.md remain: acceptance imports sqlcipher3 (GIL is
+        re-enabled) and E1-E3 modules before the release E0 probe. No T06 test
+        fails; the target and gate commands above are clean.
+command: python -m ruff check src/presentation/transport/hook_ingest*.py \
+  tests/acceptance/g3/test_t06.py
+result: All checks passed
+command: python -m ruff format --check src/presentation/transport/hook_ingest*.py \
+  tests/acceptance/g3/test_t06.py
+result: 12 files already formatted
+command: python -m basedpyright src/presentation/transport/hook_ingest*.py \
+  tests/acceptance/g3/test_t06.py
+result: 0 errors, 0 warnings, 0 notes
+command: python scripts/check_granularity.py | grep hook_ingest
+result: no findings for any hook_ingest module
+command: python scripts/check_no_raw_sql.py | grep hook_ingest
+result: no findings
+command: python scripts/check_no_js.py | grep hook_ingest
+result: no findings
+command: lint-imports
+result: Contracts: 2 kept, 0 broken.
+
+acceptance facts
+- one valid hook delivered twice reaches one durable key and one StreamItem;
+  the second receipt is marked replayed with the first event id;
+- the same provider event id with another body digest is a typed conflict and
+  leaves the first stream item unchanged;
+- a tab or project outside the confirmed session never reaches the writer;
+- an invalid body returns INGEST_PAYLOAD_INVALID before any write;
+- a real D16 row is committed once for two identical usage deliveries.
+
+handoff
+- T07 can consume the HookApproval on the decoded event and the approval_id on
+  the receipt. The approval action digest and native_only flag are preserved.
+- P09-P12 can read event.payload, event.provider, event.event_type, and
+  event.body_json. The payload is already bound to the authenticated tab and
+  trusted project.
+- B03 can wire HookIngest as one handler and provide a HookEventWriter that
+  routes usage events to RecordTokenUsage and other event types to their
+  broker. The writer must keep the documented (tab_id, provider_event_id)
+  lookup and digest conflict check.
+- G3 repeat-hook acceptance now has the one-receipt/one-stream proof and the
+  foreign-tab refusal proof.
