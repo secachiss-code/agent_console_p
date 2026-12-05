@@ -1,0 +1,110 @@
+S07 evidence: verify integration freshness before the target CAS
+
+environment
+python: 3.15.1 (free-threaded build)
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+cwd: aconsole_prototype
+date: 2026-12-06
+base revision: f150d39
+
+artefacts
+src/application/use_cases/integrate_session.py             git blob d5d0305a89d6fa1e122801474f34a5e43a19e7a9
+src/application/use_cases/integrate_session_dto.py         git blob 1eb5f98b75a7b0d6b3d421eb25224a2c4e2c20d1
+src/application/use_cases/integrate_session_protocol.py    git blob 61b16956e45601f7b99814dd266b4077690b1fd1
+src/application/use_cases/integrate_session_validation.py  git blob 0733a9295ff3f6fa554b9428c063459bc36f1537
+src/application/use_cases/integrate_session_steps.py       git blob 9d98f3dba088b8c451db60471820727d79666b4e
+src/infrastructure/git/integration_session_writer.py       git blob d976ca08104de5bf23ca5890ee00f74b27a1d9ea
+tests/acceptance/g4/test_s07.py                            git blob b01f54b08cf07907dbb4595590539248e3a198e7
+
+implementation
+- IntegrateSession.integrate(principal, preview_id, confirm_token) loads the
+  S08 preview inside (project_id, session_id), rejects a foreign scope with
+  SCOPE_VIOLATION, and rejects an expired preview with MERGE_PREVIEW_STALE
+  before any Git call or token consumption.
+- The session lookup is bound to both ids and returns the absolute worktree
+  path. A lookup that leaks another project or session is INGEST_UNAUTHORIZED
+  before Git starts.
+- The session writer lock covers the OID re-read, the S06 token consumption,
+  the target compare-and-swap, and the success audit. The OID re-read resolves
+  the session HEAD and the preview target ref through TrustedGitRunner, then
+  WorkSession.assert_integration_fresh decides staleness from the exact S08
+  source/target OIDs.
+- The confirm token is bound by action_digest to preview id, project, session,
+  target ref, both OIDs, and expiry. It is consumed once after freshness passes
+  and before the Git write.
+- IntegrationSessionWriter applies git update-ref <target> <source>
+  <preview-target>. Git itself refuses the update when another writer already
+  moved the target, so the CAS race cannot overwrite the winner. No worktree
+  file, index entry, or source ref is written.
+- Only after the confirmed update does the audit port receive the confirmed
+  source/target versions. A successful apply returns IntegrationResult with
+  status="succeeded"; an audit failure after the Git effect returns
+  status="outcome_unknown", reason="audit_failed", and no success row.
+- A frozen AconsoleError is captured inside the lock and re-raised after the
+  lock exits, matching the S09 pattern that keeps the async context manager
+  from assigning to a frozen exception traceback.
+
+independent test
+command: python -m pytest tests/acceptance/g4/test_s07.py -o addopts="" -q
+result: 10 passed in 1.13s
+
+1. test_stale_preview_changes_neither_ref_nor_success_audit
+   Preview revision 3 is captured, then the source HEAD advances. Applying
+   the stale preview raises MERGE_PREVIEW_STALE. HEAD, every ref, and the
+   index bytes are unchanged; the success audit stays empty; the CAS is never
+   called and the token stays unconsumed.
+2. test_changed_oid_is_refused_before_ref_write[source|target]
+   The source OID changes after preview, then separately the target ref
+   changes. Both branches raise MERGE_PREVIEW_STALE before any ref write, keep
+   HEAD/refs/index equal, write no success audit, skip the CAS, and leave the
+   token open.
+3. test_target_cas_race_does_not_write_the_ref_or_success_audit
+   A rival writer moves the target after the freshness read but before the
+   CAS. Git rejects the stale old-OID update, the rival ref is preserved, no
+   success audit is written, and the caller receives MERGE_PREVIEW_STALE.
+4. test_fresh_preview_applies_once_and_stores_the_confirmed_version
+   A fresh preview moves the target ref to the exact source OID once. The
+   audit stores the confirmed source/target versions and the audit id; the
+   token is consumed; HEAD and index stay byte-identical. Replaying the same
+   preview is refused and does not add a second success row.
+5. test_concurrent_fresh_preview_has_one_success_and_one_audit
+   Two concurrent applies of the same preview produce exactly one success,
+   one stale refusal, one success audit, and one target ref update.
+6. test_expired_preview_is_refused_before_git_and_token
+   An expired preview is refused before Git is read and before the token is
+   consumed; refs and the success audit stay unchanged.
+7. test_foreign_scope_is_refused_before_git
+   An unscoped preview row returned for another project/session is refused
+   with SCOPE_VIOLATION/SECURITY before Git and audit.
+8. test_wrong_confirm_token_is_refused_before_the_cas
+   A token bound to another digest is refused with CONFIRM_TOKEN_INVALID/
+   SECURITY before the CAS; refs and the success audit stay unchanged.
+9. test_audit_failure_after_the_cas_reports_an_unknown_outcome
+   The Git ref moves, then the audit fails. The result is outcome_unknown with
+   reason audit_failed, no success row, and the consumed token is not replayed.
+
+regression
+command: python -m pytest tests/acceptance/g4 -o addopts="" -q
+result: 40 passed in 6.19s
+command: python -m pytest tests/unit/domain/test_fsm_work_session.py -o addopts="" -q
+result: 3 passed in 0.02s
+command: ruff check <changed source and test files>
+result: All checks passed
+command: ruff format --check <changed source and test files>
+result: 7 files already formatted
+command: basedpyright <changed source and test files>
+result: 0 errors, 0 warnings, 0 notes
+command: lint-imports
+result: Contracts: 2 kept, 0 broken
+command: python scripts/check_granularity.py | grep -E 'integrate_session|integration_session_writer'
+result: no findings
+
+boundaries confirmed
+- A source change after preview is refused by WorkSession.assert_integration_fresh.
+- A target change after preview is refused by the same OID comparison before
+  the CAS and before any ref write.
+- A target change between that comparison and the CAS loses the Git update-ref
+  old-OID check; the rival target survives and no success audit is written.
+- A fresh preview updates the target ref to the previewed source OID exactly
+  once and stores the confirmed versions in the success audit.
+- Expiry, foreign scope, and a wrong token are refused before the ref write.
