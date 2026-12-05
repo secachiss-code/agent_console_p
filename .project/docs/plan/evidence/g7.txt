@@ -1,0 +1,142 @@
+G7 context gate report
+base revision: 20ed1958a175edcfbdad67e4b5d7013c4468729f (main)
+candidate tree: 8a9a8009e410c58fc5519bafe25ba83d09b1a28a
+build id: 8a9a8009e410c58fc5519bafe25ba83d09b1a28a
+tree scope: HEAD plus aconsole_prototype/tests/release/test_g7_context.py;
+            .project documentation and evidence files are outside the
+            candidate tree
+test blob: 0953df7f8cf0b9f9438d015cec30959a18ecb9c7
+cwd: aconsole_prototype
+date: 2026-12-05
+
+environment
+python: 3.15.1 free-threading build (Clang 23.1.3), Py_GIL_DISABLED=1
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+pytest: 9.2.0
+pytest-run-parallel: 0.10.0
+SQLite: 3.53.1
+tree-sitter: 0.27.0
+tree-sitter-c-sharp: 0.24.0
+tree-sitter-rust: 0.24.2
+tree-sitter-typescript: 0.23.2
+ruff: 0.17.6
+basedpyright: 1.40.2
+
+gate command
+source ../.venv/bin/activate
+G7_TREE_ID=8a9a8009e410c58fc5519bafe25ba83d09b1a28a \
+G7_BUILD_ID=8a9a8009e410c58fc5519bafe25ba83d09b1a28a \
+G7_EVIDENCE_DIR=/tmp/opencode/g7-final \
+  python -m pytest tests/acceptance/g7 tests/release/test_g7_context.py -q
+exit: 0
+result: 125 passed (124 acceptance + 1 release), 1 tree-sitter GIL warning
+rerun with -o addopts='': 125 passed in 6.57s
+
+release file only on the same candidate
+python -m pytest tests/release/test_g7_context.py -q
+exit: 0, 1 passed
+
+release directory on the same candidate
+env PYTHON_GIL=0 python -m pytest tests/release -q -o addopts=''
+exit: 0, 9 passed in 12.54s
+
+static checks for the new release test
+ruff check tests/release/test_g7_context.py: exit 0, All checks passed
+ruff format --check tests/release/test_g7_context.py: exit 0, already formatted
+basedpyright tests/release/test_g7_context.py: exit 0, 0 errors, 0 warnings
+
+index diagnostics by language
+python: no diagnostic (pkg/__init__.py, pkg/main.py, pkg/leaf.py,
+        pkg/graph/chain.py)
+typescript: no diagnostic (src/main.ts, src/leaf.ts, src/util.ts)
+rust: no diagnostic (src/lib.rs, src/leaf.rs)
+csharp: no diagnostic (Main.cs, Helper.cs)
+broken: pkg/broken.py, kind=python_syntax_error, line=5, column=1,
+        start_byte=26, end_byte=32,
+        message="expected an indented block after function definition on line 4"
+        the broken FileIndex is a successful no-op; no code_files and no
+        code_symbols row exists for pkg/broken.py.
+
+index edges and declaration ranges
+edges before deletion, consumer -> dependency:
+  Main.cs -> Helper.cs (imports)
+  pkg/main.py -> pkg/leaf.py (imports)
+  src/lib.rs -> src/leaf.rs (imports)
+  src/main.ts -> src/leaf.ts (imports)
+  src/main.ts -> src/util.ts (imports)
+edges after deletion: the src/main.ts -> src/util.ts edge is gone; the other
+four remain.
+ranges:
+  python greet: lines 1..5
+  typescript run: lines 3..3
+  rust run: lines 3..3
+  csharp Example.Main.Run: lines 3..3
+
+I08/I09 hashes and skeletons
+base source: body=e730071da40976604866c8194757dc08a66752696f7ca032ab4bfdbcb4d4448c
+             interface=2ba9c2047cbfd0c0bfd40491d2e82ecfd91694068f330152c071fd125d0ce625
+body edit:   body=9a79baef075d1bc0212adec4c038042cf34bace2af67ca869979dab42b4614f3
+             interface=2ba9c2047cbfd0c0bfd40491d2e82ecfd91694068f330152c071fd125d0ce625
+             (body hash changed, interface hash unchanged)
+signature edit: body=f58f0cf30f649c9b3de9637247745ef7eab3d431cd24a8871c16b4bd8246ec8e
+                interface=7129b3a19b4722b0191701a327f015c017bee83348e24412fc16616ef8cfbec6
+                (both hashes changed)
+broken:     body=8b582e69e57caf6db3507be0b34f38a994b59b5fa486a17d2027ff43526bd8ab
+            interface=None (a broken AST is never an interface hit)
+skeleton sizes: base=71 B, body edit=71 B (byte-identical), signature edit=73 B
+skeleton docstring: pkg/graph/chain.py retains the multiline signature and
+docstring; CHAIN-A-BODY-MUST-NOT-APPEAR is absent from the d=1 skeleton.
+The incoming pkg/main.py -> pkg/leaf.py edge survives both edits.
+
+I07 three-hop reverse walk
+stored chain edges (consumer -> dependency):
+  b -> a, b -> c, c -> b, d -> c, e -> d (kind=calls)
+seed: a
+layers: [a], [b], [c], [d]
+fourth hop e is absent; the parent adapter is called for a, b, c only.
+
+I10 UTF-8 byte limits
+handoff exact: 1600 B (800 Cyrillic characters, strict UTF-8 decode)
+graph slice exact: 24576 B (12288 Cyrillic characters)
+package exact: 262144 B, round-tripped through PackedContext.from_wire
+handoff one byte over: truncated to 1600 B on a code-point boundary
+graph slice one byte over: RESPONSE_TOO_LARGE with limit=24576, actual=24577
+package one byte over a mandatory section: RESPONSE_TOO_LARGE, limit=262144
+source byte lengths: Helper.cs=78, Main.cs=92, pkg/broken.py=35,
+  pkg/graph/chain.py=358, pkg/leaf.py=89, pkg/main.py=43, src/leaf.rs=18,
+  src/leaf.ts=45, src/lib.rs=60, src/main.ts=106, pkg/__init__.py=0
+
+I11/I12 prefix and provider ACK
+frozen prefix: 594 B,
+  sha256=cb30e560b070886bba1acd25b45f3da30c608fd778f1c4b2dc3b43f49890c1e6
+tail: 558 B; permuting stable sections and changing the lease/time leaves the
+  prefix bytes and digest identical while the tail changes.
+ACK provider-x for session ses_g7_context: true; provider-x receives the tail
+  only (stable sections absent, concept and lease remain).
+ACK provider-y: false; provider-y receives the complete package.
+ACK other session ses_g7_other: false; it also receives the complete package.
+
+I23/I24 project and scope isolation
+The same unique token G7UTILONLY is present in project prj_g7_context
+(src/util.ts) and project prj_g7_foreign (src/foreign.py).
+Search in prj_g7_context returned only src/util.ts; search in prj_g7_foreign
+returned only src/foreign.py. ProjectCodeIndex(prj_g7_context) refused
+prj_g7_foreign with SCOPE_VIOLATION. After src/util.ts was deleted, the token
+search in prj_g7_context returned no rows; the foreign row was not a fallback.
+Scoped read of pkg/leaf.py lines 1..5 returned 89 UTF-8 bytes reproducibly and
+with truncated=false. ../outside.py was refused with SCOPE_VIOLATION before
+the scoped reader was invoked.
+
+evidence paths
+aconsole_prototype/tests/release/test_g7_context.py
+.project/docs/plan/evidence/g7.txt
+.project/docs/plan/evidence/g7-provenance.json
+/tmp/opencode/g7-final/provenance.json
+
+conclusion
+The G7 candidate passes the context gate. Four language parsers produce the
+expected edges and ranges, the broken Python revision only yields a diagnostic,
+body and interface invalidation stay separate, the three-hop blast slice stops
+at depth three, all three UTF-8 budgets are exact, and a confirmed prefix is
+reused only for its own session/provider. Another project's index row and an
+out-of-scope path are inapplicable and never reach the result.
