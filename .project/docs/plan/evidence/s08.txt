@@ -1,0 +1,94 @@
+S08 evidence: capture both integration OIDs and the exact diff
+
+environment
+python: 3.15.1 (free-threaded build)
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+cwd: aconsole_prototype
+date: 2026-12-05
+base revision: 024a84f
+
+artefacts
+src/application/use_cases/preview_integration.py             git blob d7e7ab305f85da53a4ec840ab4a2accc27fd3be2
+src/application/use_cases/preview_integration_dto.py         git blob dce38ad0a22dd883d23ea2691712d90dfcddba8b
+src/application/use_cases/preview_integration_protocol.py    git blob f2140a05fbc3795d2a568b31fcccd465ceda0038
+src/application/use_cases/preview_integration_validation.py  git blob 0741f909a12d85bf1e174693c72a0d82ea2fb108
+src/infrastructure/git/trusted_git_runner.py                 git blob c8cdaa6b7e0fa9a14fe8100f54956eb4fd61a408
+src/infrastructure/git/trusted_git_config.py                 git blob 650a3bc154ba4e5fd7fbf3070c9cd741bda7daa2
+src/infrastructure/git/trusted_git_result.py                 git blob c119a6024d5e751bd5b5e259b8378fe79a529831
+src/infrastructure/git/integration_preview_reader.py         git blob f66348639cd3c8a98f06db173321df395c92fa4b
+tests/acceptance/g4/test_s08.py                              git blob cec8f06f5f40ed0b946a84d3fa165ae840a62a2d
+
+implementation
+- PreviewIntegration.preview(principal, session_id, expected_target_ref)
+  validates the principal project, the session id, and a safe target ref name
+  before any Git call. PreviewIntegration.execute is the same boundary for
+  command bindings that spell the entry point execute.
+- A project-scoped session lookup must return the requested session. A missing
+  session is INVALID_PARAMS. A lookup that returns another project, or a
+  different session id, is INGEST_UNAUTHORIZED before Git starts. The optional
+  preview-store project scope is checked the same way.
+- IntegrationPreviewReader resolves the session worktree HEAD and the expected
+  target ref to exact commit OIDs through TrustedGitRunner, then reads one
+  unified diff between those two OIDs. The diff direction is source -> target.
+- TrustedGitRunner is the missing S03 predecessor. It runs an allowlisted Git
+  plumbing set with an absolute binary, a minimal environment, a private config
+  snapshot (core.hooksPath=/dev/null, external diff and fsmonitor disabled, LFS
+  filters and protocol.ext disabled), and rejects forbidden commands and
+  arguments before a process starts.
+- IntegrationPreview stores source_oid, target_oid, diff_ref, preview_id,
+  project_id, session_id, expected_target_ref, and expires_at_ms. The default
+  TTL is 120 seconds, matching the confirm-token hint. Only the injected preview
+  store writes the preview and diff; Git refs, the index, and worktree files are
+  untouched.
+- The diff_ref is a stable project-relative key
+  .aconsole/previews/<preview_id>.diff. S07 can reload the record by
+  (project_id, session_id, preview_id) and compare both OIDs with
+  WorkSession.assert_integration_fresh.
+
+independent test
+command: python -m pytest tests/acceptance/g4/test_s08.py -o addopts="" -q
+result: 5 passed in 0.66s
+
+1. test_preview_returns_both_oids_and_exact_diff_without_git_writes
+   Two branches with different trees, a staged file, an unstaged modification,
+   a sentinel reference-transaction hook, and a malicious diff.external driver.
+   The preview returns exact source/target OIDs and the exact diff, stores both,
+   keeps HEAD, every ref, the index bytes, status, and all worktree files equal,
+   and the external driver/hook never runs.
+2. test_target_change_after_preview_is_stale_for_s07
+   The target branch advances after preview. The domain freshness check raises
+   MERGE_PREVIEW_STALE; the stored preview still holds the original target OID.
+3. test_foreign_project_session_is_refused_before_git
+   A session belonging to another project is refused with INVALID_PARAMS when
+   the scoped lookup hides it, and with INGEST_UNAUTHORIZED when the source leaks
+   it. Git is not called, nothing is stored, and the repository state is equal.
+4. test_unsafe_target_ref_is_rejected_before_git
+   Option-like, parent-traversing, and .lock target refs are rejected with
+   INVALID_PARAMS before Git; no preview is stored and refs/index stay equal.
+5. test_unresolvable_target_ref_does_not_store_or_change_refs
+   A missing target ref raises GIT_COMMAND_FAILED, stores nothing, and leaves
+   HEAD, refs, index, status, and worktree files unchanged.
+
+regression
+command: python -m pytest tests/acceptance/g4 -o addopts="" -q
+result: 30 passed in 5.93s
+command: python -m pytest tests/unit/domain/test_fsm_work_session.py -o addopts="" -q
+result: 3 passed in 0.02s
+command: ruff check <changed source and test files>
+result: All checks passed
+command: ruff format --check <changed source and test files>
+result: 9 files already formatted
+command: basedpyright <changed source and test files>
+result: 0 errors, 0 warnings, 0 notes
+command: lint-imports
+result: Contracts: 2 kept, 0 broken
+command: python scripts/check_granularity.py | grep -E 'preview_integration|trusted_git|integration_preview_reader'
+result: no findings
+
+boundaries confirmed
+- both OIDs match rev-parse of the two temporary refs;
+- the stored diff equals the exact Git output for those OIDs;
+- refs, HEAD, index bytes, status, and worktree hashes are identical before and
+  after a successful preview;
+- the target change after preview is refused by the S07 freshness boundary;
+- another project's session never reaches Git and never creates a preview.
