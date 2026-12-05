@@ -1,0 +1,123 @@
+H06 evidence: persist manual accepted after exhausted attempts
+
+environment
+python: 3.15.1 free-threading build
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+sqlite: 3.53.1 (project state database upgraded through the current state revisions)
+cwd: aconsole_prototype
+date: 2026-12-05
+
+artefacts
+src/application/use_cases/recover_node.py              git blob efc75fe98dbd2945b55aa4c901bd96765f584eaa
+src/application/use_cases/recover_node_dto.py          git blob ae75e80cc56b1ab271efd7766c5ea5951edb6f2a
+src/application/use_cases/recover_node_protocol.py     git blob 4de1f77ddfc5b9f20aceaa73df46127eb39f9127
+src/application/use_cases/recover_node_validation.py   git blob 126bedc8ba047fc14bd808fdcaf2e6bb5a905439
+src/infrastructure/persistence/node_recovery_audit.py  git blob aa12441c68897be90651698349c2224cc24bd526
+src/infrastructure/persistence/node_recovery_ops.py    git blob bfc054e1badc0f1a0b91d6944382837dad0bf1ab
+src/infrastructure/persistence/node_recovery_support.py git blob b5ea7ff0d356f3b2412e2559591c339a0bdb3da5
+src/infrastructure/persistence/node_sql.py             git blob 02ac734616f4c283046d9e8fb7c47a189eafd81f
+src/infrastructure/persistence/plan_uow.py             git blob f472333fe204bee068cecd9b137ba456fc42cef6
+tests/acceptance/g6/test_h06.py                        git blob 0775877ee6ffcf65f82e848bdc977134fac85f82
+
+implementation
+- RecoverNode.recover(principal, node_id, commit_oid, report_ref) validates the
+  project, HUMAN actor, non-empty node id, exact lowercase 40- or 64-character
+  commit OID, and non-empty external report reference before the writer call.
+  RecoverNode.execute and the module-level recover(uow=...) share the same path.
+- The scoped SqlitePlanUnitOfWork.accept_commit reloads the node inside the
+  published writer. It accepts only BLOCKED or FAILED nodes whose
+  attempts_used has reached max_attempts. Pending, in-progress, verifying,
+  done, accepted-with-other-evidence, missing, and still-funded nodes are
+  refused with typed errors and no row change.
+- The committed transition calls PlanNode.accept_commit(ActorRole.HUMAN, oid,
+  report_ref). A conditional UPDATE guarded by the stored version and the
+  eligible status writes status=accepted, the exact OID, and the exact report
+  reference. The attempt rows, attempt counter, and gate_receipts are untouched.
+- The recovery audit is an operation_replays row under node.accept_commit,
+  scoped by canonical JSON [project_id, node_id] with a digest over the
+  evidence. It is written in the same writer transaction as the node update and
+  is deliberately separate from gate_receipts, so no green receipt is forged.
+- An identical retry returns the stored receipt with replayed=true and writes
+  no second audit row. A different OID or report for the same accepted node
+  raises NODE_TRANSITION_INVALID with details.check=accepted_evidence.
+- A legacy accepted node whose stored evidence matches still returns a replay
+  receipt without inserting a new audit row.
+- Complexity is O(1) indexing work plus OID/evidence validation, with O(1)
+  additional memory. No graph scan and no attempt-chain rebuild happen here.
+
+commands and results
+source ../.venv/bin/activate
+python -m pytest tests/acceptance/g6/test_h06.py -q
+exit: 0
+tests: 2 passed
+
+python -m pytest tests/acceptance/g6 -q
+exit: 0
+tests: 54 passed (one expected sqlcipher3 GIL warning)
+
+python -m pytest tests/acceptance/g2/test_d18.py tests/acceptance/g2/test_d20.py \
+    tests/acceptance/g6/test_h03.py tests/acceptance/g6/test_h04.py \
+    tests/acceptance/g6/test_h05.py tests/acceptance/g6/test_h16.py -q
+exit: 0
+tests: 15 passed
+
+ruff check <H06 src files, node_sql/plan_uow changes, and test>
+exit: 0
+All checks passed.
+
+ruff format --check <H06 src files, node_sql/plan_uow changes, and test>
+exit: 0
+10 files already formatted.
+
+basedpyright <H06 src files, node_sql/plan_uow changes, and test>
+exit: 0
+0 errors, 0 warnings, 0 notes
+
+lint-imports
+exit: 0
+Contracts: 2 kept, 0 broken.
+
+python scripts/check_no_js.py
+exit: 0
+
+python scripts/check_no_raw_sql.py
+The script still reports the pre-existing literals in route_model_profile.py and
+schedule_ready_node.py plus the pre-existing call in trusted_git_runner.py. No
+H06 file is named.
+
+python scripts/check_granularity.py
+The script still reports the pre-existing baseline findings. plan_uow.py grew
+from 274 to 295 lines and was already above 200 before H06. Every new H06 file
+stays within the limit: recover_node.py 94, recover_node_dto.py 47,
+recover_node_protocol.py 44, recover_node_validation.py 96,
+node_recovery_audit.py 132, node_recovery_ops.py 138,
+node_recovery_support.py 159.
+
+acceptance checks confirmed
+- AN-1 starts BLOCKED with four failed attempts a1..a4 and AN-2 still depends
+  on it through one blocks edge.
+- an AGENT principal raises ROLE_FORBIDDEN with details.check=actor before the
+  writer; the writer journal stays empty and the node row is unchanged.
+- a foreign project raises INGEST_UNAUTHORIZED with details.check=project
+  before the writer.
+- uppercase, short, and non-hex OIDs raise INVALID_PARAMS with
+  details.check=commit_oid; empty and whitespace-only reports raise
+  INVALID_PARAMS with details.check=report_ref.
+- the operator receives RecoveryReceipt(status=accepted, created=true,
+  commit_oid=<exact OID>, report_ref=<exact report>, attempts_used=4).
+- the stored node is accepted with the exact OID and report; AN-2 stays pending
+  and the original AN-1 -> AN-2 edge is preserved.
+- gate_receipts stays empty, including passed=1, after the manual acceptance.
+- operation_replays has exactly one node.accept_commit audit row containing the
+  OID and report reference.
+- an identical call returns replayed=true, keeps the same node version, and
+  leaves one audit row.
+- a different valid OID on the accepted node raises NODE_TRANSITION_INVALID with
+  details.check=accepted_evidence and changes no row.
+- after closing and reopening the writer, the node is still accepted and D20
+  reads attempts a1..a4 in order with status failed; the recovery audit still
+  has one row.
+- a FAILED node at 3/4 attempts is refused with details.check=attempts; a DONE
+  node and a PENDING node with a full counter are refused with
+  details.check=status; a missing node is refused with details.check=node_scope.
+  None of those refusals writes an audit row or changes any node row.

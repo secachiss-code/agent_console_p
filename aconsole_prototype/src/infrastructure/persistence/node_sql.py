@@ -67,10 +67,21 @@ UPDATE_NODE_HEARTBEAT_IF_VERSION = " ".join(
     )
 )
 
+UPDATE_NODE_ACCEPT_IF_VERSION = " ".join(
+    (
+        "UPDATE plan_nodes SET",
+        "status = ?, accepted_commit_oid = ?, accepted_report_ref = ?,",
+        "updated_at_epoch_ms = ?, version = version + 1",
+        "WHERE node_id = ? AND plan_id = ? AND version = ?",
+        "AND status IN ('blocked', 'failed')",
+    )
+)
+
 __all__ = [
     "SELECT_NODE_PLAN_SCOPE",
     "SELECT_NODE_VERSION",
     "SELECT_PLAN_SCOPE",
+    "UPDATE_NODE_ACCEPT_IF_VERSION",
     "UPDATE_NODE_CLAIM_IF_VERSION",
     "UPDATE_NODE_HEARTBEAT_IF_VERSION",
     "UPDATE_NODE_IF_VERSION",

@@ -20,6 +20,7 @@ from application.use_cases.claim_node import LeaseReceipt
 from application.use_cases.draft_graph_dto import DraftEdge, DraftNode, DraftReceipt
 from application.use_cases.freeze_plan import FrozenPlan, prepare_frozen_plan
 from application.use_cases.plan_addition_dto import AdditionReceipt
+from application.use_cases.recover_node_dto import RecoveryReceipt
 from application.use_cases.submit_node_step_dto import StepSubmission
 from core.errors.aconsole_error import AconsoleError
 from core.errors.error_category import ErrorCategory
@@ -32,6 +33,7 @@ from infrastructure.persistence.attempt_repository import (
     StepReceipt,
     find_step_by_request,
 )
+from infrastructure.persistence.node_recovery_ops import accept_node_commit
 from infrastructure.persistence.node_step_submit_ops import submit_node_step
 from infrastructure.persistence.plan_abort_ops import abort_plan
 from infrastructure.persistence.plan_claim_ops import compare_and_set_claim
@@ -124,6 +126,25 @@ class SqlitePlanUnitOfWork:
                 tab_id,
                 boot_id,
                 now,
+            ),
+        )
+
+    async def accept_commit(
+        self,
+        node_id: str,
+        commit_oid: str,
+        report_ref: str,
+        actor: ActorRole,
+    ) -> RecoveryReceipt:
+        """Accept one exhausted node and write its audit in the project writer."""
+        return await self._writer.submit(
+            lambda connection: accept_node_commit(
+                connection,
+                self._project_id,
+                node_id,
+                commit_oid,
+                report_ref,
+                actor,
             ),
         )
 
