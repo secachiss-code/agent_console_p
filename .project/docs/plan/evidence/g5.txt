@@ -1,0 +1,117 @@
+G5 research gate report
+candidate tree: 597be8a78b384a1ceb25f6c5a0ae4ac322bf7a52
+base revision: 790bd76ef0a112264a1d9fae128cf7f4de59dc30 (main)
+tree scope: HEAD plus aconsole_prototype/tests/release/test_g5_research.py;
+            local .project documentation edits are outside the candidate tree
+test blob: 8135849dee97f08c54a7e47f5016920d53eec09b
+cwd: aconsole_prototype
+date: 2026-12-05
+
+environment
+python: 3.15.1 free-threading build, Py_GIL_DISABLED=1, gil_enabled=False
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+pytest: 9.2.0
+pytest-run-parallel: 0.10.0
+SQLAlchemy: 2.1.9
+alembic: 1.20.1
+msgspec: 0.22.0
+ruff: 0.17.6
+basedpyright: 1.40.2 (pyright 1.1.414)
+
+gate command
+source ../.venv/bin/activate
+python -m pytest tests/acceptance/g5 tests/release/test_g5_research.py -q
+exit: 0
+result: 41 passed (40 acceptance + 1 release), 8.03s when rerun with
+        -o addopts=''
+
+release file only on the same candidate
+python -m pytest tests/release/test_g5_research.py -q
+exit: 0, 1 passed
+
+release directory on the same candidate
+env PYTHON_GIL=0 python -m pytest tests/release -q -o addopts=''
+exit: 0, 7 passed
+note: the G5 release module defers project-writer imports to test execution,
+      so the G1 kernel absence check still passes when the release files run
+      together.
+
+static checks for the new release test
+ruff check tests/release/test_g5_research.py: exit 0, All checks passed
+ruff format --check tests/release/test_g5_research.py: exit 0, already formatted
+basedpyright tests/release/test_g5_research.py: exit 0, 0 errors, 0 warnings
+
+stand and network isolation
+- One temporary project state.db and one separate foreign-project state.db are
+  created by the real state migrations.
+- socket.socket.connect and socket.create_connection are patched to raise
+  before the route starts. The gate passes, so no external network call was
+  attempted.
+- The fake provider received exactly two requests, both addressed to
+  http://127.0.0.1:9/g5-research.
+- Both HTTP payloads contained [REDACTED] and the safe prompt, and neither the
+  sk- fixture token nor the explicit configuration secret. Payload digests:
+  0a28ff49f4b5fac28a28c43a898c1eaa1375d7d6d7eafe8664ca5b1255730a03
+  (both the 200 and the 403 exchange).
+- The four submit diagnostics carry replacements >= 2 for the two API request
+  ids and contain neither fixture secret. The stored result_json rows for the
+  API jobs also contain neither secret.
+
+route provenance from /tmp/opencode/g5-final/provenance.json
+project: prj_g5_research
+slug: g5-research-route
+
+K01 revision CAS
+- initial revision 1: rev_01a24612831972d699303b05fd0753db
+- two editors raced with expected=1; one committed revision 2:
+  rev_01a2461283257657b69a5763101a55b8; the other received
+  CONCEPT_REVISION_CONFLICT with expected=1, current=2.
+- K05 imported the manual result at expected=2; revision 3:
+  rev_01a24612832c77a6be4f346513b6b36b; sources retained.
+- repeating the same import returned the same revision id and number.
+- a stale save at expected=1 after the import still held the head at 3.
+- final head: 3; history: [rev_...753db, rev_...a55b8, rev_...b36b].
+
+K04/D22/K06 jobs
+- manual import job: job_01a24612832870b08bed02b368d0fca3, succeeded,
+  revision 3.
+- API 200 job: job_01a24612833776d4b2792f9ec0075cb1, succeeded/complete.
+  The worker was stopped and restarted between submit and poll; repeating the
+  same request returned created=false, the same job id and digest, no second
+  worker task and no second provider call. State has one async_jobs row and
+  one operation_replays row for req_g5_api_ok.
+- API 403 job: job_01a2461283457365be4dac7ee1bb234e, failed with
+  action_required=true, reason_code=provider_forbidden. The safe poll message
+  contains neither fixture secret.
+- project B cannot read project A's job id; its refusal is identical to an
+  unknown id. Project A's scoped reader refuses a B principal before lookup.
+
+K02 exact cache
+- request hash: 08ffbf880dc228b309a2bb088934e57870d4178ae56e831a41da5a3eba4a305d
+- repeated-whitespace query and its collapsed spelling hit the same exact row.
+- different mode missed. The provider transcript was still empty at this point.
+
+K09 provider cursors
+- Perplexity confirmed cursor before ACK: msg_g5_p2.
+- Two reads returned only msg_g5_p3 and proposed msg_g5_p3; the saved cursor
+  stayed at msg_g5_p2.
+- ACK moved Perplexity to msg_g5_p3; the next read was empty.
+- ChatGPT read only msg_g5_c2 and ACK moved its own cursor to msg_g5_c2.
+  Perplexity stayed at msg_g5_p3; both providers then read empty tails.
+
+K07 provider switch after ACK
+- 50% OpenCode quota selected profile-opencode.
+- 99% critical OpenCode quota selected profile-chatgpt_instant.
+- The routing cursors before and after the switch still carried
+  perplexity=msg_g5_p3 and chatgpt=msg_g5_c2.
+- The stored cursor rows and the five session messages were unchanged by the
+  switch.
+
+conclusion
+The G5 candidate passes the research gate. The K01 CAS keeps one winner and
+one conflict, K04 replay survives a worker restart with one job per request,
+K05 commits the manual result and sources, K02 returns an exact cache hit,
+K08 maps 403 to action_required, K06 keeps project scope, K09 advances only the
+acknowledged provider cursor, and K07 switches the L2 provider after ACK
+without moving either published cursor. The fake provider saw only redacted
+context and the stand attempted no real network connection.
