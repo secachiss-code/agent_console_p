@@ -36,3 +36,9 @@ H10 (коммит `9910670`) в общий список не попадает: `
 Активное окружение — CPython 3.15.1 free-threading (`3.15t`). Для индексатора зафиксированы `tree-sitter==0.27.0`, `tree-sitter-c-sharp==0.24.0`, `tree-sitter-rust==0.24.2` и `tree-sitter-typescript==0.23.2`. На PyPI для них нет готовых колёс с тегом `cp315t`: Rust, TypeScript и C# приходится собирать из sdist. Штатные `setup.py` этих пакетов включают `Py_LIMITED_API`/тег `abi3`, несовместимые с free-threaded сборкой, поэтому для установки в текущем окружении stable ABI был отключён вручную. Чистая переустановка на `3.15t` требует компилятора (`cc`) и той же правки сборочных настроек grammar-пакетов; иначе `uv`/`pip` не найдут совместимое колесо.
 
 После импорта tree-sitter-модулей GIL остаётся выключенным только при `PYTHON_GIL=0`, как в CI-профиле. Без этой переменной загрузка `tree_sitter._binding`, не объявившего `Py_mod_gil`, снова включает GIL с предупреждением интерпретатора.
+
+### Полный pytest и release G1
+
+Полный `python -m pytest -q` из `aconsole_prototype/` не является чистым прогоном release-ворот: `tests/release/test_g1_kernel.py` выполняется в том же процессе после acceptance-тестов. Загрузка `sqlcipher3._sqlite3` (а также tree-sitter без `PYTHON_GIL=0`) включает GIL с предупреждением интерпретатора, поэтому `test_gil_is_disabled_for_the_kernel_gate` падает на проверке `sys._is_gil_enabled() is False`. Дополнительно E0-тест видит уже импортированные acceptance-кодом модули E1–E3, например `infrastructure.persistence.sqlite_writer_thread`, и падает на `loaded == ()`. Это загрязнение общего процесса, а не регрессия отдельной карточки.
+
+Для приёмки карточки запускать acceptance отдельно: `python -m pytest tests/acceptance` на ревизии `17ef80c` даёт `451 passed` (ожидаемое предупреждение sqlcipher3 о GIL). Release G1 проверять в отдельном процессе в CI-профиле с `PYTHON_GIL=0`; обычный полный прогон в текущем окружении сохраняет эти два падения.
