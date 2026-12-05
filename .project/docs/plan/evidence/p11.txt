@@ -1,0 +1,110 @@
+P11 evidence: convert OpenCode SSE events into StreamItems
+
+environment
+python: 3.15.1 (free-threading build, ../.venv/bin/python)
+cwd: aconsole_prototype
+date: 2026-12-05
+base revision: 07e0a9d
+
+artefacts
+src/infrastructure/agents/opencode_adapter.py            git blob 016fb7793c19de5d2b7b5d35145c828d94a0c6ec
+src/infrastructure/agents/opencode_event_dto.py         git blob 1469ebace60fd32bd7f9557ff85ce37d09b513bf
+src/infrastructure/agents/opencode_event_reader.py      git blob 5844ae8e397bb5e615618e5ce65ca60821053431
+src/infrastructure/agents/opencode_permission_adapter.py git blob 90a41d2ad4efa04366c923d91e96117ac9ef0ebb
+src/infrastructure/agents/opencode_session_adapter.py   git blob 81d53b5fd4815acb84dcdd3d3a957585636be111
+src/infrastructure/agents/opencode_stream_item.py       git blob f867ea08b2d05117eeaf5b7ca5886619c83d8d2f
+tests/acceptance/g9/test_p11.py                         git blob 0c6b2971a5447808599297a841997a5b509dffed
+
+implementation
+- normalize_opencode(tab_id, OpenCodeEvent) returns items bound to the
+  verified tab and to source "opencode". A tab or session claimed inside the
+  SSE body never replaces the caller's tab.
+- OpenCodeEvent carries one data line, JSON text, or decoded object plus an
+  OpenCodeState. OpenCodeStreamAdapter/OpenCodeParser keep one state per tab;
+  callers of normalize_opencode can pass the same state explicitly.
+- The event body is read from properties first and falls back to data for the
+  older fixture. A body without either wrapper is also accepted, and the
+  event type may come from the body when the outer type is absent.
+- Input may be one bare JSON value or several newline-separated SSE lines.
+  data:, event:, id:, retry:, and comment fields are recognized. The whole
+  input is tried first for pretty-printed JSON; otherwise each line is parsed
+  independently, so a malformed line is skipped and later valid lines remain.
+- session.created records child -> parent links. root_of follows the chain,
+  so descendants resolve to the root session. A successful child completion
+  emits nothing and cannot finish the root turn. session.execution.started
+  maps to working, succeeded to idle, failed to error; session.status, idle,
+  and error are also mapped.
+- permission.asked queues the request ID with its original session. A child
+  permission moves the root tab to waiting_approval and its item carries the
+  child session, immediate parent, root session, request ID, and raw
+  permission body. permission.replied removes only the matching request ID.
+  Until the last pending ID is answered the state stays waiting_approval; the
+  last answer publishes working. Unknown replies and repeated statuses emit
+  nothing.
+- An open request also blocks a repeated start, a busy session status, a
+  failed root event, and root completion from hiding the approval. A second
+  answered ID with a different response therefore still leaves the tab
+  waiting until its own reply arrives.
+- The target file is 163 lines. The split modules are 66, 71, 83, 141, and
+  111 lines. Every module is below the 200-line granularity limit and has at
+  most one public class.
+
+independent test
+command: python -m pytest tests/acceptance/g9/test_p11.py -q
+result: 5 passed
+
+1. test_recorded_sse_sequence_normalizes_expected_states
+   cli-cases.json opencode.sse_lines through normalize_opencode with one shared
+   state produce exactly working / waiting_approval / working / idle. Four
+   status_change items are bound to the tab and to source opencode; the root
+   session is root and the permission queue is empty.
+2. test_stream_adapter_suppresses_repeats_and_survives_malformed_json
+   The recorded sequence keeps its four transitions and adds nothing for a
+   malformed text line or invalid UTF-8. A malformed line inside one input
+   between a valid start and a valid success still yields working then idle.
+3. test_properties_win_over_data_and_old_data_fixture_still_works
+   When both wrappers are present, properties.sessionID becomes the root.
+   A completion from the data-only root does not finish it; the old data
+   wrapper still produces idle for the properties root.
+4. test_two_permissions_keep_waiting_until_the_last_reply
+   p1 and p2 are both pending. The child permission carries session kid,
+   parent root, root root, request p1, and the raw permission body. A failed
+   root event and a busy session status change nothing. Replying to p1 keeps
+   waiting_approval; an unknown reply changes nothing; replying to p2 with a
+   different response publishes working. Root success then publishes idle.
+5. test_child_completion_does_not_finish_the_parent_turn
+   A child start and success leave the root working. A child permission moves
+   the tab to waiting_approval, a repeated root start does not hide it, and
+   only the child reply publishes working before root success publishes idle.
+
+regression
+command: python -m pytest tests/acceptance/g9 -q
+result: 50 passed
+command: python -m ruff check src/infrastructure/agents/opencode_*.py \
+  tests/acceptance/g9/test_p11.py
+result: All checks passed
+command: python -m ruff format --check (same files)
+result: 7 files already formatted
+command: python -m basedpyright (same files)
+result: 0 errors, 0 warnings, 0 notes
+command: python scripts/check_granularity.py | grep opencode_
+result: no findings for the six OpenCode modules or the test
+command: lint-imports
+result: Contracts: 2 kept, 0 broken
+
+acceptance facts
+- properties win over data, and the old data-only fixture still works;
+- a malformed SSE line never stops the valid updates after it;
+- a repeated state is suppressed, including a repeated root start;
+- child completion does not finish the parent turn;
+- child permission is linked to the parent/root session and is visible;
+- two permission IDs keep waiting_approval until the last matching reply;
+- only permission.replied with a matching request ID removes a pending ID.
+
+handoff
+- B03 can consume normalize_opencode per OpenCodeEvent or
+  OpenCodeStreamAdapter.feed/read/push per line and switch on item.kind
+  status_change and payload status/request_id/session_id/parent_session_id.
+- The adapter exports OpenCodeEvent, OpenCodeState,
+  OpenCodeStreamAdapter/OpenCodeAdapter/OpenCodeParser, normalize_opencode,
+  SOURCE, STATUS_KIND, and the working/waiting_approval/idle/error constants.
