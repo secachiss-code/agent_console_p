@@ -16,6 +16,9 @@ from dataclasses import replace
 from typing import final
 
 from application.use_cases.abort_plan_dto import AbortedPlan
+from application.use_cases.approve_verifying_dto import (
+    NodeSnapshot as ApproveVerifyingSnapshot,
+)
 from application.use_cases.cancel_node_dto import NodeSnapshot as CancelNodeSnapshot
 from application.use_cases.claim_node import LeaseReceipt
 from application.use_cases.draft_graph_dto import DraftEdge, DraftNode, DraftReceipt
@@ -37,6 +40,9 @@ from infrastructure.persistence.attempt_recovery_ops import recover_stale_attemp
 from infrastructure.persistence.attempt_repository import (
     StepReceipt,
     find_step_by_request,
+)
+from infrastructure.persistence.node_approve_ops import (
+    approve_verifying as persist_approve_verifying,
 )
 from infrastructure.persistence.node_cancel_ops import (
     cancel_node as persist_cancel_node,
@@ -225,6 +231,35 @@ class SqlitePlanUnitOfWork:
     ) -> CancelNodeSnapshot:
         """Alias matching the H18 application command name."""
         return await self.cancel(node_id, expected_version, actor)
+
+    async def approve(
+        self,
+        node_id: str,
+        receipt_id: str,
+        expected_hash: str,
+        actor: ActorRole,
+    ) -> ApproveVerifyingSnapshot:
+        """Approve one VERIFYING node with its matching receipt in the writer."""
+        return await self._writer.submit(
+            lambda connection: persist_approve_verifying(
+                connection,
+                self._project_id,
+                node_id,
+                receipt_id,
+                expected_hash,
+                actor,
+            ),
+        )
+
+    async def approve_verifying(
+        self,
+        node_id: str,
+        receipt_id: str,
+        expected_hash: str,
+        actor: ActorRole,
+    ) -> ApproveVerifyingSnapshot:
+        """Alias matching the H19 application command name."""
+        return await self.approve(node_id, receipt_id, expected_hash, actor)
 
     async def find_step_by_request(
         self,

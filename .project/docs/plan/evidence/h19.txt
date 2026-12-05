@@ -1,0 +1,164 @@
+H19 evidence: approve a VERIFYING node with its matching receipt
+
+environment
+python: 3.15.1 free-threading build
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+sqlite: 3.53.1 (state revision 0010)
+cwd: aconsole_prototype
+date: 2026-12-05
+
+artefacts
+src/application/use_cases/approve_verifying.py                git blob a3e314979c7be6276003c20540ba5543e6711202
+src/application/use_cases/approve_verifying_dto.py            git blob 7b82a328ab4dcb2f54f1495e8f3851fb2878d418
+src/application/use_cases/approve_verifying_protocol.py       git blob 214935a6d9438793400ae1276320e1c9752596cd
+src/application/use_cases/approve_verifying_validation.py     git blob 698f99ed3f10c1c100849b89d8a7ed80baf0fbfa
+src/infrastructure/persistence/node_approve_dto.py            git blob f3365d65d71ab415c597cab95bfda7f33b684a29
+src/infrastructure/persistence/node_approve_ops.py            git blob c90285a5d9abbb1716eead07c8df369391a164de
+src/infrastructure/persistence/node_approve_snapshot.py       git blob 4dab109497240ca3e63cb198dee49c238d8c69cd
+src/infrastructure/persistence/node_approve_sql.py            git blob a49f0d86af61e07f25dcf307481a1d8bbde9e429
+src/infrastructure/persistence/node_approve_support.py        git blob c9249e459bafcebd05ab7def5f493332aeaea71f
+src/infrastructure/persistence/plan_uow.py                    git blob 2286ba27732e2771b06228b2810c123e39807557
+tests/acceptance/g6/test_h19.py                               git blob a46ae2e8eab140bde1ad5877664704ddab8bc005
+
+implementation
+- ApproveVerifying(approve).approve(principal, node_id, receipt_id,
+  expected_hash) validates a non-empty node id, a non-empty receipt id, a
+  64-character lowercase hexadecimal expected hash, the scoped project, and a
+  confirmed HUMAN actor before the writer call. execute, approve_verifying, and
+  the module-level approve / approve_verifying functions share the same path.
+- SqlitePlanUnitOfWork.approve submits one writer callback. approve_verifying is
+  an alias. The callback resolves one indexed node row inside the project with
+  SELECT_SCOPED_NODE and runs under the writer's BEGIN IMMEDIATE/COMMIT; it does
+  not load the full plan graph.
+- The writer checks the node status first: only VERIFYING proceeds; every other
+  state raises NODE_TRANSITION_INVALID with details.check=status. DONE, ACCEPTED,
+  SUPERSEDED, CANCELLED, PENDING, IN_PROGRESS, BLOCKED, and FAILED are never
+  approved by a receipt.
+- The current attempt is the node_attempts row whose attempt_no equals
+  node.attempts_used. A missing row is refused with
+  NODE_TRANSITION_INVALID details.check=current_attempt.
+- The scoped receipt read joins gate_receipts -> node_attempts -> plan_nodes ->
+  plan_topologies, so a receipt from another node or project is
+  indistinguishable from a missing receipt and raises INVALID_PARAMS with
+  details.check=receipt_scope.
+- The receipt provenance is checked before the domain call: passed must be 1
+  (check=passed), state_hash must equal expected_hash (check=state_hash),
+  attempt_id must equal the current attempt (check=attempt), and tier must equal
+  Tier 2, the Gate Blast profile (check=profile). Every receipt mismatch raises
+  GATE_VERIFICATION_FAILED and leaves the node row untouched.
+- The committed transition calls PlanNode.approve_verifying(actor), so the
+  domain FSM and HUMAN role are enforced again. A conditional UPDATE advances
+  status to done, stamps updated_at_epoch_ms, and increments version by one,
+  guarded by the inspected version and the previous verifying status.
+- The approval is exactly once. A repeated call finds the node in done and is
+  refused with NODE_TRANSITION_INVALID details.check=status; the version, node
+  row, attempts, and receipts stay byte-identical.
+- Attempt rows are not rewritten. The old failed attempt and the current running
+  attempt keep their history, and no receipt is inserted or deleted.
+- NodeSnapshot exposes node_id, node_key, status, fence, plan_id,
+  previous_status, attempts_used, max_attempts, version, every lease field,
+  receipt_id, expected_hash, receipt_state_hash, receipt_tier, attempt_id,
+  updated_at_epoch_ms, and changed, plus approved, is_approved, status_text,
+  receipt_matched, and approved_at_epoch_ms aliases.
+- Complexity is O(log N) for the indexed node, attempt, and receipt lookups and
+  O(1) additional memory; no graph scan is performed.
+- New source files stay below the 200-line granularity gate:
+  approve_verifying.py 129, approve_verifying_dto.py 67,
+  approve_verifying_protocol.py 44, approve_verifying_validation.py 91,
+  node_approve_dto.py 163, node_approve_ops.py 60,
+  node_approve_snapshot.py 41, node_approve_sql.py 57,
+  node_approve_support.py 160. plan_uow.py was already over the limit (399
+  lines at H18) and grows to 434.
+
+commands and results
+source ../.venv/bin/activate
+python -m pytest tests/acceptance/g6/test_h19.py
+exit: 0
+tests: 2 passed
+
+python -m pytest tests/acceptance/g6
+exit: 0
+tests: 65 passed (one expected sqlcipher3 GIL warning)
+
+python -m pytest tests/acceptance/g2/test_d18.py tests/acceptance/g2/test_d19.py \
+    tests/acceptance/g2/test_d20.py tests/acceptance/g6/test_h03.py \
+    tests/acceptance/g6/test_h04.py tests/acceptance/g6/test_h05.py \
+    tests/acceptance/g6/test_h06.py tests/acceptance/g6/test_h07.py \
+    tests/acceptance/g6/test_h08.py tests/acceptance/g6/test_h16.py \
+    tests/acceptance/g6/test_h17.py tests/acceptance/g6/test_h18.py
+exit: 0
+tests: 34 passed
+
+python -m pytest tests --ignore=tests/release/test_g1_kernel.py
+exit: 0
+tests: 527 passed (one expected sqlcipher3 GIL warning)
+
+ruff check <H19 source files, plan_uow change, and test>
+exit: 0
+All checks passed.
+
+ruff check .
+exit: 0
+All checks passed.
+
+ruff format --check <H19 source files, plan_uow change, and test>
+exit: 0
+11 files already formatted.
+
+basedpyright <H19 source files, plan_uow change, and test>
+exit: 0
+0 errors, 0 warnings, 0 notes.
+
+basedpyright (whole project)
+exit: 0
+0 errors, 0 warnings, 0 notes.
+
+lint-imports
+exit: 0
+Contracts: 2 kept, 0 broken.
+
+python scripts/check_no_raw_sql.py
+The script still reports only the pre-existing literals in
+route_model_profile.py and schedule_ready_node.py and the pre-existing call in
+trusted_git_runner.py. No H19 file is named.
+
+python scripts/check_granularity.py
+Only plan_uow.py is named at 434 lines and already exceeded 200 before H19.
+Every new H19 file and the test stay within the limit.
+
+acceptance checks confirmed
+- a frozen plan stores a VERIFYING node at version 5, fence 8, two used
+  attempts, a live lease, old attempt 1 failed, and current attempt 2 running;
+- five receipts exist: old-attempt pass, current-attempt pass, current-attempt
+  fail, current-attempt wrong tier, and another node's pass;
+- an agent caller is refused with ROLE_FORBIDDEN check=actor and a foreign
+  project with INGEST_UNAUTHORIZED check=project, both before the writer and
+  without changing the node, attempts, or receipts;
+- empty or NUL node ids, receipt ids, and malformed or uppercase hashes are
+  refused with INVALID_PARAMS before the writer; a missing node raises
+  INVALID_PARAMS check=node_scope;
+- the old-attempt receipt with its own hash is refused with
+  GATE_VERIFICATION_FAILED check=attempt;
+- the old-attempt receipt with the current hash is refused with check=state_hash;
+- the current receipt with the old hash is refused with check=state_hash;
+- the failed receipt is refused with check=passed;
+- the Tier 1 current receipt is refused with check=profile, expected_tier=2;
+- a receipt of another node and an unknown receipt id are refused with
+  INVALID_PARAMS check=receipt_scope;
+- a DONE node is refused with NODE_TRANSITION_INVALID check=status even when the
+  supplied receipt id belongs to another node, proving status is checked first;
+- none of the refusals changes the node row, its attempts, or any receipt;
+- the matching current passing receipt commits DONE, keeps fence 8 and the
+  lease columns, keeps attempts_used=2/max_attempts=4, and advances version from
+  5 to 6 once;
+- the committed snapshot reports previous_status=verifying, receipt_id,
+  expected_hash == receipt_state_hash, receipt_tier=2, and attempt_id equal to
+  the current attempt;
+- the old failed attempt and the current running attempt stay byte-identical,
+  and no gate receipt is inserted or deleted;
+- repeating the same approval is refused with NODE_TRANSITION_INVALID
+  check=status; the committed row remains unchanged, so the FSM transition
+  happens exactly once;
+- after closing and reopening the writer the node is still DONE at version 6;
+  the restart test refuses the old attempt receipt, approves with the current
+  receipt once, then refuses the repeated approval after another restart.
