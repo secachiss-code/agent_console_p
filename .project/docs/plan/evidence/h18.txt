@@ -1,0 +1,145 @@
+H18 evidence: cancel a node and revoke its lease
+
+environment
+python: 3.15.1 free-threading build
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+sqlite: 3.53.1 (state revision 0010)
+cwd: aconsole_prototype
+date: 2026-12-05
+
+artefacts
+src/application/use_cases/cancel_node.py                  git blob 4431eaf8adac00f759488e8ee2283ca7109bb562
+src/application/use_cases/cancel_node_dto.py              git blob e83760a886899aa9b16400a3c0c06a3a0d312d7b
+src/application/use_cases/cancel_node_protocol.py         git blob dc55b59031ad8527bdeb7f4df085dd15bf701a23
+src/application/use_cases/cancel_node_validation.py       git blob 3a8f423f5e4c380223bcfc860fc97dd897dc940f
+src/infrastructure/persistence/node_cancel_audit.py       git blob 38f0a516d1560d18b80d3a7c1f2d3acbd706ac6f
+src/infrastructure/persistence/node_cancel_ops.py         git blob 7d129b881c2a5e5c2a63b842e16d5010a7151dc2
+src/infrastructure/persistence/node_cancel_snapshot.py    git blob d1913e546df9c4576260ce8d33a23b3d9e8594b9
+src/infrastructure/persistence/node_cancel_sql.py         git blob d20333d4eac74fb478ebbc05fde6510d69518d1d
+src/infrastructure/persistence/node_cancel_support.py     git blob b44981a4f522f71bfb7e7a80d04b7c4604901fd9
+src/infrastructure/persistence/plan_uow.py                git blob fe27e5e80c69e4889d00b21c2cdad0f61b1e2e16
+src/domain/entities/plan_node.py                          git blob f88f67c64e471db42d133dcaa2b53baf40ced7f5
+tests/acceptance/g6/test_h18.py                            git blob bc8440a8335921a36d2603cecba31405d2f3f9b1
+
+implementation
+- CancelNode(cancel).cancel(principal, node_id, expected_version) validates a
+  non-empty node id, a non-negative expected version, the scoped project, and a
+  confirmed HUMAN actor before the writer call. execute, cancel_node, and the
+  module-level cancel / cancel_node functions share the same path.
+- SqlitePlanUnitOfWork.cancel submits one writer callback. The callback resolves
+  the node inside the project with SELECT_NODE_PLAN_SCOPE and runs under the
+  writer's BEGIN IMMEDIATE/COMMIT, so the node row, attempt rows, and audit row
+  change together or roll back together.
+- The writer checks the durable node.cancel audit first. A repeated cancellation
+  returns the stored snapshot with changed=false and does not insert a second
+  audit or publish a second stop.
+- The writer compares the stored version with expected_version and raises the
+  canonical NODE_VERSION_CONFLICT before any change. DONE, ACCEPTED, SUPERSEDED,
+  and CANCELLED are terminal and raise NODE_TRANSITION_INVALID with
+  details.check=status; they are never resumed.
+- The committed transition calls PlanNode.cancel(actor). Every running
+  node_attempts row is moved to abandoned with ended_at_epoch_ms and
+  failure_reason "node_cancelled"; terminal failed history is never rewritten
+  or deleted, and no new attempt row is created.
+- lease_id, lease_tab_id, lease_boot_id, and lease_expires_at_epoch_ms are
+  cleared, the fence advances by one, updated_at_epoch_ms is stamped, and
+  version advances once. The node UPDATE is guarded by the inspected version,
+  previous status, and previous fence.
+- The audit is stored in operation_replays under operation "node.cancel" with a
+  canonical JSON scope (project, node), digest, and committed snapshot outcome.
+- NodeSnapshot exposes node_id, node_key, status, fence, plan_id,
+  previous_fence, attempts_used, max_attempts, version, every cleared lease
+  field, released_attempt_ids, updated_at_epoch_ms, changed, and replayed, plus
+  cancelled, is_cancelled, status_text, fence_revoked, previous_fence_invalid,
+  lease_revoked, released_attempts, attempt_id, created, audit_count, and
+  cancelled_at_epoch_ms aliases.
+- The optional post-commit publisher runs only when changed is true. The test
+  publisher observes CANCELLED after the commit and is not called for a replay.
+- Complexity is O(log N) for the indexed node lookup and O(1) additional memory;
+  no graph scan is performed.
+- New source files stay below the 200-line granularity gate:
+  cancel_node.py 123, cancel_node_dto.py 101, cancel_node_protocol.py 55,
+  cancel_node_validation.py 76, node_cancel_audit.py 152, node_cancel_ops.py
+  100, node_cancel_snapshot.py 41, node_cancel_sql.py 42,
+  node_cancel_support.py 170. plan_node.py stays at 199. plan_uow.py was
+  already over the limit (369 lines at H17) and grows to 399.
+
+commands and results
+source ../.venv/bin/activate
+python -m pytest tests/acceptance/g6/test_h18.py -q
+exit: 0
+tests: 2 passed
+
+python -m pytest tests/acceptance/g6 -q
+exit: 0
+tests: 63 passed (one expected sqlcipher3 GIL warning)
+
+python -m pytest tests/acceptance/g2/test_d18.py tests/acceptance/g2/test_d19.py \
+    tests/acceptance/g2/test_d20.py tests/acceptance/g6/test_h03.py \
+    tests/acceptance/g6/test_h04.py tests/acceptance/g6/test_h05.py \
+    tests/acceptance/g6/test_h06.py tests/acceptance/g6/test_h07.py \
+    tests/acceptance/g6/test_h08.py tests/acceptance/g6/test_h16.py \
+    tests/acceptance/g6/test_h17.py -q
+exit: 0
+tests: 32 passed
+
+python -m pytest tests -q --ignore=tests/release/test_g1_kernel.py
+exit: 0
+tests: 525 passed (one expected sqlcipher3 GIL warning)
+
+ruff check <H18 source files, plan_uow/plan_node changes, and test>
+exit: 0
+All checks passed.
+
+ruff format --check <H18 source files, plan_uow/plan_node changes, and test>
+exit: 0
+12 files already formatted.
+
+basedpyright <H18 source files, plan_uow/plan_node changes, and test>
+exit: 0
+0 errors, 0 warnings, 0 notes.
+
+basedpyright (whole project)
+exit: 0
+0 errors, 0 warnings, 0 notes.
+
+lint-imports
+exit: 0
+Contracts: 2 kept, 0 broken.
+
+python scripts/check_no_raw_sql.py
+The script still reports only the pre-existing literals in
+route_model_profile.py and schedule_ready_node.py and the pre-existing call in
+trusted_git_runner.py. No H18 file is named.
+
+python scripts/check_granularity.py
+Only plan_uow.py is named at 399 lines and already exceeded 200 before H18.
+Every new H18 file and plan_node.py stay within the limit.
+
+acceptance checks confirmed
+- a frozen plan stores an IN_PROGRESS node at version 5, fence 7, two used
+  attempts, a live lease, and attempts 1 failed plus attempt 2 running;
+- an agent caller is refused with ROLE_FORBIDDEN check=actor and a foreign
+  project with INGEST_UNAUTHORIZED check=project, both before the writer and
+  without changing the node, attempts, or audit;
+- negative, boolean, and text expected versions are refused with
+  INVALID_PARAMS check=expected_version; an older version is refused with
+  NODE_VERSION_CONFLICT; all leave the row unchanged;
+- a DONE node is refused with NODE_TRANSITION_INVALID check=status and a missing
+  node with INVALID_PARAMS check=node_scope, with no audit written;
+- the operator cancellation commits CANCELLED, fence 8, version 6, cleared lease
+  id, tab, boot, and expiry, and unchanged attempts_used=2/max_attempts=4;
+- attempt 1 keeps its failed history byte for byte; attempt 2 becomes abandoned
+  with ended_at_epoch_ms and failure_reason "node_cancelled";
+- the post-commit publisher observes the already committed CANCELLED status
+  exactly once and is not called again for a replay;
+- H04 heartbeat with the retired fence 7 is refused and leaves the committed
+  row and attempts unchanged;
+- H05 submit with the retired lease is refused and writes zero node_step_blocks;
+- H02 list_ready returns no cancelled node;
+- repeating the cancellation with the retired or current version returns the
+  first snapshot with replayed=true, changed=false, audit_count=0, no second
+  audit, no publisher call, and no new attempt row;
+- after a writer restart the same replay still reads the stored audit, returns
+  CANCELLED, and a claim on the terminal node is refused with
+  NODE_TRANSITION_INVALID, so the terminal record is never resumed.

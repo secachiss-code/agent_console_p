@@ -16,6 +16,7 @@ from dataclasses import replace
 from typing import final
 
 from application.use_cases.abort_plan_dto import AbortedPlan
+from application.use_cases.cancel_node_dto import NodeSnapshot as CancelNodeSnapshot
 from application.use_cases.claim_node import LeaseReceipt
 from application.use_cases.draft_graph_dto import DraftEdge, DraftNode, DraftReceipt
 from application.use_cases.freeze_plan import FrozenPlan, prepare_frozen_plan
@@ -36,6 +37,9 @@ from infrastructure.persistence.attempt_recovery_ops import recover_stale_attemp
 from infrastructure.persistence.attempt_repository import (
     StepReceipt,
     find_step_by_request,
+)
+from infrastructure.persistence.node_cancel_ops import (
+    cancel_node as persist_cancel_node,
 )
 from infrastructure.persistence.node_recovery_ops import accept_node_commit
 from infrastructure.persistence.node_replace_ops import replace_plan_node
@@ -195,6 +199,32 @@ class SqlitePlanUnitOfWork:
     ) -> NodeSnapshot:
         """Alias matching the H17 application command name."""
         return await self.return_to_queue(node_id, expected_version, actor)
+
+    async def cancel(
+        self,
+        node_id: str,
+        expected_version: int,
+        actor: ActorRole,
+    ) -> CancelNodeSnapshot:
+        """Cancel one node and revoke its live lease in the project writer."""
+        return await self._writer.submit(
+            lambda connection: persist_cancel_node(
+                connection,
+                self._project_id,
+                node_id,
+                expected_version,
+                actor,
+            ),
+        )
+
+    async def cancel_node(
+        self,
+        node_id: str,
+        expected_version: int,
+        actor: ActorRole,
+    ) -> CancelNodeSnapshot:
+        """Alias matching the H18 application command name."""
+        return await self.cancel(node_id, expected_version, actor)
 
     async def find_step_by_request(
         self,

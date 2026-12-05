@@ -186,12 +186,14 @@ class PlanNode:
                 code=ErrorCode.ROLE_FORBIDDEN,
                 category=ErrorCategory.SECURITY,
                 message="Only HUMAN can cancel node",
+                details={"check": "actor", "actor": actor.value},
             )
-        if self.status in (NodeStatus.DONE, NodeStatus.ACCEPTED, NodeStatus.SUPERSEDED):
+        if self.status.value in ("done", "accepted", "superseded", "cancelled"):
             raise AconsoleError(
                 code=ErrorCode.NODE_TRANSITION_INVALID,
                 category=ErrorCategory.DOMAIN,
                 message="Cannot cancel terminal node",
+                details={"check": "status", "node_id": self.node_id, "status": self.status.value},
             )
         self.lease_expires_at = 0.0
         self.status = NodeStatus.CANCELLED
