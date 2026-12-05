@@ -1,0 +1,145 @@
+B03 evidence: open E2 when a capability is selected
+
+environment
+python: 3.15.1 (free-threaded build)
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+cwd: aconsole_prototype
+date: 2026-12-06
+base revision: a13111f
+
+artefacts
+src/bootstrap/feature_lifecycle.py            git blob 365a8d9acad13c941c2d0fe55d9f64a6ab2c19ce
+src/bootstrap/feature_lifecycle_support.py    git blob 3ae26991249a82858007506d1db90a45eae19472
+src/bootstrap/feature_lifecycle_dto.py        git blob 2e2283b12e287ad6ebf6fcc2e8bcd407384a7b26
+src/bootstrap/feature_lifecycle_enums.py      git blob 211695b8006a0fcbe55e1a114cc05118b1e36e12
+src/bootstrap/feature_lifecycle_protocol.py   git blob 937c6d7eafc7e995f564e58cd7e947624167c4bc
+tests/acceptance/g9/test_b03.py               git blob e6b3f7ecc0a75bf30244864b07acae416b8eef89
+
+implementation
+- FeatureLifecycle.activate(session, feature) is the public B03 boundary. It
+  validates the confirmed session (non-empty id, ACTIVE status when the domain
+  enum is supplied) and resolves FeatureName, so a blank session, unknown
+  feature, or archived session is refused before any factory is consulted.
+- FeatureName covers the E2 capabilities: pty, generic cli, the claude, codex,
+  opencode, and cursor adapters, mcp, and research. A registered capability
+  without a factory raises POLICY_UNSUPPORTED with details.check=feature and
+  never publishes STARTING, so an unavailable choice cannot leak a resource.
+- The constructor accepts a mapping keyed by FeatureName or by its string
+  value and normalizes every key once. FeatureLifecycle.supplied_features,
+  status, get, is_active, and active_features expose the configured and
+  published sets without starting anything.
+- Per (session, feature) asyncio gates are kept per running loop, mirroring
+  B02. Concurrent or repeated activation of the same key waits and then
+  returns the already published handle; only the first call invokes the
+  factory. Different features and different sessions have independent gates.
+- Only the selected factory is called. Activating PTY does not touch the MCP,
+  research, adapter, or any E3 factory. The factory is chosen from the
+  capability map, not from a global launch path.
+- The factory result must be a FeatureHandle bound to the same session and
+  feature. A raw resource is wrapped once; a mismatched handle raises
+  INVALID_PARAMS with details.check=feature_handle. The handle enters the
+  published map only after this check and is marked READY only after insertion.
+- Any BaseException between factory.start and publication, including start
+  failure, handle mismatch, cancellation, or a failing registry transition,
+  calls factory.stop(session_id) before the error escapes and stores a safe
+  <feature>_start_failed reason containing only the exception type. No
+  half-started process becomes visible through get/is_active.
+- stop(session_id, feature) is a no-op when the handle is absent. A successful
+  stop removes the handle and publishes STOPPED; a failed stop keeps the
+  handle so a retry can release the same process instead of starting a second
+  one, and publishes <feature>_stop_failed. stop_session stops every live
+  feature of one session, attempts all of them, and re-raises the first error.
+- The target file is 153 lines; support is 138 lines. FeatureName, the handle,
+  and the factory protocol live in the _enums/_dto/_protocol modules required
+  by the one-public-class granularity rule. The module imports no E1, E3, or
+  presentation code.
+
+independent test
+command: python -m pytest tests/acceptance/g9/test_b03.py -q -o addopts=''
+result: 6 passed in 0.88s
+
+1. test_open_project_read_creates_no_cli_and_only_one_feature_starts
+   A real ProjectLifecycle opens a real state database and a read from its
+   read pool returns 1. Every E2 counter stays zero and every registry status
+   stays STOPPED. Activating only PTY starts exactly the PTY factory; all six
+   other supplied factories remain at zero, the status becomes READY, and the
+   published feature set is (pty,).
+2. test_repeat_and_stop_touch_only_the_selected_feature
+   Activating claude by its string value twice returns the identical handle
+   and leaves the start count at one. Activating mcp starts only mcp. Stopping
+   claude calls only its stop once, leaves mcp live, and a repeated stop is a
+   no-op. stop_session then releases mcp and leaves an empty published set.
+3. test_concurrent_repeat_keeps_one_live_pty
+   Two gather-created activations of the real PtyManager factory share one
+   gate. The factory builds exactly once, both calls return the same handle,
+   and the child pid behind that handle is alive. Stop reaps the child, closes
+   the master so get_session raises LookupError, and a second manager stop is
+   a no-op. The MCP counter remains zero throughout.
+4. test_start_and_publish_failures_roll_back_before_publication
+   A factory that raises after starting is stopped once, publishes
+   claude_start_failed/UNAVAILABLE, and leaves no active handle. A factory
+   that returns a handle for mcp while codex was requested raises
+   INVALID_PARAMS/details.check=feature_handle, is stopped once, publishes
+   codex_start_failed, and leaves no active handle.
+5. test_failed_stop_keeps_the_handle_for_a_retry
+   The first stop raises and leaves the handle active with one stop attempt.
+   The retry releases the same handle, increments only stop, and never calls
+   start again.
+6. test_unregistered_invalid_and_archived_inputs_are_refused
+   mcp without a factory is POLICY_UNSUPPORTED and does not mark STARTING;
+   "e3" is INVALID_PARAMS/feature; a blank session id is INVALID_PARAMS/
+   session; an archived WorkSession is NODE_TRANSITION_INVALID. No factory
+   starts, and stopping an inactive feature does not call its factory.
+
+regression
+command: python -m pytest tests/acceptance/g9 -q -o addopts=''
+result: 68 passed in 1.11s
+command: python -m pytest tests/acceptance/g2 -q -o addopts=''
+result: 65 passed (expected sqlcipher3 GIL warning)
+command: python -m pytest tests/acceptance -q -o addopts=''
+result: 531 passed in 56.70s (expected sqlcipher3 GIL warning)
+command: python -m pytest -q -o addopts=''
+result: 580 passed, 2 known failures (release G1 GIL/module-pollution checks
+documented in .project/docs/WARNING.md; no B03 module appears in the diff)
+command: PYTHON_GIL=0 python -m pytest tests/release/test_g1_kernel.py -q -o addopts=''
+result: 5 passed in 0.99s (isolated release process)
+command: python -m ruff check src/bootstrap/feature_lifecycle*.py \
+  tests/acceptance/g9/test_b03.py
+result: All checks passed
+command: python -m ruff format --check src/bootstrap/feature_lifecycle*.py \
+  tests/acceptance/g9/test_b03.py
+result: 6 files already formatted
+command: python -m basedpyright src/bootstrap/feature_lifecycle*.py \
+  tests/acceptance/g9/test_b03.py
+result: 0 errors, 0 warnings, 0 notes
+command: python scripts/check_granularity.py | grep feature_lifecycle
+result: no findings; target 153 lines, support 138 lines
+command: python scripts/check_no_raw_sql.py | grep feature_lifecycle
+result: no findings
+command: python scripts/check_no_js.py | grep feature_lifecycle
+result: no findings
+command: lint-imports
+result: Contracts: 2 kept, 0 broken
+
+acceptance facts
+- reading an opened project through E1 creates no PTY, CLI, adapter, MCP, or
+  research resource;
+- activating one capability invokes only that capability's factory;
+- concurrent and repeated activation of one (session, feature) shares one
+  published handle and one real PTY process;
+- an unregistered capability is refused before STARTING is published;
+- a start failure or handle mismatch between start and publication is rolled
+  back through the factory stop and leaves the feature unavailable, not live;
+- a failed stop keeps the handle for retry, so no duplicate process is started;
+- stop_session releases every feature of a session and continues after a
+  failing feature while preserving the first error.
+
+handoff
+- W21 can map the selected session/profile to a FeatureName, call activate,
+  and use the returned FeatureHandle.resource as the session PTY/adapter. It
+  can call stop_session before switching away from a session.
+- B04 can compose its diagnostic lifecycle independently; FeatureLifecycle
+  does not register E3 resources and a PTY activation cannot start them.
+- Factories remain the owners of concrete resources. B03 supplies the
+  single-flight, readiness publication, and rollback boundary; a composition
+  root supplies one factory per capability from P06/P09-P12/P14/T09/K08.
