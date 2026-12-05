@@ -1,0 +1,107 @@
+H15 evidence: complete a frozen plan when all obligations are satisfied
+
+environment
+python: 3.15.1 free-threading build (Clang 23.1.3)
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+sqlite: 3.53.1 (state revision 0010)
+cwd: aconsole_prototype
+date: 2026-12-06
+
+artefacts
+src/application/use_cases/complete_plan.py                       git blob 9bb295ff81dd8846d8831820653eb1645d3ddf33
+src/application/use_cases/complete_plan_protocol.py              git blob adcd14de38dc19435c6e8ba7e8d966a3805a6951
+src/infrastructure/persistence/plan_complete_audit.py            git blob 4aa1273e2e9bc57de9c46224c0f893913d49a8ac
+src/infrastructure/persistence/plan_complete_ops.py              git blob 50d22768b60aed868a4ae67ea6df3587dfd8cab4
+src/infrastructure/persistence/plan_uow.py                       git blob 15c568b9d2af2dd3bbca923adfabeca4a3dffced
+tests/acceptance/g6/test_h15.py                                  git blob b1ae9f88c96519f0f0c46eaa3a68df853148a3de
+
+implementation
+- CompletePlan.complete(principal, plan_id, expected_revision) validates the
+  non-empty plan id, the non-negative expected revision, and the caller project
+  before the writer is called. execute and complete_plan are aliases; the
+  module-level complete(uow=...) is the same path.
+- A foreign project raises INGEST_UNAUTHORIZED with details.check = "project";
+  malformed identifiers raise INVALID_PARAMS with check "plan_id" or
+  "expected_revision".
+- SqlitePlanUnitOfWork.complete submits one writer callback and complete_plan
+  is its command-name alias. The callback reloads the full aggregate after the
+  writer opened BEGIN IMMEDIATE.
+- A missing plan raises INVALID_PARAMS with check "plan_scope". A draft or
+  aborted plan raises PLAN_FROZEN with check "phase". A stale expected revision
+  raises NODE_VERSION_CONFLICT with check "draft_revision", expected_revision,
+  and current_revision.
+- The completion predicates recheck all nodes for a live, unexpired lease and
+  all required L1 nodes for a legal terminal status. done, accepted, cancelled,
+  and superseded are satisfied; pending, in_progress, verifying, blocked, and
+  failed are refused. An L0 grouping node is not a required obligation and may
+  remain pending.
+- A live lease raises NODE_TRANSITION_INVALID with check "lease", node_ids, and
+  node_keys. An unfinished required node raises the same code with check
+  "status", unfinished_node_ids, unfinished_node_keys, and statuses. Both
+  refusals leave the stored topology untouched.
+- After the predicates hold, PlanTopology.complete moves FROZEN to COMPLETED.
+  save_topology and the durable operation_replays audit row under
+  "plan.complete" are written in the same commit. The audit stores plan_id,
+  phase, revision, and completed_at_epoch_ms.
+- A repeated command reads the stored audit before comparing the revision and
+  returns COMPLETED without a second write or receipt. The completed plan and
+  its superseded/accepted/cancelled evidence remain readable after restart.
+- New files stay below the 200-line granularity limit: complete_plan.py 136,
+  complete_plan_protocol.py 34, plan_complete_audit.py 99,
+  plan_complete_ops.py 186. plan_uow.py was already over the limit before H15
+  and grows only by the two writer aliases.
+
+commands and results
+source ../.venv/bin/activate
+python -m pytest tests/acceptance/g6/test_h15.py -q
+exit: 0
+tests: 2 passed
+
+python -m pytest tests/acceptance/g6 -q
+exit: 0
+tests: 71 passed (one expected sqlcipher3 GIL warning)
+
+python -m pytest tests -q --ignore=tests/release/test_g1_kernel.py
+exit: 0
+tests: 581 passed (one expected sqlcipher3 GIL warning)
+
+ruff check <H15 files and plan_uow changes>
+exit: 0
+All checks passed.
+
+ruff format --check <H15 files>
+exit: 0
+5 files already formatted
+
+basedpyright <H15 files>
+exit: 0
+0 errors, 0 warnings, 0 notes
+
+lint-imports
+exit: 0
+Contracts: 2 kept, 0 broken.
+
+python scripts/check_granularity.py (new H15 files checked directly)
+exit: 0
+No finding names complete_plan.py, complete_plan_protocol.py,
+plan_complete_audit.py, or plan_complete_ops.py. The script keeps its
+pre-existing project baseline.
+
+acceptance checks confirmed
+- a frozen plan with a live lease on A is refused with check "lease" and no
+  audit row is written;
+- after the lease is cleared, blocked B and pending C keep the plan FROZEN with
+  check "status" and no audit row;
+- replacing B with D moves the edges to A -> D -> C, leaves B SUPERSEDED and D
+  PENDING, and completion is still refused while D is unfinished;
+- marking A, C, and D DONE moves the topology to COMPLETED while the pending L0
+  ROOT stays outside the required L1 obligation set;
+- exactly one plan.complete audit row is stored, its outcome records phase
+  "completed", and a repeated command returns COMPLETED without moving the
+  updated stamp or writing a second row;
+- a reopened state database reads COMPLETED with B SUPERSEDED, D DONE, and ROOT
+  PENDING;
+- accepted A and cancelled B are legal terminal outcomes while pending C still
+  blocks completion; marking C DONE completes the plan;
+- a draft plan, a missing plan, a foreign project, malformed ids, and a stale
+  revision are refused before the stored phase or audit changes.

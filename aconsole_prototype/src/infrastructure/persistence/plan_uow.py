@@ -62,6 +62,7 @@ from infrastructure.persistence.node_verdict_ops import (
 )
 from infrastructure.persistence.plan_abort_ops import abort_plan
 from infrastructure.persistence.plan_claim_ops import compare_and_set_claim
+from infrastructure.persistence.plan_complete_ops import complete_plan
 from infrastructure.persistence.plan_draft_ops import save_draft_if_current
 from infrastructure.persistence.plan_heartbeat_ops import compare_and_set_heartbeat
 from infrastructure.persistence.plan_repository import load_plan, load_topology
@@ -105,6 +106,25 @@ class SqlitePlanUnitOfWork:
                 actor,
             ),
         )
+
+    async def complete(self, plan_id: str, expected_revision: int) -> TopologyPhase:
+        """Complete the plan after rechecking all required obligations."""
+        return await self._writer.submit(
+            lambda connection: complete_plan(
+                connection,
+                self._project_id,
+                plan_id,
+                expected_revision,
+            ),
+        )
+
+    async def complete_plan(
+        self,
+        plan_id: str,
+        expected_revision: int,
+    ) -> TopologyPhase:
+        """Alias matching the H15 application command name."""
+        return await self.complete(plan_id, expected_revision)
 
     async def load_plan(self, plan_id: str) -> PlanAggregate | None:
         """Read the current plan graph for the H26 ready-node projection."""
