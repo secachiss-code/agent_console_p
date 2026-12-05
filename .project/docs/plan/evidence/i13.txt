@@ -1,0 +1,87 @@
+I13 evidence: assemble the inputs of one step_begin
+
+environment
+python: 3.15.1
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+cwd: aconsole_prototype
+date: 2026-12-05
+
+artefacts
+src/application/context/step_context_shaper.py  git blob 82b9f511ec25b2b540a9b2486fa1e7132c02833e
+tests/acceptance/g7/test_i13.py                 git blob 473390ff14f1d093e5b926970e2dc454e61906a5
+
+implementation
+- StepContextShaper.shape(StepContextInputs) returns a ShapedContext, a
+  PackedContext subclass that also reports prefix_sha256, prefix_reused,
+  preserved scope, pinned revision numbers, I09 body/interface hashes, and the
+  complete I11 StabilizedPrompt.
+- Every call validates project, node, attempt, fence, revision, lease expiry,
+  and the non-empty scope before any prefix lookup or packing. A stale fence is
+  LEASE_STALE_FENCE, another attempt or an expired lease is LEASE_EXPIRED, and
+  a different committed revision is NODE_VERSION_CONFLICT.
+- The target path must stay inside the confirmed scope. Dependencies outside
+  the scope are dropped before skeletonization, so a foreign file is never
+  read into the package. The optional I07 BlastInput runs a three-hop reverse
+  walk and narrows dependencies to reachable symbol paths.
+- Concept links are matched by their exact (slug, revision_num) key, never by
+  the current head. A missing pinned revision raises CONCEPT_REVISION_CONFLICT
+  with check=pinned_revision before any delivery lookup. A revision stored for
+  another project is SCOPE_VIOLATION.
+- I08 turns Python dependencies into interface skeletons; I09 hashes classify
+  body edits versus interface edits, and a cached skeleton is reused only while
+  the interface hash still matches. The target itself stays at d=0.
+- The stable prefix contains direction L0, contract L1, the normalized scope,
+  the pinned concept index, and dependency skeletons. I11 freezes its SHA-256.
+  I12 is consulted for (session_id, provider_id, prefix_sha256). On a confirmed
+  hit the stable prefix is omitted and the dynamic tail is sent; on a miss, an
+  unavailable registry, another provider, or full_context=True the complete
+  prefix is sent. Shape never confirms a prefix: the ACK still belongs to the
+  caller.
+- Pinned concept bodies, the prefix marker, and the lease remain in the dynamic
+  tail, with the lease section strictly last. I10 then enforces the 1600 B
+  handoff, 24 KiB file slice, and 256 KiB package limits. All sections are
+  mandatory, so an over-budget input is refused instead of silently dropped.
+- Fixed inputs are sorted and section ids are stable, so repeating the same
+  request produces byte-identical I10 wire and the same prefix digest.
+
+commands and results
+source ../.venv/bin/activate
+python -m pytest tests/acceptance/g7/test_i13.py -q
+exit: 0
+tests: 8 passed
+
+python -m pytest tests/acceptance/g7 -v
+exit: 0
+tests: 124 passed, 1 expected tree_sitter GIL warning
+
+python -m pytest tests/acceptance/g5/test_k01.py tests/acceptance/g8/test_i07.py -q
+exit: 0
+tests: 14 passed (K01 CAS and I07 three-hop regressions)
+
+../.venv/bin/ruff check src/application/context/step_context_shaper.py tests/acceptance/g7/test_i13.py
+exit: 0
+All checks passed.
+
+../.venv/bin/ruff format --check src/application/context/step_context_shaper.py tests/acceptance/g7/test_i13.py
+exit: 0
+2 files already formatted
+
+../.venv/bin/basedpyright src/application/context/step_context_shaper.py tests/acceptance/g7/test_i13.py
+exit: 0
+0 errors, 0 warnings, 0 notes
+
+../.venv/bin/lint-imports
+exit: 0
+Contracts: 2 kept, 0 broken.
+
+notes
+- The acceptance test supplies two revisions of one slug and pins the older
+  one. The wire contains the old body and never the newer body. A foreign
+  dependency is present in the input but absent from the package. The confirmed
+  prefix is reused only for the same session/provider; the pinned concept body
+  remains in the dynamic tail. The test also checks byte-stable repetition,
+  stale-fence refusal before cache access, missing-pin refusal before cache
+  access, UTF-8 handoff/slice boundaries, and the three-hop cut-off.
+- The repository-wide scripts/check_granularity.py still reports the same
+  pre-existing file-size/class-count/cast findings across many modules,
+  including the earlier I09/I10/I11 files. It is not part of the I13 command.
