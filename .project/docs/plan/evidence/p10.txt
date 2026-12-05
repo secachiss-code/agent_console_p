@@ -1,0 +1,108 @@
+P10 evidence: convert Codex rollout events into StreamItems
+
+environment
+python: 3.15.1 (free-threading build, ../.venv/bin/python)
+cwd: aconsole_prototype
+date: 2026-12-05
+base revision: 39ace6c
+
+artefacts
+src/infrastructure/agents/codex_adapter.py            git blob 5be929040fe31fff8e13e23af4c514a34fce39a4
+src/infrastructure/agents/codex_command_adapter.py    git blob d4884ab53c12fade8655e24cc9f08db394d253d0
+src/infrastructure/agents/codex_quota_adapter.py      git blob 0f0c48aa4d2edb27232784b678bde5cffdb452c6
+src/infrastructure/agents/codex_rollout_event_dto.py  git blob 313322038a23b8f7d5e920ddbe8efd2d4058040e
+src/infrastructure/agents/codex_stream_item.py        git blob b3e74cabc4ed13c4bef43a32260c290d248a9aa2
+tests/acceptance/g9/test_p10.py                       git blob 8e570f1d5f0fe7066817791f1e4677fa12feabd0
+
+implementation
+- normalize_codex(tab_id, event) accepts a completed RolloutEvent from P15
+  and returns items bound to the verified tab and to source "codex". A tab
+  claimed inside the rollout body is not read and cannot replace the argument.
+- RolloutEvent carries one finished line, or a decoded object for callers
+  that already parsed it. Newline-separated JSON values are processed in
+  order. A partial line, malformed JSON, session_meta, and unknown
+  event_msg payloads produce no items.
+- CodexRolloutAdapter owns CodexRolloutTail(max_line=...). The tail keeps the
+  unfinished suffix, resets its cursor on a new file or truncation, and
+  handles Zstandard. The adapter converts only the lines completed in the
+  current read, so a Unicode byte cut inside the suffix emits nothing until
+  the LF arrives, and a rotated file never replays the previous generation.
+- token_count is read from event_msg.payload.rate_limits. Only primary and
+  secondary windows with window_minutes 300 (5h) and 10080 (7d) become
+  rate_limit items, in primary-then-secondary order. used_percent and
+  used_percentage are both accepted, the fractional value is preserved as
+  used_percentage, and resets_at stays in seconds while also being exposed
+  as resets_at_epoch_ms.
+- A malformed quota window is skipped on its own; a valid sibling in the
+  same token_count line still produces its item. Boolean or textual numbers,
+  unknown window_minutes, missing resets_at, and non-integer fields do not
+  form a quota.
+- exec_command_end becomes one command_end item with payload type
+  exec_command_end and an integer exit_code. Zero is valid. A missing,
+  textual, boolean, or fractional code produces no item. Optional command,
+  call_id, and cwd text is copied when present.
+- A P15 line-limit diagnostic becomes one line_limit item with max_line and
+  reason, so an overlong rollout line is reported without being parsed as a
+  quota.
+- The target file is 169 lines. The split helpers are 38, 83, 22, and 51
+  lines. Each module is below the 200-line granularity limit and has at most
+  one class.
+
+independent test
+command: python -m pytest tests/acceptance/g9/test_p10.py -q
+result: 4 passed
+
+1. test_recorded_rollout_keeps_order_and_structures_exit_code
+   cli-cases.json rollout_lines give two rate_limit items from the first
+   token_count, one from the second, then command_end. The order is 91.0 /
+   43.0 / 12.5 with windows 300 / 10080 / 300 and 5h / 7d / 5h. resets_at
+   and resets_at_epoch_ms are checked. exit_code is the integer 7.
+2. test_both_window_forms_and_malformed_quotas
+   primary used_percent 12.5 and secondary used_percentage 43.0 both survive.
+   A bad primary does not hide a valid secondary. Invalid booleans, strings,
+   unknown windows, missing resets_at, and malformed exit codes yield nothing;
+   exit_code 0 still yields a command_end item.
+3. test_incomplete_and_foreign_lines_emit_nothing
+   A half line, session_meta, an unknown event_msg, malformed JSON, and an
+   empty line produce no items. A P15 LineLimit becomes one line_limit item.
+4. test_unicode_cut_then_rotation_does_not_replay
+   A rollout file is cut inside a Cyrillic character of the next line. The
+   first read yields only the two windows of the complete line and keeps the
+   unfinished bytes. After the rest and LF arrive, exactly one command_end
+   with exit_code 7 and the UTF-8 command text appears. A second rollout file
+   yields only its own window once; a repeated read is empty.
+
+regression
+command: python -m pytest tests/acceptance/g9 -q
+result: 45 passed
+command: python -m ruff check src/infrastructure/agents/codex_*.py \
+  tests/acceptance/g9/test_p10.py
+result: All checks passed
+command: python -m ruff format --check (same files)
+result: 7 files already formatted
+command: python -m basedpyright (same files)
+result: 0 errors, 0 warnings, 0 notes
+command: python scripts/check_granularity.py | grep codex_
+result: no findings for the five Codex modules or the test
+command: lint-imports
+result: Contracts: 2 kept, 0 broken
+note: the repository-wide granularity and raw-SQL scripts still report
+pre-existing findings in unrelated modules; none name a Codex module or this
+test.
+
+acceptance facts
+- complete rollout lines keep their recorded order;
+- token_count windows 300 and 10080 become 5h and 7d rate_limit items;
+- both used_percent and used_percentage preserve fractional values;
+- exec_command_end carries a structured integer exit_code, including zero;
+- malformed fields and an unfinished line do not form a quota or completion;
+- Unicode cuts wait for the LF, and rotation does not replay old lines.
+
+handoff
+- B03 can consume normalize_codex per RolloutEvent or CodexRolloutAdapter.read
+  per watched rollout file and switch on item.kind:
+  rate_limit or command_end (and line_limit for an overlong line).
+- The adapter exports RolloutEvent, CodexRolloutAdapter/CodexAdapter,
+  normalize_codex, SOURCE, RATE_LIMIT_KIND, COMMAND_END_KIND,
+  TOKEN_COUNT_EVENT, EXEC_COMMAND_END_EVENT, and DEFAULT_MAX_LINE for wiring
+  and later tests.
