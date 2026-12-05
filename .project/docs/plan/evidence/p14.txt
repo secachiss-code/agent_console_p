@@ -1,0 +1,72 @@
+P14 evidence: build the environment of the selected CLI
+
+environment
+python: 3.15.1 (free-threaded build, ../.venv/bin/python)
+cwd: aconsole_prototype
+date: 2026-12-05
+base revision: 3371912
+
+artefacts
+src/infrastructure/agents/agent_environment.py   git blob cce2fed5850716beb17e167daf6b0c1dc468e93f
+tests/acceptance/g9/test_p14.py                  git blob 3689050b23a74638f3f9ef9a98ed386ca4724222
+
+implementation
+- build_env(profile, tab_id, values) starts from the execution target's guest
+  base HOME=/home/aconsole and PATH=/usr/bin. Caller values can never replace
+  those two entries.
+- Only the intersection of profile.allowed_env with the keys ExecutionTarget
+  admits for an agent profile (TERM and COLORTERM) is copied from values. Any
+  other profile key, a foreign profile secret, or an unrelated daemon key is
+  dropped instead of forwarding the parent environment wholesale.
+- ACONSOLE_TAB_ID is always stamped from the server-side authorized tab_id, so
+  a caller-supplied tab value is overwritten. Missing, blank, or NUL-bearing
+  tab ids raise ValueError, as do NUL-bearing terminal values.
+- The source Mapping is never mutated. The result is a stable sorted tuple of
+  (name, value) pairs, so repeated calls on one input are byte-for-byte equal.
+  Complexity is O(N) over the input mapping and O(R) over the result.
+
+independent test
+command: python -m pytest tests/acceptance/g9/test_p14.py -q
+result: 7 passed in 0.18s
+
+1. test_only_allowlisted_target_keys_and_the_authorized_tab_survive
+   Mixed values carry host HOME/PATH, allowed TERM/COLORTERM, a spoofed tab, a
+   profile-allowed key outside ExecutionTarget, a foreign profile secret, and
+   an unrelated daemon key. The exact sorted tuple keeps only the safe base,
+   TERM/COLORTERM, and the authorized tab; both secrets are absent, the parent
+   mapping is unchanged, and a repeated call returns the same tuple.
+2. test_helper_process_sees_allowed_values_label_and_no_secret
+   A real subprocess starts with the built environment. The helper sees HOME,
+   PATH, TERM, and ACONSOLE_TAB_ID, but not COLORTERM, the other-profile
+   secret, the target-excluded profile key, or the unrelated daemon key.
+3. test_profile_without_allowlist_still_gets_base_and_tab
+   An empty allowlist still yields the safe HOME/PATH base and the authorized
+   tab label.
+4. test_missing_or_unescaped_tab_is_refused
+   Empty, whitespace-only, and NUL-bearing tab ids are refused before a result
+   is formed.
+5. test_nul_terminal_value_is_refused
+   A NUL-bearing TERM value is refused with the key named in the error.
+
+regression
+command: python -m pytest tests/acceptance/g9 -q -o addopts=''
+result: 62 passed in 0.51s
+command: python -m pytest tests/acceptance -q -o addopts=''
+result: 511 passed, 1 warning in 54.12s (expected sqlcipher3 GIL message)
+command: python -m ruff check <changed source and test files>
+result: All checks passed
+command: python -m ruff format --check <changed source and test files>
+result: 2 files already formatted
+command: python -m basedpyright <changed source and test files>
+result: 0 errors, 0 warnings, 0 notes
+command: python scripts/check_granularity.py | grep -E 'agent_environment|test_p14'
+result: no findings; agent_environment.py is 48 lines, test_p14.py is 138 lines
+command: lint-imports
+result: Contracts: 2 kept, 0 broken.
+
+handoff
+- B03 can call build_env(profile, authorized_tab_id, values) and pass the
+  returned tuple to the launch path. The helper is independent of profile
+  discovery and does not read os.environ itself.
+- P13 still calls ExecutionServices.agent(..., env=()), so its live helper and
+  spy expectations are unchanged until B03 wires P14 in.
