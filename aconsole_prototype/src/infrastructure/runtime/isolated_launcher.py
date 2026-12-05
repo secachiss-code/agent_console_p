@@ -100,8 +100,11 @@ class IsolatedLauncher:
                 with bwrap_command(self._backend, target, scratch) as (command, fds, sources):
                     process = await _spawn(command, fds, stdio)
                 reader, writer = await _wait_for_helper(process, peer)
-                socket_path.unlink()
-                await _authorize(reader, writer, target, argv, sources, scratch)
+                try:
+                    socket_path.unlink()
+                    await _authorize(reader, writer, target, argv, sources, scratch)
+                finally:
+                    writer.close()
             return process
         except BaseException:
             if process is not None:
