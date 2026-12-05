@@ -1,0 +1,85 @@
+P13 evidence: build a launch from an available profile
+
+environment
+python: 3.15.1 (free-threaded build)
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+cwd: aconsole_prototype
+date: 2026-12-05
+base revision: ca248b9
+
+artefacts
+src/infrastructure/agents/agent_profile_dto.py   git blob 45b7062edba348e4d62dc51bcf1d91eb61e3ba76
+src/infrastructure/agents/agent_launcher.py      git blob 785d0c6e4d7987635a1e677b695442057913eca5
+tests/acceptance/g9/test_p13.py                  git blob ae0adc407cf596d6dbd535d3dc60fb09159c9904
+
+implementation
+- AgentProfile carries the configured profile id, exec vector, advertised and
+  required capabilities, environment allowlist for P14, approval policy, mode,
+  and availability. It accepts the settings-registry aliases command_path,
+  args, executable, and approval_mode, normalizes argv/capabilities/allowlists,
+  and exposes name, requires_hooks, and mode_supported.
+- AgentLauncher.launch(profile, session, *, deadline) refuses before the PTY
+  factory is built. It checks that the profile is available, that its required
+  capabilities are advertised, and that its requested mode is supported. The
+  runtime backend must be an absolute executable file.
+- The guest executable is argv[0], must be absolute, must match the profile
+  executable, and must be declared by RuntimeProfile.programs. T15's
+  ensure_profile_can_launch(profile) is called after those checks and before
+  PtyManager.start. A hook-required profile under an unavailable Ingest gets
+  POLICY_UNSUPPORTED/details.check=ingest; native profiles are unaffected.
+- The confirmed session contributes session_id and worktree. The worktree is
+  resolved as a directory before allocation, and an expired monotonic deadline
+  is rejected. Refusals are AconsoleError with details.check, or TimeoutError;
+  none call PtyManager.start and none create a PTY fd or child process.
+- The admitted profile is passed to PtyManager.start(session_id, build). The
+  factory calls ExecutionServices.agent(worktree, argv, on_output=emit,
+  deadline=..., env=()) and returns PtySession. Before P14 the empty env keeps
+  build_target's base HOME/PATH/LC_ALL; P14 can pass profile.allowed_env later.
+  The manager then calls PtySession.start, which opens the isolated PTY and
+  starts the child through P03's launcher.
+
+independent test
+command: python -m pytest tests/acceptance/g9/test_p13.py
+result: 5 passed in 0.26s
+
+1. test_configured_helper_starts_in_the_session_worktree
+   A live helper is the configured argv. The PTY emits the helper's actual
+   cwd, which equals the resolved session worktree. The local services spy sees
+   the expected worktree, exact argv, empty pre-P14 env, and the same deadline.
+2. test_undeclared_binary_is_refused_before_pty
+   A profile whose absolute executable is absent from RuntimeProfile.programs
+   raises POLICY_UNSUPPORTED/details.check=executable. The spy manager records
+   zero starts and the PTY factory is never called.
+3. test_missing_runtime_backend_is_refused_before_pty
+   A missing backend executable raises details.check=backend before allocation.
+4. test_capability_and_mode_gaps_are_refused_before_pty
+   Missing required capabilities and an unsupported mode are refused
+   separately, with zero manager starts and zero factory calls.
+5. test_hook_required_profile_without_ingest_is_refused_before_pty
+   The real T15 guard with an unavailable Ingest refuses a hook-required
+   profile with details.check=ingest. No PTY is allocated.
+
+regression
+command: python -m pytest tests/acceptance/g9
+result: 36 passed in 0.51s
+command: python -m pytest tests/acceptance
+result: 451 passed, 1 warning in 58.74s (expected sqlcipher3 GIL message)
+command: python -m ruff check <changed source and test files>
+result: All checks passed
+command: python -m ruff format --check <changed source and test files>
+result: 3 files already formatted
+command: python -m basedpyright <changed source and test files>
+result: 0 errors, 0 warnings, 0 notes
+command: python scripts/check_granularity.py | grep -E 'agent_launcher|agent_profile|test_p13'
+result: no findings; agent_launcher.py is 197 lines, agent_profile_dto.py is 196
+command: lint-imports
+result: Contracts: 2 kept, 0 broken.
+
+handoff
+- P14 can import AgentProfile from agent_launcher or agent_profile_dto and use
+  profile.allowed_env with build_env(profile, tab_id, values). P13 currently
+  passes env=(), so build_target's base environment is unchanged.
+- B03 can inject PtyManager, ExecutionServices, and the loaded RuntimeProfile
+  into AgentLauncher and call launch(profile, session, deadline=...).
+- G9 can run the live helper case separately from the fake refusal cases; the
+  fake cases prove no PTY allocation on every refusal path.
