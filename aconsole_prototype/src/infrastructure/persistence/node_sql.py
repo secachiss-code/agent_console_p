@@ -57,11 +57,22 @@ UPDATE_NODE_CLAIM_IF_VERSION = " ".join(
     )
 )
 
+UPDATE_NODE_HEARTBEAT_IF_VERSION = " ".join(
+    (
+        "UPDATE plan_nodes SET",
+        "updated_at_epoch_ms = ?, version = version + 1,",
+        "lease_expires_at_epoch_ms = ?",
+        "WHERE node_id = ? AND plan_id = ? AND version = ? AND fence = ?",
+        "AND lease_id = ? AND lease_tab_id = ? AND lease_boot_id IS ?",
+    )
+)
+
 __all__ = [
     "SELECT_NODE_PLAN_SCOPE",
     "SELECT_NODE_VERSION",
     "SELECT_PLAN_SCOPE",
     "UPDATE_NODE_CLAIM_IF_VERSION",
+    "UPDATE_NODE_HEARTBEAT_IF_VERSION",
     "UPDATE_NODE_IF_VERSION",
     "UPDATE_NODE_IF_VERSION_AND_FENCE",
 ]

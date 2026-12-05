@@ -96,9 +96,11 @@ class PlanNode:
                 message="Node lease expired",
             )
 
-    def heartbeat(self, fence: int, ttl_seconds: float = 900.0) -> None:
-        self.assert_active_lease(fence)
-        self.lease_expires_at = time.time() + ttl_seconds
+    def heartbeat(
+        self, fence: int, ttl_seconds: float = 900.0, *, now_s: float | None = None
+    ) -> None:
+        self.assert_active_lease(fence, now_s)
+        self.lease_expires_at = (time.time() if now_s is None else now_s) + ttl_seconds
 
     def handle_blast_verdict(self, passed: bool) -> None:
         self.lease_expires_at = 0.0

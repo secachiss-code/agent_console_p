@@ -1,0 +1,102 @@
+H04 evidence: renew only the live lease
+
+environment
+python: 3.15.1 free-threading build (Clang 23.1.3)
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+sqlite: 3.53.1 (project state database upgraded through the current state revisions)
+cwd: aconsole_prototype
+date: 2026-12-05
+
+artefacts
+src/application/use_cases/heartbeat_node.py                  git blob e8f0ffdf46ff1f3b6736fdcbcb13d1aa7fd27ab7
+src/application/use_cases/heartbeat_node_protocol.py         git blob 847a2b64af5cf23e375577b604d0637a6c7618d3
+src/infrastructure/persistence/plan_heartbeat_ops.py         git blob a4edceb4e81202a0bd9636b0254f7aaf53649709
+src/infrastructure/persistence/plan_uow.py                   git blob 04123d4e0309cb575fb5b56c9b39b0975bb7b316
+src/infrastructure/persistence/node_sql.py                   git blob 9cadabf2a9eb2ec3e492c4da8bd966a25b95a826
+src/domain/entities/plan_node.py                             git blob 1946cae9527fc234176045cf3e202b6db131315d
+tests/acceptance/g6/test_h04.py                              git blob cc4f1394f26a5f32bd531eabb13b136b206be83b
+
+implementation
+- HeartbeatNode.heartbeat(principal, node_id, fence) validates a non-empty node
+  id, a non-negative fence, the principal project, the authenticated owner tab,
+  and an optional boot id before the writer is called. HeartbeatNode.execute is
+  the same boundary for command bindings that spell the entry point execute.
+- The Clock port supplies the lease time. The production clock returns the
+  persisted epoch-second scale used by the H03 claim; tests inject a fake clock
+  on the same scale, so the deadline needs no sleep.
+- SqlitePlanUnitOfWork.compare_and_set_heartbeat submits one writer callback.
+  plan_heartbeat_ops resolves the node's plan inside the project, reloads the
+  full plan after BEGIN IMMEDIATE, and checks that same row before any update.
+- Status, fence, lease id, owner tab, and boot id must match the stored lease.
+  A stale fence raises LEASE_STALE_FENCE. A different owner or boot raises
+  LEASE_EXPIRED. Expiry is inclusive: now >= lease_expires_at is refused at the
+  deadline and after it, and the expired row is left untouched rather than
+  cleared or revived.
+- The live path calls PlanNode.assert_active_lease(fence, clock time) and
+  PlanNode.heartbeat(fence, now_s=clock time). The conditional UPDATE matches
+  the previous version, fence, lease id, owner, and boot id, extends the expiry,
+  and advances version by one. Zero affected rows become NODE_VERSION_CONFLICT.
+- LeaseReceipt keeps the committed fence, lease, owner, boot, status, and
+  attempt counter, and reports the new expiry and row version.
+
+commands and results
+source ../.venv/bin/activate
+python -m pytest tests/acceptance/g6/test_h04.py -q
+exit: 0
+tests: 1 passed
+
+python -m pytest tests/acceptance/g6/test_h03.py tests/acceptance/g6/test_h04.py -q
+exit: 0
+tests: 3 passed
+
+python -m pytest tests/acceptance/g6 -q
+exit: 0
+tests: 39 passed (one expected sqlcipher3 GIL warning)
+
+ruff check <H04 files and test>
+exit: 0
+All checks passed.
+
+ruff format --check <H04 files and test>
+exit: 0
+7 files already formatted
+
+basedpyright <H04 files and test>
+exit: 0
+0 errors, 0 warnings, 0 notes
+
+lint-imports
+exit: 0
+Contracts: 2 kept, 0 broken.
+
+python scripts/check_granularity.py
+baseline still reports pre-existing findings. No finding names heartbeat_node.py
+(130 lines), heartbeat_node_protocol.py (47), or plan_heartbeat_ops.py (200).
+plan_uow.py remains above the 200-line baseline it already exceeded after H03;
+H04 adds one writer method there.
+
+python -m pytest -q
+The single-process whole-suite run still trips the pre-existing G1 environment
+checks: sqlcipher3 enables the GIL after import, and earlier suites leave E1-E3
+modules in sys.modules. The targeted G6 gate and the H03 regression pass above.
+CI runs those release checks in separate processes with the GIL split.
+
+acceptance checks confirmed
+- the first heartbeat before the deadline moves the stored expiry to clock time
+  plus 900 seconds, keeps status IN_PROGRESS, fence, lease id, owner tab, and
+  boot id, keeps the attempt counter, and advances the row version once;
+- the returned LeaseReceipt carries the same fence and owner, the new expiry,
+  and the committed version;
+- a heartbeat exactly at the deadline raises LEASE_EXPIRED and leaves the row
+  snapshot identical, including updated_at_epoch_ms and version;
+- a heartbeat after the deadline raises LEASE_EXPIRED and leaves the same
+  snapshot;
+- a stale fence while the lease is still live raises LEASE_STALE_FENCE and
+  leaves the same snapshot;
+- another owner tab or another boot id raises LEASE_EXPIRED and leaves the same
+  snapshot;
+- a foreign project raises INGEST_UNAUTHORIZED and leaves the same snapshot;
+- after those refusals the untouched live lease is still renewable, which shows
+  the failed heartbeat did not clear or revive it;
+- reopening the state database shows the same IN_PROGRESS lease with fence 1,
+  the original owner and boot, and version 3.

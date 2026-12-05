@@ -30,6 +30,7 @@ from domain.enums.domain_enums import ActorRole, TopologyPhase
 from infrastructure.persistence.plan_abort_ops import abort_plan
 from infrastructure.persistence.plan_claim_ops import compare_and_set_claim
 from infrastructure.persistence.plan_draft_ops import save_draft_if_current
+from infrastructure.persistence.plan_heartbeat_ops import compare_and_set_heartbeat
 from infrastructure.persistence.plan_repository import load_plan, load_topology
 from infrastructure.persistence.plan_validation import now_ms
 from infrastructure.persistence.plan_writer import save_plan, save_topology
@@ -90,6 +91,27 @@ class SqlitePlanUnitOfWork:
                 lease_id,
                 tab_id,
                 boot_id,
+            ),
+        )
+
+    async def compare_and_set_heartbeat(
+        self,
+        node_id: str,
+        fence: int,
+        tab_id: str,
+        boot_id: str | None,
+        now: float,
+    ) -> LeaseReceipt:
+        """Recheck and extend one live lease in the project writer."""
+        return await self._writer.submit(
+            lambda connection: compare_and_set_heartbeat(
+                connection,
+                self._project_id,
+                node_id,
+                fence,
+                tab_id,
+                boot_id,
+                now,
             ),
         )
 
