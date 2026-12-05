@@ -1,9 +1,10 @@
-"""SQL used by the D17 WorkSession repository and the H13 archive transition.
+"""SQL used by the D17 WorkSession repository and the H13/H14 session transitions.
 
 Every session statement binds the session id and project id. The upsert updates
 an existing row only when the stored project id matches the aggregate, so one
 project cannot read or overwrite another project's session. The H13 archive
-UPDATE additionally requires the stored status to still be ``active``.
+UPDATE additionally requires the stored status to still be ``active``. The H14
+restore reverses that transition only while the stored workspace is present.
 """
 
 from __future__ import annotations
@@ -54,6 +55,15 @@ UPDATE_SESSION_ARCHIVE = " ".join(
     )
 )
 
+UPDATE_SESSION_RESTORE = " ".join(
+    (
+        "UPDATE work_sessions",
+        "SET status = 'active', updated_at_epoch_ms = ?",
+        "WHERE session_id = ? AND project_id = ?",
+        "AND status = 'archived' AND workspace_removed = 0",
+    )
+)
+
 INSERT_HANDOVER = " ".join(
     (
         "INSERT INTO handovers (handover_id, session_id, from_agent_id, goal,",
@@ -82,4 +92,5 @@ __all__ = [
     "SESSION_COLUMNS",
     "UPDATE_WRITER_IF_OWNER",
     "UPDATE_SESSION_ARCHIVE",
+    "UPDATE_SESSION_RESTORE",
 ]

@@ -1,4 +1,4 @@
-"""SQLite unit of work for the H11 writer acquire and the H12/H13/H09 session state.
+"""SQLite unit of work for the H11 writer and the H12/H13/H14/H09 session state.
 
 The published writer serializes the session read, the domain writer decision,
 and the guarded owner update in one ``BEGIN IMMEDIATE`` transaction. The
@@ -14,7 +14,10 @@ transaction.
 
 The H13 archive uses one guarded transition from ``active`` to ``archived``.
 An already archived session is returned from the stored row without an UPDATE,
-so a repeat cannot move the timestamp or apply a second removal record.
+so a repeat cannot move the timestamp or apply a second removal record. The H14
+restore applies the reverse guarded transition only while the stored
+``workspace_removed`` flag is false; an active repeat is returned without an
+UPDATE, and a removed workspace is refused by the domain.
 """
 
 from __future__ import annotations
@@ -33,6 +36,7 @@ from infrastructure.persistence.session_handoff_ops import apply_handoff
 from infrastructure.persistence.session_repository import load_session
 from infrastructure.persistence.session_writer_ops import (
     archive_session_state,
+    restore_session_state,
     update_writer_if_owner,
 )
 from infrastructure.persistence.sqlite_writer_thread import SqliteWriterThread
@@ -89,6 +93,11 @@ class SqliteSessionUnitOfWork:
             lambda connection: self._archive(connection, session_id, workspace_removed),
         )
 
+    async def restore(self, session_id: str) -> SessionSnapshot:
+        return await self._writer.submit(
+            lambda connection: self._restore(connection, session_id),
+        )
+
     def _archive(
         self,
         connection: sqlite3.Connection,
@@ -102,6 +111,40 @@ class SqliteSessionUnitOfWork:
         if archive_session_state(connection, session):
             return _snapshot(session)
         return _snapshot(self._load(connection, session_id))
+
+    def _restore(
+        self,
+        connection: sqlite3.Connection,
+        session_id: str,
+    ) -> SessionSnapshot:
+        session = self._load(connection, session_id)
+        if session.status is SessionStatus.ACTIVE:
+            return _snapshot(session)
+        session.restore()
+        if restore_session_state(connection, session):
+            return _snapshot(session)
+        return self._reconcile_restore(connection, session_id)
+
+    def _reconcile_restore(
+        self,
+        connection: sqlite3.Connection,
+        session_id: str,
+    ) -> SessionSnapshot:
+        """Re-read after a guarded miss and apply the current domain verdict."""
+        current = self._load(connection, session_id)
+        if current.status is SessionStatus.ACTIVE:
+            return _snapshot(current)
+        current.restore()
+        if restore_session_state(connection, current):
+            return _snapshot(current)
+        raise AconsoleError(
+            code=ErrorCode.SERVER_BUSY,
+            category=ErrorCategory.INFRA,
+            message=f"work session '{session_id}' changed during restore",
+            retryable=True,
+            hint="Retry session.restore",
+            details={"check": "restore_guard", "session_id": session_id},
+        )
 
     def _release(
         self,

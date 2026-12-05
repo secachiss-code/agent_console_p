@@ -1,0 +1,126 @@
+H14 evidence: restore an archived work session
+
+environment
+python: 3.15.1
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+sqlite: 3.53.1 (state revision 0009, work_sessions from 0001)
+cwd: aconsole_prototype
+date: 2026-12-05
+
+artefacts
+src/application/use_cases/restore_session.py           git blob e3bcedeafa140f71b88ecb0abb731783941d1fa2
+src/application/use_cases/restore_session_protocol.py  git blob fac9b256ffcc697899789a7b1056fc7920bc8713
+src/infrastructure/persistence/session_uow.py         git blob 938f378662a372399a9993bd509cd8f43b3753c6
+src/infrastructure/persistence/session_sql.py         git blob 83f908c42fd06ca30c1a7d8f91c7a29d02b20d79
+src/infrastructure/persistence/session_writer_ops.py  git blob 5be101091fb977ddb6aae2a86caab7e78bb6b0da
+tests/acceptance/g6/test_h14.py                       git blob 55afaccad3040fc50d69313056249b2cbfecac74
+
+implementation
+- RestoreSession.restore(principal, session_id) validates a non-empty session
+  id and the principal project before the writer is called. A foreign project
+  raises INGEST_UNAUTHORIZED with details.check = "project"; an empty or
+  NUL-containing id raises INVALID_PARAMS with details.check = "session_id".
+  execute() is a router-facing alias of restore().
+- The H14 ports live in restore_session_protocol.py and are re-exported from
+  restore_session.py for the future T11 command binding. The result is
+  contracts.snapshot_dto.SessionSnapshot.
+- SqliteSessionUnitOfWork.restore submits one writer callback. The callback
+  loads the WorkSession with D17 load_session under (session_id, project_id),
+  returns an already active row without an UPDATE, otherwise calls
+  WorkSession.restore() and persists the active state.
+- WorkSession.restore() is the domain FSM verdict: an archived session with
+  workspace_removed = 0 becomes active; an archived session whose worktree was
+  deleted raises NODE_TRANSITION_INVALID in the DOMAIN category and is not
+  written. The stored workspace_removed flag is the resource-state check.
+- UPDATE_SESSION_RESTORE binds (session_id, project_id) and requires
+  status = 'archived' and workspace_removed = 0. It changes only status and
+  updated_at_epoch_ms. A removed workspace, a repeated active restore, or a
+  concurrent transition changes zero rows; the callback re-reads and applies
+  the current domain verdict or reports SERVER_BUSY for a second guarded miss.
+- Restore never acquires the writer lease or a PTY. writer_tab_id stays NULL,
+  the worktree path and base_ref_oid are unchanged, and the worktree directory
+  is not recreated or touched.
+- Restore does not rewrite active_node_id, plan_topologies, plan_nodes,
+  plan_edges, or handovers. The link to the previous plan and the audit history
+  therefore survive the archive/restore cycle.
+- The result snapshot carries the active status string, the free writer, and
+  the unchanged session identity and title.
+
+independent acceptance test
+- tests/acceptance/g6/test_h14.py uses the real state database, the published
+  writer, and the real SQLite unit of work.
+- Two archived sessions are seeded: the first has an existing worktree
+  directory, the second had its directory removed and records
+  workspace_removed = 1. Both are linked to the same frozen plan and one has a
+  handover row.
+- The first restore returns an ACTIVE SessionSnapshot, writes status = 'active'
+  exactly once, leaves writer_tab_id NULL, preserves active_node_id and the
+  plan/handover rows, and moves updated_at_epoch_ms once.
+- The second restore raises NODE_TRANSITION_INVALID in the DOMAIN category,
+  leaves the row byte-for-byte unchanged, and keeps it archived.
+- A repeat restore of the active session returns the same snapshot and issues
+  no UPDATE. A repeat attempt on the removed archive is refused again.
+- After closing and reopening the state database the first session is still
+  ACTIVE and the second is still ARCHIVED with workspace_removed = 1.
+- A second test covers foreign project scope, a missing session, an empty id,
+  and a NUL-containing id; all are rejected before either stored row changes.
+
+commands and results
+source ../.venv/bin/activate
+python -m pytest tests/acceptance/g6/test_h14.py -q
+exit: 0
+tests: 2 passed (double -q suppresses the summary line)
+
+python -m pytest tests/acceptance/g6/test_h14.py -o addopts="" -q
+exit: 0
+tests: 2 passed
+
+python -m pytest tests/acceptance/g6 -o addopts="" -q
+exit: 0
+tests: 45 passed (one expected sqlcipher3 GIL warning)
+
+python -m pytest tests/acceptance/g6/test_h11.py tests/acceptance/g6/test_h12.py tests/acceptance/g6/test_h13.py -o addopts="" -q
+exit: 0
+tests: 8 passed
+
+python -m pytest -o addopts="" -q
+exit: 1
+tests: 466 passed, 2 failed
+- tests/release/test_g1_kernel.py::test_gil_is_disabled_for_the_kernel_gate
+  fails because importing sqlcipher3 enables the GIL in this container; the
+  test file fails the same way in isolation, before H14.
+- tests/release/test_g1_kernel.py::test_e0_starts_without_project_and_creates_no_e1_e3_resources
+  fails on the full-suite import-order assertion; the same two failures remain
+  with tests/acceptance/g6/test_h14.py ignored (464 passed, 2 failed), so they
+  are not introduced by H14.
+
+ruff check <H14 src files> tests/acceptance/g6/test_h14.py
+exit: 0
+All checks passed.
+
+ruff format --check <H14 src files> tests/acceptance/g6/test_h14.py
+exit: 0
+6 files already formatted
+
+basedpyright <H14 src files> tests/acceptance/g6/test_h14.py
+exit: 0
+0 errors, 0 warnings, 0 notes
+
+lint-imports
+exit: 0
+Contracts: 2 kept, 0 broken.
+
+python scripts/check_no_js.py
+exit: 0
+
+python scripts/check_no_raw_sql.py
+exit: 1
+application/use_cases/route_model_profile.py:43: RAW_SQL literal
+(pre-existing finding in an unmodified file; no H14 file is reported)
+
+repository-wide notes
+- The H14 implementation changes only the session application boundary, the
+  session unit of work, and its two SQL/write helpers. No domain, contract, or
+  presentation file was modified.
+- The target file restore_session.py and the independent test are present on
+  the committed revision.
