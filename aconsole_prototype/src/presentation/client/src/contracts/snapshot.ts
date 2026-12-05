@@ -21,9 +21,19 @@ export interface AppSnapshot {
   readonly nodes: readonly NodeSnapshot[];
 }
 
+export interface FeatureSnapshot {
+  readonly name: string;
+  readonly state: string;
+  readonly status: string;
+  readonly available: boolean;
+  readonly reason?: string | null;
+  readonly message?: string | null;
+}
+
 export interface SnapshotEnvelope {
   readonly epoch: string;
   readonly snapshot: AppSnapshot;
+  readonly features?: { readonly [key: string]: FeatureSnapshot };
 }
 
 export interface EventDelta {

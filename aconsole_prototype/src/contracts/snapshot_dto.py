@@ -24,9 +24,19 @@ class AppSnapshot(msgspec.Struct, frozen=True, kw_only=True):
     nodes: tuple[NodeSnapshot, ...]
 
 
+class FeatureSnapshot(msgspec.Struct, frozen=True, kw_only=True):
+    name: str
+    state: str
+    status: str
+    available: bool
+    reason: str | None = None
+    message: str | None = None
+
+
 class SnapshotEnvelope(msgspec.Struct, frozen=True, kw_only=True):
     epoch: str
     snapshot: AppSnapshot
+    features: dict[str, FeatureSnapshot] = msgspec.field(default_factory=dict)
 
 
 class EventDelta(msgspec.Struct, frozen=True, kw_only=True):

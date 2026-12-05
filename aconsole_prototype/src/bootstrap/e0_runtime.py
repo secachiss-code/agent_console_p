@@ -7,13 +7,16 @@ counters stay at zero until their own activation cards run.
 
 from __future__ import annotations
 
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 
 from bootstrap.app_config import AppConfig
 from bootstrap.echelon import Echelon
 from bootstrap.gateway_port_protocol import GatewayPort, LoopbackEndpoint
 from bootstrap.settings_lease import SettingsConnection, SettingsLease
-from contracts.snapshot_dto import AppSnapshot, SnapshotEnvelope
+from contracts.snapshot_dto import AppSnapshot, FeatureSnapshot, SnapshotEnvelope
+
+type FeatureSource = Callable[[], Mapping[str, FeatureSnapshot]]
 
 
 @dataclass(slots=True)
@@ -25,6 +28,7 @@ class E0Runtime:
     settings: SettingsLease
     gateway: GatewayPort
     config: AppConfig
+    feature_source: FeatureSource | None = None
     opened_echelons: tuple[Echelon, ...] = (Echelon.E0,)
     factory_counts: dict[str, int] = field(
         default_factory=lambda: {"e1": 0, "e2": 0, "e3": 0},
@@ -90,13 +94,23 @@ class E0Runtime:
                 "e3": False,
             },
             "factories": dict(self.factory_counts),
+            "features": self.feature_statuses(),
         }
+
+    def feature_statuses(self) -> dict[str, FeatureSnapshot]:
+        """Return optional feature diagnostics from the live registry."""
+        if self.feature_source is not None:
+            return dict(self.feature_source())
+        from bootstrap.feature_registry import features
+
+        return features.snapshot()
 
     def snapshot(self) -> SnapshotEnvelope:
         """Return the empty project-free snapshot. No project is selected."""
         return SnapshotEnvelope(
             epoch=self.config.epoch,
             snapshot=AppSnapshot(seq=0, sessions=(), nodes=()),
+            features=self.feature_statuses(),
         )
 
     async def aclose(self) -> None:

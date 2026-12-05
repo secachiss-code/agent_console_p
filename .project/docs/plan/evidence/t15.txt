@@ -1,0 +1,99 @@
+T15 evidence: publish an Ingest refusal without stopping the daemon
+
+environment
+python: 3.15.1 (free-threaded build)
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+cwd: aconsole_prototype
+date: 2026-12-05
+base revision: 02cd2eb
+
+artefacts
+src/bootstrap/ingest_lifecycle.py                  git blob 9157fcc2e0721a135f5b7600ff3f8700efa426d4
+src/bootstrap/ingest_dto.py                        git blob 323e004c4a5104b41d8a3cfa1e9ad1bc48396fff
+src/bootstrap/ingest_enums.py                      git blob e58ebc6f8c94e1041606678f7dfa64b1e822f83e
+src/bootstrap/ingest_profile_dto.py                git blob 033bc1f876a2ed74cacf58e74abb90d23b68b0bc
+src/bootstrap/ingest_profile_support.py            git blob ec81615577426debb3faf20c80f5dbfdaa23799c
+src/bootstrap/ingest_error_support.py              git blob 8c26fb1c7bf7bfafbc3da7545746b9783a13a51d
+src/bootstrap/ingest_consumer_support.py           git blob 9d5fe62e9e79af96242ed3b9451e2032fcb49ddf
+src/bootstrap/ingest_gates.py                      git blob e1b02a38e50293f2bc928c71730fa4a8e3ae39c9
+src/bootstrap/feature_registry.py                  git blob 3435366f4e7c5b7b026032cf4e678604e0677b69
+src/bootstrap/e0_runtime.py                        git blob 8e02a50aa5f6d2c81725bb16a4fa9d2820b8ece1
+src/contracts/snapshot_dto.py                      git blob 8f433a07c6968e474f06e42105fcb6e34d5f30bd
+src/presentation/client/src/contracts/snapshot.ts  git blob b23e9469e0e6021142582b455849c55600fc9d5b
+tests/acceptance/g3/test_t15.py                    git blob 9fa37c5ddebe1950194ceb2eb8f2ca33ec29057f
+
+implementation
+- IngestLifecycle.start(config) binds a real loopback listener, creates one
+  consumer task, and waits for readiness under the configured deadline. The
+  consumer may be awaitable, a task/future, an object with start_until_ready,
+  or a callable receiving IngestContext. A callable with two positional
+  arguments receives the endpoint and readiness event.
+- A busy port is normalized to ingest_port_in_use. A consumer that returns
+  before setting readiness is ingest_stopped_before_ready. A missed deadline
+  is ingest_readiness_timeout. Every path closes the partial listener, cancels
+  and gathers the consumer task, publishes the safe reason, and returns a
+  FeatureStatus(state=unavailable). E0 is never closed or mutated.
+- stop() closes the listener before stopping the consumer and always extracts
+  the task result with gather(return_exceptions=True). A repeated stop is a
+  no-op that publishes stopped. A later successful start replaces the reason
+  with state=ready.
+- FeatureRegistry owns one immutable FeatureStatus per feature. Snapshot
+  diagnostics are typed FeatureSnapshot values added to SnapshotEnvelope, so a
+  tab opened after the refusal reads the same reason as an already connected
+  one. E0Runtime.health exposes the same live registry.
+- ensure_profile_can_launch refuses a hook-required profile with
+  POLICY_UNSUPPORTED/details.check=ingest before any PTY call while Ingest is
+  unavailable. Native-only profiles pass without consulting Ingest. A profile
+  whose hooks are optional is treated the same way. The guard is re-exported as
+  ensure_profile_allowed for P13.
+
+independent test
+command: python -m pytest tests/acceptance/g3/test_t15.py -q
+result: 4 passed, 1 warning (expected sqlcipher3 GIL message)
+
+1. test_busy_port_keeps_e0_and_ws_available_and_a_late_tab_sees_the_reason
+   A local fixture occupies the requested port. start_ingest returns
+   unavailable/ingest_port_in_use, E0 stays ready, health stays ok, and both
+   HTTP /snapshot and a newly opened WS tab carry the safe reason. After the
+   fixture releases the port, a repeated start binds the same port, publishes
+   ready, and clears the reason.
+2. test_consumer_ending_before_readiness_is_unavailable_then_status_updates
+   The consumer returns without readiness. The status is
+   unavailable/ingest_stopped_before_ready, a late WS tab sees the reason, and
+   a subsequent start with a ready consumer publishes ready. stop_ingest
+   cancels that consumer, waits for its task, and publishes stopped.
+3. test_readiness_deadline_cleans_the_partial_listener
+   A consumer never signals readiness. The deadline produces
+   unavailable/ingest_readiness_timeout after closing the partial listener.
+4. test_hook_required_profile_is_refused_before_pty_but_native_only_starts
+   While Ingest is stopped, the hook-required profile raises
+   POLICY_UNSUPPORTED before the PTY spy is called. The native-only profile
+   starts normally. After a successful Ingest start the same hook-required
+   profile is admitted.
+
+regression
+command: python -m pytest tests/acceptance -o addopts='' -q
+result: 444 passed, 1 warning in 48.77s
+command: python -m pytest tests/unit/contracts/test_contracts.py -q
+result: 4 passed
+command: python -m ruff check <changed source and test files>
+result: All checks passed
+command: python -m ruff format --check <changed source and test files>
+result: files already formatted
+command: python -m basedpyright <changed source and test files>
+result: 0 errors, 0 warnings, 0 notes
+command: python scripts/check_granularity.py | grep touched modules
+result: no findings in any ingest_* or feature_registry module
+command: lint-imports
+result: Contracts: 2 kept, 0 broken.
+
+handoff
+- T06 can read the same FeatureStatus through current_ingest_status() before
+  accepting hook events.
+- P13 can call ensure_profile_can_launch(profile) before pty_manager.start.
+  A hook-required profile receives POLICY_UNSUPPORTED/details.check=ingest;
+  native-only profiles are not blocked by an Ingest refusal.
+- B05 can call stop_ingest() during shutdown. It closes accepting first and
+  always awaits the consumer task result.
+- New tabs in E0 read SnapshotEnvelope.features["ingest"] with state,
+  available, reason, and message while WS and project access remain live.
