@@ -1,0 +1,84 @@
+I22 evidence: return the scoped status and receipt of one gate job
+
+environment
+python: 3.15.1 (free-threading build)
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+cwd: aconsole_prototype
+date: 2026-12-05
+
+artefacts
+src/application/use_cases/poll_gate_job.py   git blob b3bd1b0515eb9f643c5042cf89273d8ed586b624
+tests/acceptance/g8/test_i22.py              git blob da07d7c610ecdecf5f7332e3cccde0fac53cccb2
+
+implementation
+- PollGateJob.poll(principal, job_id) -> GateJobView authorizes the principal
+  and the reader's project binding before any lookup, then calls the reader's
+  find_scoped(project_id, job_id) with the confirmed project and validated id.
+- The reader may return an I15 GateJobRef, a D22 Job row, or an already
+  projected GateJobView. The view is normalized here, so the concrete SQLite
+  adapter stays in infrastructure.
+- Missing ids, foreign project rows, a mismatched returned id, and research
+  jobs all produce the same INVALID_PARAMS/details.check=job refusal. A reader
+  bound to another project is refused with INGEST_UNAUTHORIZED/check=project
+  before find_scoped is called.
+- A queued or running job returns its id and status without a receipt or
+  provenance. A terminal job returns the actual verdict; failed and timeout
+  jobs drop any receipt but keep the stored verified_oid/exit_code provenance.
+- A passed status is reported only when a matching successful receipt exists.
+  The receipt must belong to the job and project, have a non-empty receipt id,
+  a non-empty verified_oid, and passed=True. If it is missing, the poll reports
+  failed, not passed. A passed view exposes report_ref/receipt_id, the stored
+  verified OID, and the receipt's exit_code; raw result_json and error_json
+  never leave the use case.
+- D22 rows are mapped by status and an optional stored receipt document. A
+  succeeded row without a valid passed receipt is projected as failed.
+- Unexpected reader failures become POLICY_UNSUPPORTED/details.check=job_read
+  with K06's safe redaction; the original exception is not chained.
+
+independent test
+command: python -m pytest tests/acceptance/g8/test_i22.py -v
+result: 8 passed in 0.19s
+
+1. A running job returns its id with status running, no receipt, no report_ref,
+   and no provenance; a passed job returns its stored receipt id, stored
+   verified OID (different from the requested target OID), and exit_code 0.
+2. Failed and timeout jobs keep their verdict and verified OID but never carry
+   a receipt, even when the fake store attaches one to the failed record.
+3. A passed job whose receipt is missing is reported as failed with
+   passed=False and no report_ref; the saved verified OID is not turned into a
+   green result.
+4. A foreign id, an unknown id, and a research job produce the same refusal
+   with the same details; the research job id is absent from the message. A
+   reader bound to another project refuses before lookup (calls == 0), and a
+   deliberately leaky reader returning a foreign row is also refused.
+5. Raw D22 rows are covered: queued, passed with a stored receipt, failed with
+   provenance, succeeded without a receipt, and a research row. The passed row
+   reports the stored receipt and OID; the unreceipted succeeded row reports
+   failed; the research row is refused.
+6. A reader exception containing a fixture sk- token is redacted as
+   POLICY_UNSUPPORTED/job_read, and invalid job ids are refused before the
+   reader is touched.
+
+regression
+command: python -m pytest tests/acceptance/g8
+result: 55 passed in 6.19s
+command: python -m pytest tests/acceptance
+result: 440 passed, 1 warning in 46.60s (known tree_sitter/sqlcipher GIL warning)
+command: python -m ruff check src/application/use_cases/poll_gate_job.py
+         tests/acceptance/g8/test_i22.py
+result: All checks passed
+command: python -m ruff format --check src/application/use_cases/poll_gate_job.py
+         tests/acceptance/g8/test_i22.py
+result: 2 files already formatted
+command: python -m basedpyright src/application/use_cases/poll_gate_job.py
+         tests/acceptance/g8/test_i22.py
+result: 0 errors, 0 warnings, 0 notes
+command: lint-imports
+result: Contracts: 2 kept, 0 broken.
+
+handoff
+- H25 can read GateJobView.receipt.passed (and GateJobView.passed) with the
+  stored verified OID beside it.
+- T12 can bind the same poll call to the gate status tool.
+- G8 can assert running/passed/failed/timeout statuses and receipt provenance
+  without reading raw async_jobs payloads.
