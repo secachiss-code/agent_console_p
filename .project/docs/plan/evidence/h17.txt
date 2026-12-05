@@ -1,0 +1,138 @@
+H17 evidence: return an eligible node to the ready queue
+
+environment
+python: 3.15.1 free-threading build
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+sqlite: 3.53.1 (state revision 0010)
+cwd: aconsole_prototype
+date: 2026-12-05
+
+artefacts
+src/application/use_cases/return_node_to_queue.py             git blob 7a1f90320984250838c488079636eef5796a5f28
+src/application/use_cases/return_node_to_queue_dto.py         git blob 6b97a2fed8c7dc2b209120f4f8cdb7be97191180
+src/application/use_cases/return_node_to_queue_protocol.py    git blob 0cc8ab8a860202a50f02673b4ea575d9b14f7c11
+src/application/use_cases/return_node_to_queue_validation.py  git blob 0efb2b815cd085b0608c8f03347555110e75a2c1
+src/infrastructure/persistence/node_return_ops.py             git blob d43d340f5261a8706c03c15f433b128f249e02a9
+src/infrastructure/persistence/node_return_receipt.py         git blob 3235d9bfb32de7fa2dfccde1c62582d37d960fe6
+src/infrastructure/persistence/node_return_sql.py             git blob 6ad46fd8a31a51f7f677f3546968bec3d4966c7f
+src/infrastructure/persistence/node_return_support.py         git blob c1eac5d415f47e95e8f81ce3fb18b56b749264cb
+src/infrastructure/persistence/plan_uow.py                    git blob fa9ef29e702c89aadfe29adc82c34acb3e3e88b7
+tests/acceptance/g6/test_h17.py                               git blob 6f40bb3c812b6d1ebc79d88fcec0d9c6c8345186
+
+implementation
+- ReturnNodeToQueue(return_to_queue).return_to_queue(principal, node_id,
+  expected_version) validates a non-empty node id, a non-negative expected
+  version, the scoped project, and a confirmed HUMAN actor before the writer
+  call. execute, return_node_to_queue, and the module-level return_to_queue /
+  return_node_to_queue functions share the same path.
+- SqlitePlanUnitOfWork.return_to_queue submits one writer callback. The callback
+  resolves the node inside the project with SELECT_NODE_PLAN_SCOPE and runs
+  under the writer's BEGIN IMMEDIATE/COMMIT, so the node row and attempt rows
+  change together or roll back together.
+- The writer compares the stored version with expected_version and raises the
+  canonical NODE_VERSION_CONFLICT before any change. Only VERIFYING, FAILED, or
+  BLOCKED nodes are returnable; a spent attempt budget raises
+  ATTEMPTS_EXHAUSTED with details.check=attempts, keeping the node in the
+  manual recovery flow. Other statuses raise NODE_TRANSITION_INVALID with
+  details.check=status.
+- The committed transition calls PlanNode.return_to_queue(actor). Every
+  running node_attempts row is moved to abandoned with ended_at_epoch_ms and
+  failure_reason "returned_to_queue"; terminal passed/failed/abandoned history
+  is never rewritten or deleted.
+- lease_id, lease_tab_id, lease_boot_id, and lease_expires_at_epoch_ms are
+  cleared, the fence advances by one, updated_at_epoch_ms is stamped, and
+  version advances once. The node UPDATE is guarded by the inspected version
+  and previous status.
+- NodeSnapshot exposes node_id, node_key, status, fence, plan_id,
+  previous_fence, attempts_used, max_attempts, version, every cleared lease
+  field, released_attempt_ids, and updated_at_epoch_ms, plus queued,
+  returned_to_queue, fence_revoked, previous_fence_invalid, lease_revoked,
+  released_attempts, attempt_id, and status_text aliases.
+- Complexity is O(log N) for the indexed node/attempt lookups and O(1)
+  additional memory; no graph scan is performed.
+- New source files stay below the 200-line granularity gate:
+  return_node_to_queue.py 108, return_node_to_queue_dto.py 84,
+  return_node_to_queue_protocol.py 43,
+  return_node_to_queue_validation.py 76, node_return_ops.py 65,
+  node_return_receipt.py 36, node_return_sql.py 41,
+  node_return_support.py 174. plan_uow.py was already over the limit (339
+  lines at H08) and grows to 369.
+
+commands and results
+source ../.venv/bin/activate
+python -m pytest tests/acceptance/g6/test_h17.py -q
+exit: 0
+tests: 2 passed
+
+python -m pytest tests/acceptance/g6 -q
+exit: 0
+tests: 61 passed (one expected sqlcipher3 GIL warning)
+
+python -m pytest tests/acceptance/g2/test_d18.py tests/acceptance/g2/test_d19.py \
+    tests/acceptance/g2/test_d20.py tests/acceptance/g6/test_h03.py \
+    tests/acceptance/g6/test_h04.py tests/acceptance/g6/test_h05.py \
+    tests/acceptance/g6/test_h06.py tests/acceptance/g6/test_h07.py \
+    tests/acceptance/g6/test_h08.py tests/acceptance/g6/test_h16.py -q
+exit: 0
+tests: 30 passed
+
+python -m pytest tests -q --ignore=tests/release/test_g1_kernel.py
+exit: 0
+tests: 523 passed (one expected sqlcipher3 GIL warning)
+
+ruff check <H17 src files, plan_uow change, and test>
+exit: 0
+All checks passed.
+
+ruff format --check <H17 src files, plan_uow change, and test>
+exit: 0
+10 files already formatted.
+
+basedpyright <H17 src files, plan_uow change, and test>
+exit: 0
+0 errors, 0 warnings, 0 notes.
+
+basedpyright (whole project)
+exit: 0
+0 errors, 0 warnings, 0 notes.
+
+lint-imports
+exit: 0
+Contracts: 2 kept, 0 broken.
+
+python scripts/check_no_raw_sql.py
+The script still reports only the pre-existing literals in
+route_model_profile.py and schedule_ready_node.py and the pre-existing call in
+trusted_git_runner.py. No H17 file is named.
+
+python scripts/check_granularity.py
+Only plan_uow.py is named at 369 lines and already exceeded 200 before H17.
+Every new H17 file is within the limit.
+
+acceptance checks confirmed
+- a frozen plan stores a BLOCKED node at version 5, fence 7, three used
+  attempts, a stored old lease, and attempts 1-2 failed plus attempt 3 running;
+- an agent caller is refused with ROLE_FORBIDDEN check=actor and a foreign
+  project with INGEST_UNAUTHORIZED check=project, both before the writer and
+  without changing the node or attempts;
+- negative, boolean, and text expected versions are refused with
+  INVALID_PARAMS check=expected_version; an older version is refused with
+  NODE_VERSION_CONFLICT; all leave the row unchanged;
+- the operator return commits PENDING, fence 8, version 6, cleared lease id,
+  tab, boot, and expiry, and unchanged attempts_used=3/max_attempts=4;
+- attempts 1-2 keep their failed history byte for byte; attempt 3 becomes
+  abandoned with ended_at_epoch_ms and failure_reason "returned_to_queue";
+- H02 list_ready returns exactly the requeued PENDING node with no live lease;
+- H04 heartbeat with the retired fence 7 is refused and leaves the committed
+  row and attempts unchanged;
+- H03 claims the node at version 6 with fence 9 and attempts_used=4; H05 submit
+  with the retired fence 8 is refused with LEASE_STALE_FENCE check=fence and
+  writes zero node_step_blocks;
+- repeating the return with version 5 after the commit is refused with
+  NODE_VERSION_CONFLICT;
+- a BLOCKED node at 4/4 attempts is refused with ATTEMPTS_EXHAUSTED
+  check=attempts; its node row and all four failed attempts stay unchanged;
+- a DONE node is refused with NODE_TRANSITION_INVALID check=status and a missing
+  node with INVALID_PARAMS check=node_scope;
+- reopening the state database still reads fence 9 and attempts_used=4 for the
+  requeued node.

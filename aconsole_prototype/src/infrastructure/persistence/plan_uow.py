@@ -23,6 +23,7 @@ from application.use_cases.plan_addition_dto import AdditionReceipt
 from application.use_cases.recover_attempts_dto import RecoverySummary
 from application.use_cases.recover_node_dto import RecoveryReceipt
 from application.use_cases.replace_node_dto import ReplacementReceipt
+from application.use_cases.return_node_to_queue_dto import NodeSnapshot
 from application.use_cases.submit_node_step_dto import StepSubmission
 from core.errors.aconsole_error import AconsoleError
 from core.errors.error_category import ErrorCategory
@@ -38,6 +39,9 @@ from infrastructure.persistence.attempt_repository import (
 )
 from infrastructure.persistence.node_recovery_ops import accept_node_commit
 from infrastructure.persistence.node_replace_ops import replace_plan_node
+from infrastructure.persistence.node_return_ops import (
+    return_node_to_queue as persist_return_to_queue,
+)
 from infrastructure.persistence.node_step_submit_ops import submit_node_step
 from infrastructure.persistence.plan_abort_ops import abort_plan
 from infrastructure.persistence.plan_claim_ops import compare_and_set_claim
@@ -165,6 +169,32 @@ class SqlitePlanUnitOfWork:
                 actor,
             ),
         )
+
+    async def return_to_queue(
+        self,
+        node_id: str,
+        expected_version: int,
+        actor: ActorRole,
+    ) -> NodeSnapshot:
+        """Return one eligible node to PENDING in the project writer."""
+        return await self._writer.submit(
+            lambda connection: persist_return_to_queue(
+                connection,
+                self._project_id,
+                node_id,
+                expected_version,
+                actor,
+            ),
+        )
+
+    async def return_node_to_queue(
+        self,
+        node_id: str,
+        expected_version: int,
+        actor: ActorRole,
+    ) -> NodeSnapshot:
+        """Alias matching the H17 application command name."""
+        return await self.return_to_queue(node_id, expected_version, actor)
 
     async def find_step_by_request(
         self,
