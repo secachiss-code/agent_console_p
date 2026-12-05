@@ -20,6 +20,7 @@ from application.use_cases.claim_node import LeaseReceipt
 from application.use_cases.draft_graph_dto import DraftEdge, DraftNode, DraftReceipt
 from application.use_cases.freeze_plan import FrozenPlan, prepare_frozen_plan
 from application.use_cases.plan_addition_dto import AdditionReceipt
+from application.use_cases.submit_node_step_dto import StepSubmission
 from core.errors.aconsole_error import AconsoleError
 from core.errors.error_category import ErrorCategory
 from core.errors.error_code import ErrorCode
@@ -27,6 +28,11 @@ from domain.entities.freeze_contract_item import FreezeContractItem
 from domain.entities.plan_aggregate import PlanAggregate
 from domain.entities.plan_edge import PlanEdge
 from domain.enums.domain_enums import ActorRole, TopologyPhase
+from infrastructure.persistence.attempt_repository import (
+    StepReceipt,
+    find_step_by_request,
+)
+from infrastructure.persistence.node_step_submit_ops import submit_node_step
 from infrastructure.persistence.plan_abort_ops import abort_plan
 from infrastructure.persistence.plan_claim_ops import compare_and_set_claim
 from infrastructure.persistence.plan_draft_ops import save_draft_if_current
@@ -115,6 +121,43 @@ class SqlitePlanUnitOfWork:
                 self._project_id,
                 node_id,
                 fence,
+                tab_id,
+                boot_id,
+                now,
+            ),
+        )
+
+    async def find_step_by_request(
+        self,
+        attempt_id: str,
+        request_id: str,
+    ) -> StepReceipt | None:
+        """Read one committed L2 receipt through the published writer."""
+        return await self._writer.submit(
+            lambda connection: find_step_by_request(connection, attempt_id, request_id),
+        )
+
+    async def submit_step(
+        self,
+        attempt_id: str,
+        fence: int,
+        request_id: str,
+        request_digest: str,
+        submission: StepSubmission,
+        tab_id: str,
+        boot_id: str | None,
+        now: float,
+    ) -> StepReceipt:
+        """Replay or commit one L2 block in the project writer."""
+        return await self._writer.submit(
+            lambda connection: submit_node_step(
+                connection,
+                self._project_id,
+                attempt_id,
+                fence,
+                request_id,
+                request_digest,
+                submission,
                 tab_id,
                 boot_id,
                 now,

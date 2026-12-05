@@ -1,0 +1,123 @@
+H05 evidence: save one L2 block idempotently
+
+environment
+python: 3.15.1 free-threading build
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+sqlite: 3.53.1 (project state database upgraded through the current state revisions)
+cwd: aconsole_prototype
+date: 2026-12-05
+
+artefacts
+src/application/use_cases/submit_node_step.py              git blob 8620cefbeed9c48eefd1f297c9c4b8522617fc6f
+src/application/use_cases/submit_node_step_dto.py          git blob f33134c328b97a90b373f21ce70482de954a0b7a
+src/application/use_cases/submit_node_step_payload.py      git blob 55c999095fadbc8ab973c7b6386b7d821a6f3b15
+src/application/use_cases/submit_node_step_protocol.py     git blob d22cf94345c0bf05cee7e80be68f6f0e54b6155f
+src/application/use_cases/submit_node_step_validation.py   git blob 1dc346009abcd2736fe057e9f7f96ea998095be3
+src/infrastructure/persistence/node_step_submit_ops.py     git blob a7315bfe1f7016e4cb386e0906bb1bcc736707a6
+src/infrastructure/persistence/attempt_repository.py       git blob 6bceb829590f1a4b7ed58739515434f6d37a63a3
+src/infrastructure/persistence/plan_uow.py                 git blob a2d48c7ffdd82cd43e126df57a6ed8fcaf0e3c8e
+tests/acceptance/g6/test_h05.py                            git blob 40e09b6b3824e779742b80321dc1f4c27319a754
+
+implementation
+- SubmitNodeStep.submit(principal, attempt_id, fence, request_id, body)
+  validates the principal project, attempt id, fence, request id, step enum,
+  delta hash, and optional receipt hash before the writer callback. A project
+  mismatch raises INGEST_UNAUTHORIZED with details.check = "project".
+  SubmitNodeStep.execute is the same boundary for command bindings that spell
+  the entry point execute; the module-level submit(uow=...) is the same path.
+- StepSubmission carries the next cursor step, the block delta hash, and the
+  optional receipt hash. The attempt supplies seq, prev_block_hash, and
+  contract_sha256, so the caller cannot choose an out-of-order position.
+- The request digest is canonical JSON UTF-8 over
+  {version, step, delta_sha256, receipt_hash}. The replay scope is the D20
+  operation attempt.append_step and the canonical JSON tuple [attempt_id];
+  scope encoding does not use a separator.
+- node_step_submit_ops reads operation_replays before the cursor, attempt,
+  boot, fence, or lease checks. An identical digest returns the decoded first
+  StepReceipt with replayed=true and never appends a block. A different digest
+  under the same request id raises INVALID_PARAMS with details.check =
+  "request_digest" and writes nothing.
+- A new request reloads node_attempts and every committed block through D20,
+  resolves the plan node inside the project, and verifies that the attempt is
+  status running and attempt_no equals plan_nodes.attempts_used. The node must
+  be IN_PROGRESS or VERIFYING, the fence must equal the stored fence, the owner
+  tab and boot id must match, and now must be before the stored expiry. A stale
+  fence raises LEASE_STALE_FENCE; owner, boot, expiry, and status refusals raise
+  LEASE_EXPIRED. Every refusal leaves the block and replay tables unchanged.
+- The new request calls NodeAttempt.record_step, which enforces
+  spec -> patch -> test -> verify and derives the previous block hash. D20
+  append_step then inserts node_step_blocks and the operation_replays outcome in
+  the caller's writer transaction. Any insert failure rolls both rows back.
+- SqlitePlanUnitOfWork exposes find_step_by_request and submit_step over the
+  published SqliteWriterThread. find_step_by_request reads a committed receipt
+  as a replay; submit_step runs the guard and append in one writer callback.
+- Complexity is O(log S + B) for the replay lookup plus the current chain read,
+  with O(B) memory for the restored blocks. Only one new block is written.
+
+commands and results
+source ../.venv/bin/activate
+python -m pytest tests/acceptance/g6/test_h05.py -q
+exit: 0
+tests: 2 passed
+
+python -m pytest tests/acceptance/g6/test_h05.py tests/acceptance/g2/test_d20.py \
+    tests/acceptance/g6/test_h03.py tests/acceptance/g6/test_h04.py -q
+exit: 0
+tests: 10 passed
+
+python -m pytest tests/acceptance/g6 -q
+exit: 0
+tests: 52 passed (one expected sqlcipher3 GIL warning)
+
+ruff check <H05 src files, D20/plan_uow changes, and test>
+exit: 0
+All checks passed.
+
+ruff format --check <H05 src files, D20/plan_uow changes, and test>
+exit: 0
+9 files already formatted.
+
+basedpyright <H05 src files, D20/plan_uow changes, and test>
+exit: 0
+0 errors, 0 warnings, 0 notes
+
+lint-imports
+exit: 0
+Contracts: 2 kept, 0 broken.
+
+python scripts/check_no_js.py
+exit: 0
+
+python scripts/check_no_raw_sql.py
+The script still reports the pre-existing literals in route_model_profile.py and
+schedule_ready_node.py. No H05 file is named.
+
+python scripts/check_granularity.py
+The script still reports the pre-existing baseline findings:
+attempt_repository.py (603 lines, previously 558) and plan_uow.py (274 lines,
+previously 231) remain above 200; both already exceeded the limit before H05 and
+gained the replay helper and writer method. New H05 files stay within the limit:
+submit_node_step.py 124, submit_node_step_dto.py 35,
+submit_node_step_payload.py 26, submit_node_step_protocol.py 44,
+submit_node_step_validation.py 117, node_step_submit_ops.py 193.
+
+acceptance checks confirmed
+- the first submit appends spec with seq 1 and cursor patch; the attempt has one
+  block and one operation_replays row;
+- an identical submit under the same request id returns the same block id,
+  block hash, seq, step, and cursor with replayed=true, and adds no rows;
+- a different digest under the first request id raises INVALID_PARAMS with
+  details.check = "request_digest" and leaves one block and one replay row;
+- after closing and reopening the writer the original request still returns seq
+  1 and the original receipt, including when the retry carries a stale fence;
+- a new request with a stale fence raises LEASE_STALE_FENCE and writes neither a
+  block nor a replay row;
+- a new request on the current fence continues the chain at seq 2 with cursor
+  test;
+- a foreign project raises INGEST_UNAUTHORIZED before the writer;
+- another owner tab, another boot id, and an expired lease raise LEASE_EXPIRED
+  with checks owner, boot, and expiry and leave the chain unchanged;
+- a non-current attempt raises NODE_TRANSITION_INVALID with check
+  current_attempt; a verify block before patch raises NODE_TRANSITION_INVALID;
+- reopening the state database reads blocks [spec, patch] in seq order and
+  derives cursor test.

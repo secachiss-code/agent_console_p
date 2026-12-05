@@ -107,6 +107,29 @@ def read_attempt(
     return _assemble_attempt(row, blocks)
 
 
+def load_step_replay(
+    conn: sqlite3.Connection,
+    attempt_id: str,
+    request_id: str,
+) -> ReplayRecord | None:
+    """Return the durable request row for one L2 submission, if present."""
+    key = _argument_text(attempt_id, "attempt_id")
+    request = _argument_text(request_id, "request_id")
+    return load_replay(conn, _OPERATION, _scope_key(key), request)
+
+
+def find_step_by_request(
+    conn: sqlite3.Connection,
+    attempt_id: str,
+    request_id: str,
+) -> StepReceipt | None:
+    """Return the committed receipt for ``request_id`` as a replay."""
+    record = load_step_replay(conn, attempt_id, request_id)
+    if record is None:
+        return None
+    return replace(decode_receipt(record), replayed=True)
+
+
 def append_step(
     conn: sqlite3.Connection,
     attempt_id: str,
@@ -156,7 +179,7 @@ def _append_or_replay(
     record = load_replay(conn, _OPERATION, _scope_key(attempt_id), request_id)
     if record is not None:
         if record.request_digest != digest:
-            _request_conflict(request_id)
+            request_conflict(request_id)
         return replace(decode_receipt(record), replayed=True)
 
     attempt = read_attempt(conn, attempt_id)
@@ -371,7 +394,7 @@ def _block_id(attempt_id: str, seq: int) -> str:
     return "blk_" + hashlib.sha256(raw).hexdigest()[:32]
 
 
-def _request_conflict(request_id: str) -> NoReturn:
+def request_conflict(request_id: str) -> NoReturn:
     raise AconsoleError(
         code=ErrorCode.INVALID_PARAMS,
         category=ErrorCategory.VALIDATION,
@@ -514,6 +537,14 @@ class AttemptRepository:
     def read(self, conn: sqlite3.Connection, attempt_id: str) -> NodeAttempt | None:
         return read_attempt(conn, attempt_id)
 
+    def find_by_request(
+        self,
+        conn: sqlite3.Connection,
+        attempt_id: str,
+        request_id: str,
+    ) -> StepReceipt | None:
+        return find_step_by_request(conn, attempt_id, request_id)
+
     def append(
         self,
         conn: sqlite3.Connection,
@@ -547,6 +578,17 @@ class AttemptRepository:
 
         return await writer.submit(operation)
 
+    async def find_by_request_async(
+        self,
+        writer: SqliteWriterThread,
+        attempt_id: str,
+        request_id: str,
+    ) -> StepReceipt | None:
+        def operation(connection: sqlite3.Connection) -> StepReceipt | None:
+            return find_step_by_request(connection, attempt_id, request_id)
+
+        return await writer.submit(operation)
+
 
 __all__ = [
     "AttemptRepository",
@@ -554,5 +596,8 @@ __all__ = [
     "append_step",
     "decode_receipt",
     "encode_receipt",
+    "find_step_by_request",
+    "load_step_replay",
     "read_attempt",
+    "request_conflict",
 ]
