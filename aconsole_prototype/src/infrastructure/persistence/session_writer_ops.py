@@ -4,16 +4,19 @@ The helpers stay separate from the D17 repository so the transaction boundary
 and the owner predicate each remain small. ``update_writer_if_owner`` requires
 an already open writer transaction and returns whether exactly one row changed.
 ``archive_session_state`` applies the same guarded-write rule to the H13
-archive transition.
+archive transition. ``save_handover`` records the H09 writer transfer in that
+same transaction, so an owner change never commits without its handover row.
 """
 
 from __future__ import annotations
 
 import sqlite3
 import time
+import uuid
 
 from domain.entities.work_session import WorkSession
 from infrastructure.persistence.session_sql import (
+    INSERT_HANDOVER,
     UPDATE_SESSION_ARCHIVE,
     UPDATE_WRITER_IF_OWNER,
 )
@@ -74,4 +77,33 @@ def _now_ms() -> int:
     return time.time_ns() // 1_000_000
 
 
-__all__ = ["archive_session_state", "update_writer_if_owner"]
+def save_handover(
+    connection: sqlite3.Connection,
+    session_id: str,
+    previous_tab_id: str,
+    new_tab_id: str,
+) -> str:
+    """Insert the H09 handover for ``previous_tab_id`` -> ``new_tab_id``.
+
+    The caller keeps the transaction boundary; this function never commits.
+    The target tab is recorded in the done summary because the handover table
+    has no separate target column. An insert failure rolls back the owner
+    update from the same transaction.
+    """
+    handover_id = f"hnd_{uuid.uuid7().hex}"
+    goal = f"worktree writer handoff from {previous_tab_id} to {new_tab_id}"
+    done_summary = f"writer ownership transferred to tab {new_tab_id}"
+    values: tuple[object, ...] = (
+        handover_id,
+        session_id,
+        previous_tab_id,
+        goal,
+        done_summary,
+        _now_ms(),
+    )
+    cursor = connection.execute(INSERT_HANDOVER, values)
+    cursor.close()
+    return handover_id
+
+
+__all__ = ["archive_session_state", "save_handover", "update_writer_if_owner"]

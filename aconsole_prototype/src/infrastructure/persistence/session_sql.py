@@ -54,6 +54,15 @@ UPDATE_SESSION_ARCHIVE = " ".join(
     )
 )
 
+INSERT_HANDOVER = " ".join(
+    (
+        "INSERT INTO handovers (handover_id, session_id, from_agent_id, goal,",
+        "done_summary, decisions_json, open_questions_json, next_steps_json,",
+        "diff_stat, created_at_epoch_ms)",
+        "VALUES (?, ?, ?, ?, ?, '[]', '[]', '[]', '', ?)",
+    )
+)
+
 SESSION_COLUMNS = (
     "session_id",
     "project_id",
@@ -67,6 +76,7 @@ SESSION_COLUMNS = (
 )
 
 __all__ = [
+    "INSERT_HANDOVER",
     "SAVE_SESSION",
     "SELECT_SESSION",
     "SESSION_COLUMNS",

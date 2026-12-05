@@ -1,0 +1,131 @@
+H09 evidence: hand off the worktree writer
+
+environment
+python: 3.15.1 free-threading build
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+sqlite: 3.53.1 (project state database upgraded through the current revisions)
+cwd: aconsole_prototype
+date: 2026-12-05
+
+artefacts
+src/application/use_cases/handoff_writer.py              git blob 05054ac78d767162e9a25b7de9924009f250ce29
+src/application/use_cases/handoff_writer_protocol.py     git blob cffa7b7907cd8c19f7c0221efde0e0432e213a97
+src/infrastructure/persistence/session_handoff_ops.py    git blob d9244917b4a94976d165040ff9c3fb8334a851e5
+src/infrastructure/persistence/session_uow.py            git blob 2ae48882037c7b55236cb90b4c9c876a003b15c7
+src/infrastructure/persistence/session_writer_ops.py     git blob 3c50f19c4a4b7d822fdd64c7c8e48a14b104fa03
+src/infrastructure/persistence/session_sql.py            git blob 3d5b0b1d9c48a2e6302d2b01144e56723c16190a
+tests/acceptance/g6/test_h09.py                          git blob e7cfc8558d4452bcf080a809b2c31dc971016036
+
+implementation
+- HandoffWriter.handoff(principal, session_id, new_tab_id) validates a non-empty
+  session id, a non-empty target tab, the principal project, and the
+  authenticated principal tab before the writer is called. HandoffWriter.execute
+  is the same boundary for command bindings that spell the entry point execute.
+- The optional HandoffProcessGate confirms that the previous writer process has
+  stopped. An unconfirmed stop raises NODE_TRANSITION_INVALID with
+  details.check = "process_stopped" before any stored row changes.
+- SqliteSessionUnitOfWork.handoff submits one writer callback. apply_handoff
+  loads the D17 WorkSession by (session_id, project_id), lets the domain reject
+  an archived session, and requires the authenticated tab to equal the stored
+  writer. A missing session is INVALID_PARAMS; a stale caller is WORKTREE_BUSY
+  with details.check = "writer" and the current owner_tab_id.
+- The live path calls WorkSession.handoff_writer(new_tab_id), then persists the
+  new owner with the read owner as the guard. The guarded UPDATE is scoped by
+  (session_id, project_id), active status, and the previous writer. A repeated
+  handoff to the same owner is a no-op and adds no handover row.
+- save_handover inserts exactly one handovers row in the same transaction:
+  handover_id with the hnd_ prefix, session_id, from_agent_id = previous writer,
+  the handoff goal, a done summary naming the target tab, empty decisions/open
+  questions/next steps, empty diff stat, and the epoch-ms timestamp.
+- The owner UPDATE and the handover INSERT share the caller's transaction. A
+  failing INSERT aborts and rolls the owner change back, so the session never
+  changes owner without its audit record. After commit the old caller is no
+  longer the writer and its next mutation is refused.
+- The result is the existing WriterState value with the committed session id,
+  project id, new writer tab, and active status.
+
+commands and results
+source ../.venv/bin/activate
+python -m pytest tests/acceptance/g6/test_h09.py -q
+exit: 0
+tests: 4 passed
+
+python -m pytest tests/acceptance/g6/test_h09.py -o addopts="" -q
+exit: 0
+4 passed in 1.29s
+
+python -m pytest tests/acceptance/g6 -o addopts="" -q
+exit: 0
+43 passed, 1 warning in 8.69s (expected sqlcipher3 GIL warning)
+
+python -m pytest tests/acceptance/g6/test_h09.py tests/acceptance/g6/test_h11.py \
+  tests/acceptance/g6/test_h12.py tests/acceptance/g6/test_h13.py \
+  tests/acceptance/g2/test_d17.py -o addopts="" -q
+exit: 0
+17 passed in 4.69s
+
+python -m pytest -o addopts="" -q --ignore=tests/release/test_g1_kernel.py
+exit: 0
+461 passed, 1 warning in 50.96s (expected sqlcipher3 GIL warning)
+
+python -m pytest -q
+The whole-suite run still trips the two pre-existing G1 environment checks:
+sqlcipher3 enables the GIL after import, and earlier suites leave E1-E3 modules
+in sys.modules. The H09 target, the G6 gate, and the D17/H11/H12/H13 regression
+pass above. The release checks are run in separate processes by CI.
+
+ruff check src tests scripts main.py
+exit: 0
+All checks passed.
+
+ruff format --check <H09 files and test>
+exit: 0
+7 files already formatted
+
+ruff format --check src tests scripts main.py
+exit: 1
+46 pre-existing files would be reformatted; no H09 file is listed.
+
+basedpyright
+exit: 0
+0 errors, 0 warnings, 0 notes
+
+lint-imports
+exit: 0
+Contracts: 2 kept, 0 broken.
+
+python scripts/check_no_js.py
+exit: 0
+
+python scripts/check_no_raw_sql.py
+exit: 1 on the pre-existing application/use_cases/route_model_profile.py:43
+finding; no H09 file is listed.
+
+python scripts/check_granularity.py
+exit: 1 on pre-existing findings; no H09 file is listed. Line counts:
+handoff_writer.py 120, handoff_writer_protocol.py 48, session_handoff_ops.py
+82, session_uow.py 190, session_writer_ops.py 109, session_sql.py 85,
+test_h09.py 388.
+
+acceptance checks confirmed
+- session s starts with writer A and target tab B;
+- the confirmed handoff returns WriterState with writer B and active status;
+- the stored work_sessions row names B as the only writer and moves
+  updated_at_epoch_ms once;
+- exactly one handovers row exists, carries an hnd_ id, belongs to s, records A
+  as from_agent_id, and names target B in its summary;
+- A's next PTY input is refused with WORKTREE_BUSY and owner_tab_id = B without
+  reaching the terminal queue;
+- B's PTY input reaches the terminal queue, so the new owner can mutate;
+- a second handoff from A is refused with WORKTREE_BUSY and adds no owner update
+  and no handover row;
+- with an unconfirmed previous-process stop the owner remains A, no UPDATE runs,
+  and no handovers row appears; after the gate confirms the stop the same
+  transfer commits B and one row;
+- a forced handover INSERT failure rolls the owner UPDATE back, leaving A and
+  zero handover rows; after the storage fault is removed the retry commits B
+  and one row;
+- foreign project, missing session, empty/NUL target tab, and missing principal
+  tab are rejected before any stored row changes;
+- reopening the state database after each successful case shows the committed
+  writer and handover history.

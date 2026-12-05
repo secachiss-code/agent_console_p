@@ -1,4 +1,4 @@
-"""SQLite unit of work for the H11 writer acquire and the H12/H13 session state.
+"""SQLite unit of work for the H11 writer acquire and the H12/H13/H09 session state.
 
 The published writer serializes the session read, the domain writer decision,
 and the guarded owner update in one ``BEGIN IMMEDIATE`` transaction. The
@@ -9,6 +9,8 @@ The update is keyed by the owner that was read, so a stale read cannot take a
 worktree from the tab that now owns it. A repeat by the current owner is a
 no-op and leaves ``updated_at_epoch_ms`` untouched. Release applies the same
 guard in reverse: a late release after a handoff leaves the new owner intact.
+The H09 handoff stores the new owner and its handover row in the same
+transaction.
 
 The H13 archive uses one guarded transition from ``active`` to ``archived``.
 An already archived session is returned from the stored row without an UPDATE,
@@ -27,6 +29,7 @@ from core.errors.error_category import ErrorCategory
 from core.errors.error_code import ErrorCode
 from domain.entities.work_session import WorkSession
 from domain.enums.domain_enums import SessionStatus
+from infrastructure.persistence.session_handoff_ops import apply_handoff
 from infrastructure.persistence.session_repository import load_session
 from infrastructure.persistence.session_writer_ops import (
     archive_session_state,
@@ -57,6 +60,24 @@ class SqliteSessionUnitOfWork:
     async def release(self, session_id: str, tab_id: str) -> WriterState:
         return await self._writer.submit(
             lambda connection: self._release(connection, session_id, tab_id),
+        )
+
+    async def handoff(
+        self,
+        session_id: str,
+        tab_id: str,
+        new_tab_id: str,
+    ) -> WriterState:
+        return await self._writer.submit(
+            lambda connection: _state(
+                apply_handoff(
+                    connection,
+                    self._project_id,
+                    session_id,
+                    tab_id,
+                    new_tab_id,
+                )
+            ),
         )
 
     async def archive(
