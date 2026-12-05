@@ -21,6 +21,7 @@ from application.use_cases.draft_graph_dto import DraftEdge, DraftNode, DraftRec
 from application.use_cases.freeze_plan import FrozenPlan, prepare_frozen_plan
 from application.use_cases.plan_addition_dto import AdditionReceipt
 from application.use_cases.recover_node_dto import RecoveryReceipt
+from application.use_cases.replace_node_dto import ReplacementReceipt
 from application.use_cases.submit_node_step_dto import StepSubmission
 from core.errors.aconsole_error import AconsoleError
 from core.errors.error_category import ErrorCategory
@@ -34,6 +35,7 @@ from infrastructure.persistence.attempt_repository import (
     find_step_by_request,
 )
 from infrastructure.persistence.node_recovery_ops import accept_node_commit
+from infrastructure.persistence.node_replace_ops import replace_plan_node
 from infrastructure.persistence.node_step_submit_ops import submit_node_step
 from infrastructure.persistence.plan_abort_ops import abort_plan
 from infrastructure.persistence.plan_claim_ops import compare_and_set_claim
@@ -184,6 +186,32 @@ class SqlitePlanUnitOfWork:
                 now,
             ),
         )
+
+    async def replace_node(
+        self,
+        old_id: str,
+        replacement: DraftNode,
+        actor: ActorRole,
+    ) -> ReplacementReceipt:
+        """Create the replacement and move its edges in the project writer."""
+        return await self._writer.submit(
+            lambda connection: replace_plan_node(
+                connection,
+                self._project_id,
+                old_id,
+                replacement,
+                actor,
+            ),
+        )
+
+    async def replace(
+        self,
+        old_id: str,
+        replacement: DraftNode,
+        actor: ActorRole,
+    ) -> ReplacementReceipt:
+        """Alias matching the H07 application command name."""
+        return await self.replace_node(old_id, replacement, actor)
 
     async def register_manual_addition(
         self,
