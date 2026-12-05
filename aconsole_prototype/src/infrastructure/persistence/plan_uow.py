@@ -20,6 +20,7 @@ from application.use_cases.claim_node import LeaseReceipt
 from application.use_cases.draft_graph_dto import DraftEdge, DraftNode, DraftReceipt
 from application.use_cases.freeze_plan import FrozenPlan, prepare_frozen_plan
 from application.use_cases.plan_addition_dto import AdditionReceipt
+from application.use_cases.recover_attempts_dto import RecoverySummary
 from application.use_cases.recover_node_dto import RecoveryReceipt
 from application.use_cases.replace_node_dto import ReplacementReceipt
 from application.use_cases.submit_node_step_dto import StepSubmission
@@ -30,6 +31,7 @@ from domain.entities.freeze_contract_item import FreezeContractItem
 from domain.entities.plan_aggregate import PlanAggregate
 from domain.entities.plan_edge import PlanEdge
 from domain.enums.domain_enums import ActorRole, TopologyPhase
+from infrastructure.persistence.attempt_recovery_ops import recover_stale_attempts
 from infrastructure.persistence.attempt_repository import (
     StepReceipt,
     find_step_by_request,
@@ -128,6 +130,20 @@ class SqlitePlanUnitOfWork:
                 tab_id,
                 boot_id,
                 now,
+            ),
+        )
+
+    async def recover_attempts(
+        self,
+        project_id: str,
+        boot_id: str,
+    ) -> RecoverySummary:
+        """Abandon running attempts of a previous boot in the project writer."""
+        return await self._writer.submit(
+            lambda connection: recover_stale_attempts(
+                connection,
+                project_id,
+                boot_id,
             ),
         )
 
