@@ -1,0 +1,139 @@
+G3 protocol gate report
+base revision: e15b0956abdb8841d83f650b0fc78577d22ede6d (main)
+candidate tree: b539910235dfdfbce480b00d32534159813ef670
+build id: b539910235dfdfbce480b00d32534159813ef670
+tree scope: HEAD plus aconsole_prototype/tests/release/test_g3_protocols.py;
+            .project documentation and evidence files are outside the
+            candidate tree
+gate test blob: 02454402d44b1062be4800cf40e694958299c8b6
+cwd: aconsole_prototype
+date: 2026-12-06
+
+environment
+python: 3.15.1 free-threading build (Clang 23.1.3); Py_GIL_DISABLED=1
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+platform: Linux 7.0.0-38-generic
+pytest: 9.2.0
+pytest-run-parallel: 0.10.0
+msgspec: 0.22.0
+uvicorn: 0.54.0
+mcp: 2.3.0
+
+gate commands
+source ../.venv/bin/activate
+G3_TREE_ID=b539910235dfdfbce480b00d32534159813ef670 \
+G3_BUILD_ID=b539910235dfdfbce480b00d32534159813ef670 \
+G3_EVIDENCE_DIR=/tmp/opencode/g3-final \
+  python -m pytest tests/acceptance/g3 tests/release/test_g3_protocols.py -q
+exit: 0
+
+same candidate with the outer -q addopts removed for the count
+G3_TREE_ID=b539910235dfdfbce480b00d32534159813ef670 \
+G3_BUILD_ID=b539910235dfdfbce480b00d32534159813ef670 \
+G3_EVIDENCE_DIR=/tmp/opencode/g3-final \
+  python -m pytest tests/acceptance/g3 tests/release/test_g3_protocols.py -q \
+  -o addopts=''
+exit: 0
+result: 164 passed, 1 warning in 4.68s
+        (163 acceptance + 1 release; the warning is the existing sqlcipher3
+        GIL notice)
+evidence: .project/docs/plan/evidence/g3-provenance.json
+          (copied from /tmp/opencode/g3-final/g3_provenance.json)
+
+static checks for the new release file
+ruff check tests/release/test_g3_protocols.py:
+  exit 0, All checks passed
+ruff format --check tests/release/test_g3_protocols.py:
+  exit 0, 1 file already formatted
+basedpyright tests/release/test_g3_protocols.py:
+  exit 0, 0 errors, 0 warnings, 0 notes
+
+loopback WS/HTTP and two principals
+E0 bound an ephemeral 127.0.0.1 port and served /health and /snapshot before
+project selection. Two WebSocket clients were admitted:
+  A project prj_g3_alpha, token token-g3-alpha
+  B project prj_g3_beta,  token token-g3-beta
+valid app.snapshot replies preserved ids:
+  id 4 -> A, snapshot project prj_g3_alpha
+  id 7 -> B, snapshot project prj_g3_beta
+the real T04/T05 handler saw exactly [prj_g3_alpha, prj_g3_beta].
+broken JSON: PARSE_ERROR (-32700), id null, handler not called.
+unknown method: METHOD_NOT_FOUND (-32601), id 5, handler not called.
+A asking for B's app.snapshot: INGEST_UNAUTHORIZED (1001), check=project,
+handler not called.
+Both WebSocket connections closed and the gateway returned to zero
+connections and zero active tasks.
+
+T01/W01 resync
+ring capacity 2 after seq 1..3:
+  catchup(0): RESYNC_REQUIRED reason=too_old latest_seq=3
+  catchup(1): events [2, 3]
+bounded PTY queue overflow with capacity 2: 1 dropped frame, reason=pty_overflow.
+the real gateway exported four PTY frames under pty_capacity=2:
+  dropped_pty_frames=2
+  events.resync code=-32001 reason=pty_overflow dropped_pty_frames>=1
+
+MCP matrix for all five modes
+concept:  5 tools, 1208 bytes
+plan:     6 tools, 1366 bytes
+execute: 12 tools, 2750 bytes (12 unique names)
+debug:    6 tools, 1364 bytes
+dialog:   3 tools,  808 bytes
+every payload is <= 6144 bytes. A dialog session calling node_claim and an
+unknown name received METHOD_NOT_FOUND (-32601) with check=visibility and
+neither call reached the registered handler.
+
+approval four outcomes on the real state database and D21 writer
+allow    apr_g3_allow: two waiters; the first was cancelled; the second
+         received APPROVED/allow; stored row approved/user.
+deny     apr_g3_deny: REJECTED/deny; stored row rejected/user.
+release  apr_g3_release: RELEASED_TO_NATIVE/release_to_native; native fallback;
+         stored row released_to_native/user.
+timeout  apr_g3_timeout at exactly 540000 ms: EXPIRED/timeout; native fallback;
+         stored row expired/timeout. A late decision would receive that same
+         stored outcome.
+race     apr_g3_race: concurrent Allow and Release produced exactly one applied
+         and one existing response; stored row approved/user.
+last     apr_g3_last_waiter: both HTTP waiters were cancelled; the last one
+         completed the card once as EXPIRED/timeout with native fallback,
+         pending_cards=0, stored row expired/timeout.
+publisher saw exactly 7 terminal events, one for each applied terminal
+decision. The approval ids and outcomes are in the provenance JSON.
+
+refusals: code and dispatch
+scenario                     code    dispatch  detail
+foreign_origin (T03)          1004   false     check=origin
+foreign_project (T03)         1001   false     check=ownership
+foreign_token (T03)           1001   false     check=session
+broken_json                  -32700   false     decode before router
+unknown_method               -32601   false     decode before router
+foreign_project_rpc           1001   false     check=project
+foreign_origin_ws             1004   false     real WS handshake then close
+hidden_mcp_tool              -32601   false     check=visibility
+unknown_mcp_tool             -32601   false     check=visibility
+foreign_approval_tab          1002   false     check=tab
+stale_approval_nonce          3003   false     check=nonce
+hook_required_without_ingest  2005   false     check=ingest, PTY starts []
+
+Ingest bind failure, early stop, and shutdown
+occupied Ingest port:
+  state=unavailable reason=ingest_port_in_use
+  E0 ready=true, /health status=ok
+  /health, /snapshot, and a late WS tab all expose the same safe reason
+required hook profile while Ingest is unavailable:
+  POLICY_UNSUPPORTED (2005), check=ingest, reason=ingest_port_in_use,
+  PTY allocation starts=[]
+consumer finishing before readiness:
+  state=unavailable reason=ingest_stopped_before_ready, E0 still healthy
+successful start then stop:
+  start state=ready available=true
+  stop state=stopped available=false, consumer task finished, E0 health
+  remained ready
+
+status
+POSITIVE for G3 on candidate tree b539910235dfdfbce480b00d32534159813ef670:
+164/164 gate tests passed. Two loopback principals preserve ids and scope,
+resync is visible at both T01 and W01 boundaries, all five MCP catalogs match,
+the four approval outcomes plus race and last-waiter paths commit one terminal
+result, every refusal is recorded with its code and no dispatch, and E0 keeps
+serving health, snapshot, and WS while Ingest is unavailable or stopped.
