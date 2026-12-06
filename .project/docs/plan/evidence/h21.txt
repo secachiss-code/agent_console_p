@@ -1,0 +1,117 @@
+H21 evidence: reset only the unfinished L2 step
+
+environment
+python: 3.15.1 free-threading build
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+sqlite: 3.53.1 (state revision 0010)
+cwd: aconsole_prototype
+date: 2026-12-06
+
+artefacts
+src/application/use_cases/reset_node_step.py            git blob e1d371f749814e145f215d00efb2bec64d64d85e
+src/application/use_cases/reset_node_step_protocol.py   git blob de477a319467df3410d9f42ebe8a962f936b6ccf
+src/application/use_cases/reset_node_step_validation.py git blob 015e8c1eadb05282180419e3e8e4f661d4a5de16
+src/infrastructure/persistence/node_step_support.py     git blob 50946b2be05fc590ad64a13995a5f78cf65035a4
+src/infrastructure/persistence/node_begin_step_ops.py   git blob 4f29aa6de036f5d35ffeecc1eab05a87ea6ee844
+src/infrastructure/persistence/node_reset_step_ops.py   git blob 158db4fa76fc8dc223c8cf2e593dea524ac3c9b9
+src/infrastructure/persistence/plan_uow.py              git blob 4f3c7b85a007967bd0246e94dfbab56c40408871
+tests/acceptance/g6/test_h21.py                         git blob c837bef00c3f17888cd38a0ca7aade1f7426ffee
+
+implementation
+- ResetNodeStep.reset_open_step(principal, attempt_id, cursor, fence) validates a
+  non-empty attempt id, one of the four L2 cursors, a non-negative integer
+  fence, and the scoped project before the writer is called. reset, execute, and
+  the module-level reset/reset_open_step functions share the same path.
+- SqlitePlanUnitOfWork.reset_open_step submits one writer callback. It resolves
+  the attempt through D20 read_attempt, resolves its node through the project
+  scope, and runs under the serialized writer transaction.
+- The attempt must be RUNNING and its attempt_no must equal node.attempts_used.
+  A non-running attempt raises NODE_TRANSITION_INVALID check=attempt_status; a
+  superseded attempt raises NODE_TRANSITION_INVALID check=current_attempt.
+- The requested cursor must equal NodeAttempt.get_cursor() over the committed
+  D20 chain. A closed attempt raises NODE_TRANSITION_INVALID check=cursor with
+  current_cursor=null; a different open step raises the same code and check with
+  current_cursor and requested_cursor.
+- The live lease is checked with the same node status, stored fence, owner,
+  boot, and expiry as begin. A stale fence raises LEASE_STALE_FENCE
+  check=fence; inactive status, owner, boot, and expiry raise LEASE_EXPIRED.
+- H05 commits a block and its replay receipt in one transaction, so no partial
+  committed block can exist. The temporary open-step context is derived, not
+  stored. Reset therefore discards only that transient context and re-shapes a
+  fresh StepContext from the same committed snapshot. No row is deleted.
+- Committed node_step_blocks and operation_replays rows are never rewritten.
+  A new begin after reset returns the same cursor, next_seq, open-step key, and
+  I13 context. A writer restart rebuilds the same values from the stored chain.
+- The H20 and H21 writers share node_step_support.py for the attempt, scope,
+  lease, and missing-row refusals, so reset cannot accept a state that begin
+  would refuse. node_begin_step_ops.py keeps its public open_node_step contract.
+- Complexity is O(log A+N) for the indexed attempt and node reads plus the
+  bounded step chain (at most four committed blocks), with O(1) additional
+  memory. No graph scan is performed.
+- New source files stay below the 200-line granularity gate:
+  reset_node_step.py 156, reset_node_step_protocol.py 29,
+  reset_node_step_validation.py 71, node_step_support.py 162,
+  node_begin_step_ops.py 75, node_reset_step_ops.py 109.
+  plan_uow.py was already over the limit before H21 and grows by the adapter.
+
+commands and results
+source ../.venv/bin/activate
+python -m pytest tests/acceptance/g6/test_h21.py -q
+exit: 0
+tests: 2 passed
+
+python -m pytest tests/acceptance/g6 -q
+exit: 0
+tests: 73 passed (one expected sqlcipher3 GIL warning)
+
+python -m pytest tests/acceptance/g2/test_d20.py tests/acceptance/g7/test_i13.py -q
+exit: 0
+tests: 13 passed
+
+python -m pytest tests --ignore=tests/release/test_g1_kernel.py -q
+exit: 0
+tests: 583 passed (one expected sqlcipher3 GIL warning)
+
+ruff check .
+exit: 0
+All checks passed.
+
+ruff format --check <H21 source files, plan_uow change, and test>
+exit: 0
+8 files already formatted.
+
+basedpyright
+exit: 0
+0 errors, 0 warnings, 0 notes.
+
+lint-imports
+exit: 0
+Contracts: 2 kept, 0 broken.
+
+python scripts/check_no_raw_sql.py
+Only the pre-existing literals in route_model_profile.py and
+schedule_ready_node.py and the pre-existing call in trusted_git_runner.py are
+reported. No H21 file is named.
+
+python scripts/check_granularity.py
+No H21 file is named. plan_uow.py is named because it already exceeded 200
+lines before H21; every new module stays within the limit.
+
+acceptance checks confirmed
+- One spec block is committed, its replay row exists, and patch is open with
+  next_seq 2; reset of patch twice returns the identical StepContext, cursor,
+  open-step key, and I13 context while the stored block and replay stay intact.
+- A new begin after the reset still returns patch with the same open-step key
+  and next sequence; the committed spec block keeps seq 1.
+- After closing and reopening the writer, reset and begin rebuild the same
+  patch context from the committed D20 chain and the block/replay rows survive.
+- A foreign project is refused with INGEST_UNAUTHORIZED check=project before the
+  writer. Empty or NUL attempt ids, malformed cursors, and negative, boolean, or
+  text fences are refused with INVALID_PARAMS before the writer.
+- A stale fence is refused with LEASE_STALE_FENCE check=fence. A wrong open
+  cursor is refused with NODE_TRANSITION_INVALID check=cursor and reports the
+  current and requested cursors. A non-current attempt is refused with
+  check=current_attempt, a missing attempt with INVALID_PARAMS check=attempt_id,
+  and a finished attempt with check=attempt_status.
+- Every refusal leaves the committed block chain and the replay row unchanged,
+  so reset can never delete a confirmed L2 block or a previous receipt.

@@ -38,7 +38,7 @@ from core.errors.error_code import ErrorCode
 from domain.entities.freeze_contract_item import FreezeContractItem
 from domain.entities.plan_aggregate import PlanAggregate
 from domain.entities.plan_edge import PlanEdge
-from domain.enums.domain_enums import ActorRole, TopologyPhase
+from domain.enums.domain_enums import ActorRole, L2StepCursor, TopologyPhase
 from infrastructure.persistence.attempt_recovery_ops import recover_stale_attempts
 from infrastructure.persistence.attempt_repository import (
     StepReceipt,
@@ -53,6 +53,9 @@ from infrastructure.persistence.node_cancel_ops import (
 )
 from infrastructure.persistence.node_recovery_ops import accept_node_commit
 from infrastructure.persistence.node_replace_ops import replace_plan_node
+from infrastructure.persistence.node_reset_step_ops import (
+    reset_open_step as persist_reset_open_step,
+)
 from infrastructure.persistence.node_return_ops import (
     return_node_to_queue as persist_return_to_queue,
 )
@@ -356,6 +359,23 @@ class SqlitePlanUnitOfWork:
                 tab_id,
                 boot_id,
                 now,
+            ),
+        )
+
+    async def reset_open_step(
+        self,
+        attempt_id: str,
+        cursor: L2StepCursor,
+        fence: int,
+    ) -> OpenStep:
+        """Revalidate and discard only the transient open step in the writer."""
+        return await self._writer.submit(
+            lambda connection: persist_reset_open_step(
+                connection,
+                self._project_id,
+                attempt_id,
+                cursor,
+                fence,
             ),
         )
 
