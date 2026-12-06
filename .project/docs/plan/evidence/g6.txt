@@ -1,0 +1,157 @@
+G6 orchestration gate report
+base revision: e726652e24db702049cec4f6fd5d682a38846a4f (main)
+candidate tree: 171264f2da37381fd0fe069bc39f40d22952ee88
+build id: 171264f2da37381fd0fe069bc39f40d22952ee88
+tree scope: HEAD plus aconsole_prototype/tests/release/test_g6_orchestration.py;
+            .project documentation and evidence files are outside the
+            candidate tree
+gate test blob: bc3153003d2494a57da663c74ac825f12968b68e
+cwd: aconsole_prototype
+date: 2026-12-06
+
+environment
+python: 3.15.1 free-threading build (Clang 23.1.3); Py_GIL_DISABLED=1
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+platform: Linux 7.0.0-38-generic
+pytest: 9.2.0
+pytest-run-parallel: 0.10.0
+
+gate commands
+source ../.venv/bin/activate
+G6_TREE_ID=171264f2da37381fd0fe069bc39f40d22952ee88 \
+G6_BUILD_ID=171264f2da37381fd0fe069bc39f40d22952ee88 \
+G6_EVIDENCE_DIR=/tmp/opencode/g6-final \
+  python -m pytest tests/acceptance/g6 tests/release/test_g6_orchestration.py -q
+exit: 0
+
+same candidate with the outer -q addopts removed for the count
+G6_TREE_ID=171264f2da37381fd0fe069bc39f40d22952ee88 \
+G6_BUILD_ID=171264f2da37381fd0fe069bc39f40d22952ee88 \
+G6_EVIDENCE_DIR=/tmp/opencode/g6-final \
+  python -m pytest tests/acceptance/g6 tests/release/test_g6_orchestration.py -q \
+  -o addopts=''
+exit: 0
+result: 77 passed, 1 warning in 14.67s
+        (76 acceptance + 1 release; the warning is the existing sqlcipher3
+        GIL notice)
+evidence: .project/docs/plan/evidence/g6-provenance.json
+          (copied from /tmp/opencode/g6-final/g6_provenance.json)
+
+static checks for the new file
+ruff check tests/release/test_g6_orchestration.py:
+  exit 0, All checks passed
+ruff format --check tests/release/test_g6_orchestration.py:
+  exit 0, already formatted
+basedpyright tests/release/test_g6_orchestration.py:
+  exit 0, 0 errors, 0 warnings, 0 notes
+
+diamond, freeze, and transactional refusals
+plan: pln_g6_gate
+saved ids:
+  ROOT nod_g6_gate_root
+  A    nod_01a24c7656f477799856c26fd674071d
+  B    nod_01a24c7656f477799856c270ebd2f9e3
+  C    nod_01a24c7656f477799856c271c9bca48e
+  D    nod_01a24c7656f477799856c272c64e3ac8
+  E    nod_01a24c7656f477799856c273db2d487b
+draft last node INSERT: ABORT "last node insert failed"; stored graph
+  rolled back to revision 1 with only ROOT, zero edges, zero replays.
+retry with the same request req_g6_draft: revision 2, six stable ids,
+  four edges; the same receipt is returned after the writer restart.
+freeze last edge INSERT: ABORT "last edge failed"; phase stayed draft,
+  six nodes and four original edges remained. The retry froze the plan
+  with baseline_nodes=6.
+contract_sha256: 6235a32dfd0b3fd68daf4e0176e0027eded7256368c2a81260b13f8eaf697f9f
+gates_sha256:    5659156c2e1359768e9e4edaeb522aa3138fe54fb13a5621367dcd34d4b4010b
+
+Kahn layers and ready order (L1)
+layers: [A, E] -> [B, C] -> [D]
+initial ready: A, E; selected: A
+remaining-path priorities: A=2, B=1, C=1, D=0, E=0
+after A completed: ready B, C, E; selected B
+
+concurrent claims and intersecting scopes
+A claim: fence 1, lease lease_g6_a, tab tab_g6_a, version 1.
+B race: tab_g6_b1 and tab_g6_b2 claimed version 0 together.
+  winner: tab_g6_b1, lease lease_g6_b1, fence 1, attempts_used 1
+  loser:  NODE_VERSION_CONFLICT (4007), no stored change
+C scope: SCOPE_VIOLATION (4004); paths_overlap with active B
+  candidate C path src/shared, active B path src/shared/impl.py;
+  C row stayed pending with fence 0 and version 0.
+E claim: fence 1, lease lease_g6_e, tab tab_g6_e, version 2 after heartbeat.
+
+lease expiry, restart, and request receipts
+live heartbeat extended E before the deadline without changing fence 1.
+expired E lease: heartbeat and a new L2 request both refused with
+  LEASE_EXPIRED (2008), check=expiry.
+request req_g6_step_spec on att_g6_e_1:
+  before restart: seq 1, step spec, cursor patch, replayed false,
+    block_id blk_4bb6fa95af69d448408c138a6e5ccb61,
+    block_hash 4f6ca6a0c71cbcec5b2defaed4199c2e6124a1074c45aa077c4ab8d8610a519a
+  after restart: same block and hash, replayed true
+  after recovery: same block and hash, replayed true
+startup recovery with boot_g6_new abandoned att_g6_e_1 and returned E
+  to pending; the second recovery scanned 0 and abandoned 0.
+
+edges
+initial (ids):
+  A -> B   nod_01a24c7656f477799856c26fd674071d ->
+           nod_01a24c7656f477799856c270ebd2f9e3
+  A -> C   nod_01a24c7656f477799856c26fd674071d ->
+           nod_01a24c7656f477799856c271c9bca48e
+  B -> D   nod_01a24c7656f477799856c270ebd2f9e3 ->
+           nod_01a24c7656f477799856c272c64e3ac8
+  C -> D   nod_01a24c7656f477799856c271c9bca48e ->
+           nod_01a24c7656f477799856c272c64e3ac8
+initial keys: A->B, A->C, B->D, C->D
+final (ids):
+  A -> C   nod_01a24c7656f477799856c26fd674071d ->
+           nod_01a24c7656f477799856c271c9bca48e
+  A -> B2  nod_01a24c7656f477799856c26fd674071d ->
+           nod_01a24c765751762a811406f874d25798
+  C -> D   nod_01a24c7656f477799856c271c9bca48e ->
+           nod_01a24c7656f477799856c272c64e3ac8
+  B2 -> D  nod_01a24c765751762a811406f874d25798 ->
+           nod_01a24c7656f477799856c272c64e3ac8
+final keys: A->B2, A->C, B2->D, C->D
+
+manual recovery: superseded B
+old node: nod_01a24c7656f477799856c270ebd2f9e3 (key B)
+new node: nod_01a24c765751762a811406f874d25798 (key B2)
+winning fence from the claim race: 1
+retired B fence after lease revocation: 2
+status: superseded -> B2 pending
+baseline_nodes: 6; gross_added: 0 (replacement stays outside the cap)
+incoming and outgoing edges moved from B to B2; the four stored attempts
+  remained:
+  att_g6_b_1..att_g6_b_4, attempt_no 1..4, status failed,
+  failure_reason fixture_failure
+
+manual recovery: accepted C
+node: nod_01a24c7656f477799856c271c9bca48e
+status: accepted
+accepted_commit_oid: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+accepted_report_ref: report://g6/gate/accepted-c
+four stored attempts retained:
+  att_g6_c_1..att_g6_c_4, attempt_no 1..4, status failed,
+  failure_reason fixture_failure
+gate_receipts: 0; successful gate receipts: 0
+accepted exit therefore has no successful gate receipt.
+
+freeze baseline growth
+plan: pln_g6_growth
+baseline_nodes: 10; max_gross_added: 2; node_count: 10; edge_count: 9
+first addition: gross_added 1; second addition: gross_added 2
+third addition: PLAN_FROZEN (4001),
+  "Frozen plan growth limit (+20%, max 2) exceeded"
+the refused third addition left topology, nodes, edges, and updated stamp
+unchanged.
+a failing last growth edge INSERT also rolled the growth freeze back to
+  draft with 10 nodes and 9 edges before the successful retry.
+
+status
+POSITIVE for G6 on candidate tree 171264f2da37381fd0fe069bc39f40d22952ee88:
+77/77 gate tests passed. The diamond froze after both transactional
+refusals, concurrent claim produced one winning fence, overlapping scope was
+refused, lease expiry and restart preserved the request receipt, both manual
+recovery exits completed, and the third addition at baseline 10 was refused.
