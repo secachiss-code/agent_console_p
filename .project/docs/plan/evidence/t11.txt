@@ -1,0 +1,80 @@
+T11 evidence: register the commands of the existing catalog
+
+environment
+python: 3.15.1 (free-threaded build)
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+cwd: aconsole_prototype
+date: 2026-12-06
+base revision: 6e8d286
+activation: source ../.venv/bin/activate
+
+artefacts
+src/contracts/command_dto.py                                      git blob 9c000b0ee4cfaceae0ca8e57b995c41937ccbdee
+src/presentation/client/src/contracts/command.ts                  git blob 6467b3753943daa9d8933ae8065ab9bc84ca678a
+src/presentation/transport/rpc_command_bindings.py                git blob fbba195e40c297ea900a2f90e1773455b9e47ec4
+src/presentation/transport/rpc_command_arguments.py               git blob 6b404db340a8b7ef899064c008fb9c5e64f7fdc8
+src/presentation/transport/rpc_command_registry.py                git blob ac263f00e16d5945881fe7031e92cf788486e67e
+src/presentation/transport/rpc_command_dispatch.py                git blob 14977403b73b4d27ce238f3d5dc9efd1ede35bb5
+tests/acceptance/g3/test_t11.py                                   git blob 10f1fa03aa789b887ab6ec84f5728112e2af4b05
+
+implementation
+- COMMAND_ROUTES is the explicit table of the 22 base RPC names from
+  RpcCatalog. Each row names one params DTO, one binding name, one typed
+  argument adapter, and aliases accepted by CommandBindings.
+- EXTRA_COMMAND_ROUTES registers approval.release when its handler is supplied.
+  T13 still owns pty.create/resize/subscribe/stop; validate_live() checks the
+  complete 27-name LIVE set after those prior registrations are present.
+- CommandBindings accepts a method-to-handler mapping, keyword use-case names,
+  or both, and carries the optional project id used as an additional scope
+  barrier. The router still decodes the DTO and checks a params project_id
+  before any handler runs.
+- A handler can be a ready command callable (principal, params) or an
+  application use case. Use-case objects and their bound execute/release
+  methods receive the typed fields through rpc_command_arguments; callable
+  spies and mocks keep the command shape.
+- Registration is all-or-nothing. Dead names, duplicate methods, missing
+  handlers, and methods already present on the router are rejected before the
+  first router.register call. A second registration leaves the first table
+  intact and raises CommandBindingError.
+- command_dto adds AppSnapshotParams and optional fields needed by the current
+  application signatures: Catchup epoch, claim/return/cancel expected_version,
+  plan.complete expected_revision, approve receipt/hash, supersede replacement
+  draft fields, preview expected_target_ref/preview_id, and approval.release.
+  Existing 22 wire payloads remain valid because every new field has a default.
+  The checked-in TypeScript command contract was regenerated from the same DTO.
+
+independent test
+file: tests/acceptance/g3/test_t11.py
+command: source ../.venv/bin/activate && python -m pytest tests/acceptance/g3/test_t11.py -o addopts='' -q
+result: 51 passed in 0.13s
+coverage:
+1. The 22 catalog snapshots are decoded from JSON and routed to exactly one spy
+   each; the spy receives the decoded DTO and the confirmed principal.
+2. An empty/wrong payload produces INVALID_PARAMS for every base method and
+   never reaches a spy.
+3. Every DEAD name is rejected by decode_rpc and by RpcRouter.route with
+   METHOD_NOT_FOUND; no dead handler runs.
+4. Missing, duplicate, dead, repeated, and pre-bound registrations raise before
+   changing the router.
+5. A foreign project principal is rejected before the spy. A two-argument use
+   case receives project_id, and a freeze use case receives converted
+   FreezeContractItem and PlanEdge values.
+6. approval.release extends the base table and validate_live accepts the full
+   27-name LIVE set once simulated T13 PTY bindings are registered first.
+
+regression
+command: source ../.venv/bin/activate && python -m pytest tests/acceptance/g3 tests/acceptance/g10/test_w02.py tests/unit/contracts tests/release/test_g0_baseline.py -o addopts='' -q
+result: 121 passed, 1 warning (expected sqlcipher3 GIL warning)
+command: ruff check src tests scripts main.py
+result: All checks passed.
+command: basedpyright
+result: 0 errors, 0 warnings, 0 notes.
+command: python scripts/check_granularity.py
+result: no findings for the T11 files (each file is 200 lines or less).
+
+repository-wide notes
+- A plain `python -m pytest tests -q` run enables the GIL when sqlcipher3 is
+  imported and leaves E1-E3 modules cached before test_g1_kernel. The kernel
+  gate passes when run separately with `PYTHON_GIL=0`, matching scripts/ci.sh.
+  Neither failure touches the T11 files.
+- tests/release/test_g1_kernel.py alone with `PYTHON_GIL=0`: 5 passed.

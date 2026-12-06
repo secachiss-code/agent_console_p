@@ -3,8 +3,13 @@ from __future__ import annotations
 import msgspec
 
 
+class AppSnapshotParams(msgspec.Struct, frozen=True, kw_only=True):
+    project_id: str
+
+
 class CatchupParams(msgspec.Struct, frozen=True, kw_only=True):
     since_seq: int
+    epoch: str = ""
 
 
 class AcquireWriterParams(msgspec.Struct, frozen=True, kw_only=True):
@@ -35,6 +40,7 @@ class IntegratePreviewParams(msgspec.Struct, frozen=True, kw_only=True):
     session_id: str
     source_oid: str
     target_oid: str
+    expected_target_ref: str = ""
 
 
 class IntegrateParams(msgspec.Struct, frozen=True, kw_only=True):
@@ -42,6 +48,7 @@ class IntegrateParams(msgspec.Struct, frozen=True, kw_only=True):
     source_oid: str
     target_oid: str
     confirm_token: str
+    preview_id: str = ""
 
 
 class FreezeItemParams(msgspec.Struct, frozen=True, kw_only=True):
@@ -65,12 +72,14 @@ class RegisterAdditionParams(msgspec.Struct, frozen=True, kw_only=True):
 
 class PlanIdParams(msgspec.Struct, frozen=True, kw_only=True):
     plan_id: str
+    expected_revision: int = 0
 
 
 class ClaimParams(msgspec.Struct, frozen=True, kw_only=True):
     node_id: str
     tab_id: str
     lease_id: str
+    expected_version: int = 0
 
 
 class HeartbeatParams(msgspec.Struct, frozen=True, kw_only=True):
@@ -80,6 +89,7 @@ class HeartbeatParams(msgspec.Struct, frozen=True, kw_only=True):
 
 class ReturnToQueueParams(msgspec.Struct, frozen=True, kw_only=True):
     node_id: str
+    expected_version: int = 0
 
 
 class AcceptCommitParams(msgspec.Struct, frozen=True, kw_only=True):
@@ -91,14 +101,20 @@ class AcceptCommitParams(msgspec.Struct, frozen=True, kw_only=True):
 class SupersedeParams(msgspec.Struct, frozen=True, kw_only=True):
     node_id: str
     replacement_node_id: str
+    replacement_level: int = 0
+    replacement_paths: tuple[str, ...] = ()
+    replacement_parent_key: str | None = None
 
 
 class CancelNodeParams(msgspec.Struct, frozen=True, kw_only=True):
     node_id: str
+    expected_version: int = 0
 
 
 class ApproveVerifyingParams(msgspec.Struct, frozen=True, kw_only=True):
     node_id: str
+    receipt_id: str = ""
+    expected_hash: str = ""
 
 
 class ApprovalDecideParams(msgspec.Struct, frozen=True, kw_only=True):
@@ -110,3 +126,8 @@ class ApprovalDecideParams(msgspec.Struct, frozen=True, kw_only=True):
 
 class StreamSubscribeParams(msgspec.Struct, frozen=True, kw_only=True):
     tab_id: str
+
+
+class ApprovalReleaseParams(msgspec.Struct, frozen=True, kw_only=True):
+    approval_id: str
+    nonce: str
