@@ -25,6 +25,7 @@ from application.use_cases.cancel_node_dto import NodeSnapshot as CancelNodeSnap
 from application.use_cases.claim_node import LeaseReceipt
 from application.use_cases.draft_graph_dto import DraftEdge, DraftNode, DraftReceipt
 from application.use_cases.enqueue_gate_blast import GateReceipt
+from application.use_cases.escalate_node_dto import InboxItem
 from application.use_cases.freeze_plan import FrozenPlan, prepare_frozen_plan
 from application.use_cases.plan_addition_dto import AdditionReceipt
 from application.use_cases.recover_attempts_dto import RecoverySummary
@@ -38,7 +39,12 @@ from core.errors.error_code import ErrorCode
 from domain.entities.freeze_contract_item import FreezeContractItem
 from domain.entities.plan_aggregate import PlanAggregate
 from domain.entities.plan_edge import PlanEdge
-from domain.enums.domain_enums import ActorRole, L2StepCursor, TopologyPhase
+from domain.enums.domain_enums import (
+    ActorRole,
+    EscalationReason,
+    L2StepCursor,
+    TopologyPhase,
+)
 from infrastructure.persistence.attempt_recovery_ops import recover_stale_attempts
 from infrastructure.persistence.attempt_repository import (
     StepReceipt,
@@ -68,6 +74,7 @@ from infrastructure.persistence.plan_claim_ops import compare_and_set_claim
 from infrastructure.persistence.plan_complete_ops import complete_plan
 from infrastructure.persistence.plan_draft_ops import save_draft_if_current
 from infrastructure.persistence.plan_heartbeat_ops import compare_and_set_heartbeat
+from infrastructure.persistence.plan_inbox_ops import add_plan_inbox_once
 from infrastructure.persistence.plan_repository import load_plan, load_topology
 from infrastructure.persistence.plan_validation import now_ms
 from infrastructure.persistence.plan_writer import save_plan, save_topology
@@ -376,6 +383,23 @@ class SqlitePlanUnitOfWork:
                 attempt_id,
                 cursor,
                 fence,
+            ),
+        )
+
+    async def add_plan_inbox_once(
+        self,
+        node_id: str,
+        attempt_id: str,
+        reason: EscalationReason | str,
+    ) -> InboxItem:
+        """Insert one stable escalation note in the project writer."""
+        return await self._writer.submit(
+            lambda connection: add_plan_inbox_once(
+                connection,
+                self._project_id,
+                node_id,
+                attempt_id,
+                reason,
             ),
         )
 

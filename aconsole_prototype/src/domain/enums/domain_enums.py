@@ -98,6 +98,23 @@ class L2StepCursor(StrEnum):
     VERIFY = "verify"
 
 
+class EscalationReason(StrEnum):
+    """Canonical reasons an executor may hand blocked work to the operator."""
+
+    ATTEMPTS_EXHAUSTED = "attempts_exhausted"
+    SCOPE_REQUEST = "scope_request"
+    REVIEW_NEEDED = "review_needed"
+    BLOCKED = "blocked"
+    FAILED = "failed"
+    SCOPE_VIOLATION = "scope_violation"
+    CONTRACT_CONFLICT = "contract_conflict"
+    ENVIRONMENT = "environment"
+    OTHER = "other"
+    ATTEMPTS = "attempts_exhausted"
+    SCOPE = "scope_request"
+    REVIEW = "review_needed"
+
+
 class ApprovalStatus(StrEnum):
     PENDING = "pending"
     APPROVED = "approved"
