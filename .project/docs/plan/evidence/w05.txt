@@ -1,0 +1,71 @@
+W05 evidence: restore the event cursor after a channel break
+
+environment
+node: v24.22.0
+npm: 11.19.1
+python: 3.15.1 (free-threaded build)
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+cwd (client): aconsole_prototype/src/presentation/client
+date: 2026-12-06
+base revision: 47a744a3d3e5001af289d26acf33522730ffc0f0
+
+artefacts
+src/presentation/client/src/transport/ws_client.ts     git blob acb4c264af1b898b0c6e838691da68512d0f75ab
+src/presentation/client/tests/g10/W05.test.ts          git blob 7b960f3b9bfa3cd5e6ca897715eec2fe17ca630e
+src/presentation/client/package-lock.json              git blob f0c5ec9ab7acf3a7b6922dc624181b6c0a60e073
+package-lock.json sha256                                 b5d30563d63838677616b21338abe70519731f25df8d8f8aab3395c91c39d25b
+
+implementation
+- WsClient now consumes the text notifications that W01 emits. events.hello
+  records the current project epoch together with the socket generation;
+  events.delta and events.resync are routed into the W05 recovery path.
+- catchUp(projectId, cursor) follows the card contract. It reads the handshake,
+  reuses the cursor only when the epoch matches, and otherwise requests
+  app.snapshot and continues from the snapshot watermark. A null cursor, an
+  epoch mismatch, a RESYNC_REQUIRED error (-32001), or an explicit resync marker
+  takes the same snapshot path. A batch whose epoch differs from the cursor is
+  also treated as a resync.
+- events.catchup is sent with both fields required by the protocol:
+  {since_seq, epoch}. The result is accepted as {epoch, latest_seq, events};
+  each delta is applied only at cursor.seq + 1 through SessionStore.applyDelta.
+  The batch must reach latest_seq, otherwise the recovery budget is used.
+- One serial consumer owns catchup and live application. Live events that
+  arrive while a project is recovering are buffered, then replayed in receive
+  order after the snapshot/catchup pass. SessionStore rejects an already applied
+  seq as duplicate, so a live 11 that is also in the catchup batch is applied
+  exactly once. Buffered events from another epoch are dropped.
+- Every store mutation is guarded by the captured socket generation. Replies
+  and notifications from a replaced socket are ignored even when their RPC id
+  or seq would otherwise be valid. connect()/dispose() also reject a pending
+  handshake waiter of the old generation.
+- A seq gap during catchup or buffered replay gets one forced snapshot/catchup
+  retry. A second gap, or a second resync after the snapshot, triggers the
+  normal connect() reconnect path and rejects the stale catchup promise.
+
+independent test
+command: npm run test -- tests/g10/W05.test.ts
+result: 1 file passed, 4 tests passed
+1. A stored cursor at epoch-old seq 3 meets handshake epoch-new. The client
+   requests app.snapshot, applies snapshot seq 10, sends events.catchup from
+   {epoch-new, 10}, receives delta 11, also sees live delta 11 during the wait,
+   and applies seq 11 exactly once. The local draft survives.
+2. A matching epoch at seq 10 gets RESYNC_REQUIRED from the first catchup. The
+   client requests one fresh snapshot, catches up again from seq 10, and applies
+   only the fresh seq 11.
+3. A catchup that returns seq 12 while the cursor is 10 consumes one forced
+   snapshot retry, then reconnects normally on the second gap. No event past the
+   cursor is applied.
+4. An old socket is replaced during catchup. Its delayed catchup reply, stale
+   hello, and live seq 12 are ignored; the new socket applies seq 11 only.
+
+regression
+command: npm run test
+result: 5 files passed, 29 tests passed
+command: npm run typecheck
+result: passed (tsc --noEmit --strict)
+command: npm run build
+result: passed (vite build, 4 modules transformed)
+command: npm ci
+result: added 37 packages, audited 38 packages; package-lock.json unchanged
+command (cwd aconsole_prototype): source ../.venv/bin/activate && python -m pytest tests/acceptance/g10 -q -rA
+result: 9 passed (B09, B10, W01, W02)
