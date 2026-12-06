@@ -1,0 +1,68 @@
+W07 evidence: publish resize only for new geometry
+
+environment
+node: v24.22.0
+npm: 11.19.1
+python: 3.15.1 (free-threaded build)
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+cwd (client): aconsole_prototype/src/presentation/client
+date: 2026-12-06
+base revision: 382c510d221b8afb9acaf14b853f5e900bca55b1
+
+artefacts
+src/presentation/client/src/presenters/terminal_presenter.ts  git blob 30bb2d0e498d00e148c558bdfeedcb5fa0c182b2
+src/presentation/client/tests/g10/W07.test.ts                git blob 452133c6167a749b1fdd16d43928278187c5d1f1
+src/presentation/client/package-lock.json                    git blob f0c5ec9ab7acf3a7b6922dc624181b6c0a60e073
+package-lock.json sha256                                       b5d30563d63838677616b21338abe70519731f25df8d8f8aab3395c91c39d25b
+
+implementation
+- TerminalPresenter.publishResize(ptyId, cols, rows) validates a non-empty
+  pty id and the bound session id, then requires cols and rows to be positive
+  safe integers. Zero, negatives, fractions, NaN, and Infinity throw before any
+  RPC or cache change.
+- The cache entry is keyed by (ptyId, connection generation) and stores only
+  the geometry that was actually handed to the transport. The entry is written
+  before the request leaves, so the first 80x24 and an immediate duplicate
+  produce exactly one pty.resize call.
+- A changed width or height replaces the entry and emits one new RPC. Entries
+  are independent per PTY, so the same geometry for another PTY is published.
+  Repeating the unchanged geometry, including when an approval overlay takes
+  focus, does not call the transport.
+- A synchronous send failure or an asynchronous pty.resize rejection rolls the
+  entry back only while it is still the current entry of the same generation.
+  The failure is exposed as lastError, and the next observation retries. A
+  late rejection from an older generation cannot erase a newer entry.
+- reconnect() increments the connection generation and clears lastSent, so the
+  first geometry after a socket break is published again. reset() is an alias
+  for callers that only reset their transport. Both keep the time and memory
+  cost at O(1) per observation.
+
+independent test
+command: npm run test -- tests/g10/W07.test.ts
+result: 1 file passed, 7 tests passed
+1. 80x24 is sent once with session_id/pty_id/cols/rows, a duplicate is
+   suppressed, then 100x40 is sent once; further duplicates stay silent.
+2. Changing only the width (100x24) and then only the height (100x40) each
+   sends one new geometry.
+3. An approval overlay republishes 80x24 without a size change and emits no
+   extra pty.resize.
+4. PTY A and PTY B each publish 80x24 once; the repeated PTY A observation is
+   suppressed.
+5. Reconnect clears lastSent: 80x24 is sent again exactly once in the new
+   generation, and the duplicate after it is suppressed.
+6. Zero, negative, fractional, NaN, and infinite dimensions throw RangeError,
+   an empty pty id throws TypeError, and no RPC is emitted.
+7. A rejected resize is forgotten (lastError is the rejection) and the next
+   80x24 observation retries with a second RPC.
+
+regression
+command: npm run test
+result: 6 files passed, 36 tests passed
+command: npm run typecheck
+result: passed (tsc --noEmit --strict)
+command: npm run build
+result: passed (vite build, 4 modules transformed)
+command: npm ci
+result: added 37 packages, audited 38 packages; package-lock.json unchanged
+command (cwd aconsole_prototype): source ../.venv/bin/activate && python -m pytest tests/acceptance/g10 tests/acceptance/g9/test_p05.py -q -rA
+result: 10 passed (B09, B10, W01, W02, P05)
