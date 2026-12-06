@@ -54,3 +54,10 @@ python scripts/check_granularity.py 2>&1 \
 Полный `python -m pytest -q` из `aconsole_prototype/` не является чистым прогоном release-ворот: `tests/release/test_g1_kernel.py` выполняется в том же процессе после acceptance-тестов. Загрузка `sqlcipher3._sqlite3` (а также tree-sitter без `PYTHON_GIL=0`) включает GIL с предупреждением интерпретатора, поэтому `test_gil_is_disabled_for_the_kernel_gate` падает на проверке `sys._is_gil_enabled() is False`. Дополнительно E0-тест видит уже импортированные acceptance-кодом модули E1–E3, например `infrastructure.persistence.sqlite_writer_thread`, и падает на `loaded == ()`. Это загрязнение общего процесса, а не регрессия отдельной карточки.
 
 Для приёмки карточки запускать acceptance отдельно: `python -m pytest tests/acceptance` на ревизии `17ef80c` даёт `451 passed` (ожидаемое предупреждение sqlcipher3 о GIL). Release G1 проверять в отдельном процессе в CI-профиле с `PYTHON_GIL=0`; обычный полный прогон в текущем окружении сохраняет эти два падения.
+
+### G9: live CLI и изоляция
+
+Live-smoke G9 запускает установленные CLI напрямую, а не через `distrobox`-обёртки: в текущем окружении `distrobox-enter` не находит container manager и обёртки `claude`, `codex`, `cursor-agent` завершаются ошибкой. Прямые бинарники этих CLI доступны и успешно проходят `--version` через `AgentLauncher`/`PtyManager`; это фиксируется в `.project/docs/plan/evidence/g9.txt` и `g9-provenance.json`.
+
+`bubblewrap` и deployment runtime image в окружении отсутствуют. Поэтому live-lane G9 проверяет публичный запуск, env allowlist, вывод, exit и reap на реальных CLI, но фактическое mount/network-пространство наблюдает как local-subprocess, а не как `AgentTarget`-песочницу. Целевой план (`/work`, private network, env) сохраняется в evidence, однако изоляцию live-процесса нужно подтверждать отдельно на релизной машине с рабочим bubblewrap; G9 сам по себе не заменяет проверку изоляции G4.
+
