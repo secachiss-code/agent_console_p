@@ -1,0 +1,72 @@
+W09 evidence: show normalized Stream items
+
+environment
+node: v24.22.0
+npm: 11.19.1
+python: 3.15.1 (free-threaded build)
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+cwd (client): aconsole_prototype/src/presentation/client
+date: 2026-12-06
+base revision: 8608e6b496af570ddc32b8ba97b73386dab221b1
+
+artefacts
+src/presentation/client/src/views/stream_view.ts     git blob 14d410cf7c53b41aa385e1efc35e68ddb393487a
+src/presentation/client/tests/g10/W09.test.ts        git blob 3fa4d00774a7aba4e1ed15847fa59b65ff1bd3ca
+src/presentation/client/package-lock.json            git blob f0c5ec9ab7acf3a7b6922dc624181b6c0a60e073
+package-lock.json sha256                              b5d30563d63838677616b21338abe70519731f25df8d8f8aab3395c91c39d25b
+
+implementation
+- StreamView binds the panel root and its renderStream(items) method replaces
+  the panel contents with the normalized entries. The module-level
+  renderStream(items, root?) accepts the same items; without an explicit root
+  it uses #stream, [data-stream], or the document body.
+- normalizeStreamItem reads payload_json without throwing. It derives the
+  session from session_id/sessionId/sessionID/session, falling back to the
+  verified tab_id, and derives the type from type/event/kind, falling back to
+  item.kind. The summary prefers an explicit summary/title/text/line/message,
+  then a read path, tool name, status, command, content, or the event type.
+- Adjacent reads are grouped only when the tab, session, and type all match.
+  The group is one disclosure with a count and one row per original read in
+  arrival order. Any other item, including every error, breaks the run and is
+  rendered as its own entry, so sessions never mix and order never changes.
+- item.summary is assigned through textContent on the row. Metadata is a dl
+  whose dt/dd values also use textContent. No string is passed through an HTML
+  sink, so a text item containing <b>, <img>, <script>, or <iframe> is shown
+  literally and cannot create an element or run script.
+- Each entry is a native details/summary disclosure. The summary has tabIndex
+  0, so Enter and Space toggle the details through the browser's standard
+  keyboard activation; the metadata remains reachable when expanded.
+- Tool failures are recognized by error/failure kinds, is_error/failed flags,
+  error status/severity, non-zero exit_code, or an error value. exit_code also
+  makes a failed command a separate disclosure. The work is O(B) in the input
+  bytes/items and keeps only the normalized entries for the rendered page.
+
+dependency check
+command: npm ci
+result: added 37 packages, audited 38 packages; package-lock.json unchanged
+- The lockfile blob and sha256 above match B10, so the pinned vitest runner and
+  the existing client dependency tree are reproduced unchanged.
+
+independent test
+command: npm run test -- tests/g10/W09.test.ts
+result: 1 file passed, 3 tests passed
+1. read/read/failure/text with HTML: the two reads collapse into one group
+   carrying both summaries; the failure is a separate closed disclosure with a
+   focusable summary; the text item keeps <b> and <iframe> as literal text and
+   creates no b/script/img element.
+2. The same read/read/failure/text order is rendered through StreamView with
+   angle brackets in file names and failure text. The group count and order are
+   stable and no <first>, <second>, <script>, or <img> element exists.
+3. Reads from s1, s2, and s1 are three separate entries, a second s1 read is
+   still separate, and only the two adjacent s1 reads of type search are
+   grouped. Session ids on each entry match the input.
+
+regression
+command: npm run test
+result: 7 files passed, 39 tests passed
+command: npm run typecheck
+result: passed (tsc --noEmit --strict)
+command: npm run build
+result: passed (vite build, 4 modules transformed)
+command (cwd aconsole_prototype): source ../.venv/bin/activate && python -m pytest tests/acceptance/g10 -q -rA
+result: 9 passed (B09, B10, W01, W02)
