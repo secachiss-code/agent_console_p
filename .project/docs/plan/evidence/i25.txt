@@ -1,0 +1,96 @@
+I25 evidence: replace a vault note when the expected source bytes still match
+
+environment
+python: 3.15.1 (free-threading build)
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+cwd: aconsole_prototype
+date: 2026-12-06
+note: every command below ran after `source ../.venv/bin/activate`
+
+artefacts
+src/infrastructure/vault/vault_writer.py  git blob 6f1e4a5e99235f92c5ac3ab121553460fcefb687
+tests/acceptance/g8/test_i25.py           git blob 01daa842af256f0bdef7ec0ad660c7636a22e245
+
+implementation
+- replace_note(path, expected: ContentDigest, content: bytes) -> WriteOutcome
+  acquires the daemon writer lock for the canonical target path, reads the
+  current bytes and their identity, compares the content digest with the
+  caller's expected digest, and returns a typed outcome.
+- WriteKind is unchanged/replaced/conflict. WriteOutcome exposes kind/status/
+  outcome, unchanged/noop/identical, replaced/written/changed, conflict/
+  is_conflict, expected and actual digests, content/text, mtime_ns,
+  previous_mtime_ns, the VAULT_SYNC_CONFLICT error, and raise_if_conflict.
+  replace_note_or_raise is the opt-in strict form.
+- An identical export is a no-op: no temporary file is created, the inode and
+  mtime_ns stay unchanged, and CRLF bytes are not rewritten. A real export
+  creates a unique sibling through tempfile.mkstemp (same directory, exclusive
+  create), writes the full bytes, preserves the permission bits, and fsyncs
+  the file before the final compare.
+- The final compare runs after the temporary file is durable and immediately
+  before os.replace. It requires both the expected digest and the original file
+  identity (device, inode, size, mtime_ns, ctime_ns, mode). Any digest or
+  identity move returns VAULT_SYNC_CONFLICT without touching the target.
+- The unique temporary file is removed in finally on conflict, replace failure,
+  or any other error. Successful os.replace is atomic in the target directory.
+  The parent directory is fsynced on a best-effort basis. No lock or temporary
+  file is left next to the note.
+- replace_from_unique_sibling(target, replacement_bytes) exposes the low-level
+  unique sibling write and atomic replace without a digest CAS. The I25 daemon
+  path uses replace_note, which performs the compare under path_lock and again
+  before the rename.
+- The daemon lock only covers writers using this adapter. A third-party editor
+  that never takes it is detected by the last digest/identity compare, but the
+  contract does not claim an atomic cross-process CAS in that final window.
+
+independent test
+command: python -m pytest tests/acceptance/g8/test_i25.py -q
+result: 9 passed in 0.10s (junit: tests=9, failures=0, errors=0, skipped=0)
+
+1. A CRLF note is exported with its own bytes. The outcome is unchanged/noop,
+   content and text stay byte-identical, the inode and mtime_ns are exactly the
+   pre-test value, and no sibling temporary file exists.
+2. A changed managed block is replaced atomically. The new CRLF bytes are on
+   disk and no temporary file remains. Repeating the identical export with the
+   new digest is a no-op whose mtime equals the first replacement mtime.
+3. The target already contains a user paragraph written outside. Exporting the
+   old base returns conflict with VAULT_SYNC_CONFLICT, keeps the external bytes
+   on disk and in outcome.content, and does not create a temporary file.
+4. A wrapper injects an external edit after the initial read and after the
+   temporary file was written. The last compare rejects the stale export,
+   preserves the user's new paragraph, never writes the managed replacement,
+   and removes the temporary sibling.
+5. A same-bytes inode swap changes identity without changing the digest. The
+   last compare still returns conflict with details.check=identity, keeps the
+   user bytes, and removes both the swap and the writer's temporary file.
+6. replace_note_or_raise raises the stored VAULT_SYNC_CONFLICT with the target
+   path in details; the external text is untouched and no temp remains.
+7. A forced os.replace failure propagates OSError while finally removes the
+   temporary sibling and leaves the original note bytes intact.
+8. A missing target is a conflict with details.check=missing; the writer does
+   not create the note and leaves no temporary file.
+9. The low-level replace_from_unique_sibling preserves CRLF and leaves no
+   temporary sibling behind.
+
+regression
+command: python -m pytest -o addopts="" tests/acceptance/g8 -q
+result: 83 passed in 10.38s
+command: python -m pytest -o addopts="" tests/acceptance -q
+result: 630 passed, 1 warning in 73.06s (known sqlcipher3 GIL warning)
+command: python -m ruff check src/infrastructure/vault/vault_writer.py
+         tests/acceptance/g8/test_i25.py
+result: All checks passed
+command: python -m ruff format --check src/infrastructure/vault/vault_writer.py
+         tests/acceptance/g8/test_i25.py
+result: 2 files already formatted
+command: python -m basedpyright src/infrastructure/vault/vault_writer.py
+         tests/acceptance/g8/test_i25.py
+result: 0 errors, 0 warnings, 0 notes
+command: lint-imports
+result: Contracts: 2 kept, 0 broken.
+
+handoff
+- I21 can remember outcome.actual for replaced exports and suppress only the
+  matching (canonical path, digest) echo. A conflict outcome carries the
+  external bytes and expected/actual digests for one reconcile pass.
+- G8 can assert that identical exports preserve mtime, conflicting exports keep
+  the user text, and every failure path leaves no temporary sibling.
