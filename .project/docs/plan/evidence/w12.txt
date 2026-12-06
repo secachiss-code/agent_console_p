@@ -1,0 +1,81 @@
+W12 evidence: concept revision
+
+environment
+node: v24.22.0
+npm: 11.19.1
+python: 3.15.1 (free-threaded build)
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+cwd (client): aconsole_prototype/src/presentation/client
+date: 2026-12-07
+base revision: e58678cc384e7465919cccfe20d2005d62c9ab57
+
+artefacts
+src/presentation/client/src/views/concept_view.ts    git blob a11607b68841c8c0014d728a05943da4e7a15e4b
+src/presentation/client/tests/g10/W12.test.ts        git blob 6f07b62120b1577b50ea14af36e6fe8e77d9c041
+src/presentation/client/package-lock.json            git blob f0c5ec9ab7acf3a7b6922dc624181b6c0a60e073
+package-lock.json sha256                             b5d30563d63838677616b21338abe70519731f25df8d8f8aab3395c91c39d25b
+
+implementation
+- showConcept(concept, root?) is the W12 entry point. Without an explicit root
+  it uses #concept, [data-concept], or the body. ConceptView binds the same
+  operation to a panel root. load/setConcepts indexes a concept and every
+  revision in its history; open/openBySlug/select render one exact revision by
+  slug, optionally constrained by project id and revision number.
+- The rendered section carries the DOM key (projectId, slug, revision) in
+  data-project-id, data-slug, data-revision, data-concept-key, and data-key.
+  Opening revision 1 and revision 2 of the same slug produces two different
+  keys and the current revision number is shown in both text and data.
+- normalizeConcept reads the immutable revision from the nested currentRevision
+  object or the matching history entry. The body comes from body,
+  markdown_content/markdownContent, markdown, content, or text. Sources accept
+  ConceptSource-shaped records, strings, and [url, title] tuples and keep the
+  DTO label and URL verbatim; an empty title falls back to the URL as label.
+- The body is rendered by the DOM-only safe markdown renderer: headings, lists,
+  blockquotes, rules, fenced/inline code, strong/emphasis, and links are built
+  as elements. Text always goes through textContent, raw HTML stays literal,
+  and anchors are created only for http, https, mailto, anchors, or relative
+  paths. javascript:, data:, vbscript:, and control bytes never become hrefs.
+- Research is a separate concept-research section with data-state, data-status,
+  data-job-id, progress, stage, reason, safe message, and safe error fields. A
+  queued/running/failed/action-required ResearchJobView changes only that
+  section. A failed job cannot replace the saved revision, body, or source
+  links, and unknown body/sources fields on the job are ignored.
+- Rendering is O(B) in the body bytes and O(B) in the created DOM. The retained
+  state is the indexed revision keys, the current revision, and the last
+  research state.
+
+dependency check
+command: npm ci
+result: added 37 packages, audited 38 packages; package-lock.json unchanged
+- The lockfile blob and sha256 above match B10. The audit report still names
+  the pre-existing transitive advisory; no dependency was changed.
+
+independent test
+command: npm run test -- tests/g10/W12.test.ts
+result: 1 file passed, 6 tests passed
+1. A concept with revisions 1 and 2 is opened by slug. Revision 2 is shown
+   with its title, body, revision number, DOM key, and the two new source
+   labels/URLs; revision 1 body and sources are absent.
+2. Opening the same slug at revision 1 and then revision 2 yields different
+   DOM keys and the matching body/source count. Revision 9 is refused as
+   not-found and leaves revision 2 on screen.
+3. showConcept, openConcept, and renderRevision share the same renderer; the
+   source anchors keep the exact DTO label/URL pairs.
+4. A K05-shaped current_revision with a nested body object renders its title,
+   markdown body, and both source links under the same revision key.
+5. A body containing <script> and a javascript: link creates no script or
+   unsafe anchor; the markup stays literal text. A matching unsafe source is
+   rendered as a label with data-unsafe=true and no href.
+6. A queued job updates only the research state (progress and stage). A failed
+   terminal job with hostile body/sources and an error keeps the saved
+   revision/body/source links and shows provider_denied plus the safe message.
+
+regression
+command: npm run test
+result: 10 files passed, 55 tests passed
+command: npm run typecheck
+result: passed (tsc --noEmit --strict)
+command: npm run build
+result: passed (vite build, 4 modules transformed)
+command (cwd aconsole_prototype): source ../.venv/bin/activate && python -m pytest tests/acceptance/g10 -q -rA
+result: 9 passed (B09, B10, W01, W02)
