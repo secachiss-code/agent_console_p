@@ -294,6 +294,36 @@ export class SessionStore {
   }
 
   /**
+   * Apply one confirmed writer owner to an already loaded row.
+   *
+   * This is the O(1) path for an RPC that returns the committed writer state
+   * (for example `session.handoff`). It does not move the snapshot watermark
+   * or touch drafts; the next authoritative snapshot remains free to confirm
+   * the same owner again.
+   */
+  applyWriter(
+    projectId: string,
+    sessionId: string,
+    writerTabId: string | null,
+    status?: string,
+  ): boolean {
+    if (!isText(projectId) || !isText(sessionId)) {
+      throw new TypeError("projectId and sessionId must be non-empty strings");
+    }
+    const rows = this.sessionsByProject.get(projectId);
+    const existing = rows?.get(sessionId);
+    if (rows === undefined || existing === undefined) {
+      return false;
+    }
+    rows.set(sessionId, {
+      ...existing,
+      writerTabId,
+      status: status ?? existing.status,
+    });
+    return true;
+  }
+
+  /**
    * Keep the basic store API for local fixtures. Server snapshots should use
    * `applySnapshot`, because only that method updates the watermark.
    */

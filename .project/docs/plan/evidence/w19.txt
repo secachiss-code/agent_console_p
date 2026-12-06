@@ -1,0 +1,74 @@
+W19 evidence: connect handoff from the busy card
+
+environment
+node: v24.22.0
+npm: 11.19.1
+python: 3.15.1 (free-threaded build)
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+cwd: aconsole_prototype/src/presentation/client
+date: 2026-12-06
+base revision: 3fc24d9840e8eb67510114c1df2fa002c5da94d5
+
+artefacts
+src/presentation/client/src/presenters/session_presenter.ts  git blob 68b5b7fe4575d6079363dd6bbe16fd4f3546adf3
+src/presentation/client/src/store/session_store.ts          git blob 1c0027c208fac8dfa47cb20a7283aee48836af26
+src/presentation/client/tests/g10/W19.test.ts               git blob bdd91420188b7a9dafbbdfbd02b1c1670cac53d2
+src/presentation/client/package-lock.json                   git blob f0c5ec9ab7acf3a7b6922dc624181b6c0a60e073
+package-lock.json sha256                                       b5d30563d63838677616b21338abe70519731f25df8d8f8aab3395c91c39d25b
+
+implementation
+- SessionPresenter.handoff(sessionId, targetTabId) validates both non-empty
+  ids and sends exactly one session.handoff through the W03 request surface:
+  {session_id, tab_id}. The T11 catalog already registers that method once.
+- Pending work is keyed by session id. A double click on the same session joins
+  the existing promise instead of minting a second RPC; the entry is removed
+  after the response. Different sessions can progress independently.
+- The selection present when the gesture starts is captured. A confirmed
+  writer state or snapshot response is applied only if the same project and
+  session are still selected when the answer arrives. A late answer for an old
+  selection leaves the current row untouched.
+- A WriterState response updates the loaded row through the new O(1)
+  SessionStore.applyWriter path. The snapshot watermark and drafts are not
+  moved, so a later authoritative snapshot at a newer seq still applies. A
+  SnapshotEnvelope response is routed through W04 applySnapshot and only when
+  it contains the selected session.
+- parseWorktreeBusy accepts the real wire shape {code: 2001, data: {details}}
+  and the flat local shape. It exposes the session id, owner tab id, optional
+  target list, message, hint and retryable flag. handoffFromBusy takes the
+  session from that structure and the target tab from the clicked card.
+- A refusal is handled without changing the confirmed owner and without
+  rejecting the gesture: lastError, diagnostic and busy remain available to
+  the card. Invalid ids throw before any RPC is sent. Time and extra memory are
+  O(1) for validation, the pending guard and the confirmed writer row update.
+
+dependency check
+command: npm ci
+result: added 37 packages, audited 38 packages in 2s
+- package-lock.json was unchanged (sha256 above). B10 regression confirms the
+  pinned vitest runner is reproduced by a clean install.
+
+independent test
+command: npm run test -- tests/g10/W19.test.ts
+result: 1 file passed, 6 tests passed
+1. WORKTREE_BUSY names owner A. A double click for tab B returns the same
+   promise, sends one session.handoff with the exact params, and the confirmed
+   writer is B. A fresh seq 11 snapshot is accepted and still shows B.
+2. The structured wire error is parsed as session s, owner A, retryable. The
+   busy card hands s to B with one command, then a fresh snapshot confirms B.
+3. An authoritative SnapshotEnvelope response is applied to the current
+   selection and advances the store to seq 11.
+4. A delayed answer for s arrives after selecting t: one command was sent, t
+   keeps owner C, and s is not rewritten by the stale response.
+5. A refused handoff sends one command, keeps owner A, exposes code 2001,
+   owner A, target B and the message, and a fresh snapshot still shows A.
+6. An empty target and a busy payload without a session throw before any RPC.
+
+regression
+command: npm run test
+result: 4 files passed, 25 tests passed
+command: npm run typecheck
+result: passed (tsc --noEmit --strict)
+command: npm run build
+result: passed (vite build, 4 modules transformed)
+command (from aconsole_prototype): source ../.venv/bin/activate && python -m pytest tests/acceptance/g10 tests/acceptance/g3/test_t11.py -q -rA
+result: 60 passed (B09, B10, W01, W02, T11 including session.handoff)
