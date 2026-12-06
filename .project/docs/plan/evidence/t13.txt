@@ -1,0 +1,99 @@
+T13 evidence: connect PTY lifecycle to RPC
+
+environment
+python: 3.15.1 (free-threaded build)
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+cwd: aconsole_prototype
+date: 2026-12-06
+base revision: 6313773
+activation: source ../.venv/bin/activate
+
+artefacts
+src/presentation/transport/pty_command_bindings.py       git blob b47879b3931b6876daef6aa99313d0213a4de163
+src/presentation/transport/pty_command_protocol.py        git blob d474557e0725c1adebf7dbafa0067c74893ff9ff
+src/presentation/transport/pty_command_scope.py           git blob 81eb6941ed1d2679bd4629272b2c714e87d2b7ce
+src/contracts/command_dto.py                              git blob a95108c16de00f13581992363576505e86ddad9f
+src/presentation/client/src/contracts/command.ts          git blob 7208d2fc2c108548109999fb839c5458837b6026
+tests/acceptance/g3/test_t13.py                           git blob 2ed268766ae17bfc3e6bed567d1a886810c8c419
+
+implementation
+- pty_command_bindings.register_pty_commands installs pty.create, pty.resize,
+  pty.subscribe, and pty.stop exactly once. A duplicate registration or a
+  service missing one of the six lifecycle/lookup methods fails before the
+  router changes.
+- PtyCreateParams, PtyResizeParams, PtySubscribeParams, and PtyStopParams live
+  in command_dto.py and are mirrored in the generated TypeScript command.ts.
+  pty_id is a string on the wire so a malformed value is rejected by the
+  binding with INVALID_PARAMS/check=pty_id before any service lookup.
+- Geometry is checked before dispatch: cols and rows are integers in 1..65535.
+  A bad value raises INVALID_PARAMS/check=geometry.
+- Each session reference is resolved first. An unknown session or live PTY is
+  INVALID_PARAMS. A PTY that names another session is SCOPE_VIOLATION; another
+  project is INGEST_UNAUTHORIZED; a tab that is not the current writer is
+  WORKTREE_BUSY with owner_tab_id in details.
+- create, resize, and stop require writer authentication. subscribe only
+  requires the project-scoped read barrier and never calls a write/input path.
+- stop is idempotent. If the service has already forgotten the PTY, the same
+  writer and session may stop it again; the service receives the same UUID and
+  returns its no-op result. A live foreign PTY is rejected before stop, so its
+  descriptor is unchanged.
+- TerminalService and TerminalOwner are a presentation port. The PTY manager
+  remains behind the infrastructure boundary; B05 can implement this port with
+  PtyManager.start/subscribe/stop and a scoped session directory.
+
+independent test
+file: tests/acceptance/g3/test_t13.py
+command: source ../.venv/bin/activate && python -m pytest tests/acceptance/g3/test_t13.py -q
+result: 6 passed
+
+1. test_all_four_pty_methods_are_registered_and_dispatched
+   The real decoder and RpcRouter dispatch create, resize, subscribe, and stop
+   to exactly one service call each with parsed UUIDs and checked geometry.
+   Subscription returns a read-only handle and records no input write.
+2. test_foreign_pty_uuid_never_reaches_resize_subscribe_or_stop
+   Tab A uses session A with PTY B. Resize, subscribe, and stop are all
+   SCOPE_VIOLATION/check=session; no service call occurs and both fake fds are
+   unchanged.
+3. test_two_tabs_change_only_their_own_pty_and_repeat_stop_is_safe
+   Tab A resizes its own PTY; tab A cannot create, resize, or stop session B's
+   PTY (WORKTREE_BUSY/check=writer). Tab B subscribes read-only, tab A stops
+   its PTY, and the repeated stop returns the service no-op without error.
+4. test_invalid_uuid_and_geometry_stop_before_the_service
+   Malformed and nil UUIDs plus zero, negative, and 65536 geometry are
+   INVALID_PARAMS before any service method. No create/resize/subscribe/stop
+   or input write is observed.
+5. test_foreign_project_is_refused_before_every_service_method
+   A principal from another project cannot create, resize, subscribe, or stop;
+   every path returns INGEST_UNAUTHORIZED/check=project with no side effect.
+6. test_unknown_session_uuid_and_repeated_registration_are_atomic
+   Unknown session and PTY IDs are rejected as INVALID_PARAMS. A second
+   register_pty_commands raises before changing the original four-method table.
+
+regression
+command: source ../.venv/bin/activate && python -m pytest tests/acceptance/g3 tests/acceptance/g10 tests/unit/contracts -o addopts='' -q
+result: 133 passed, 1 warning (expected sqlcipher3 GIL warning)
+command: source ../.venv/bin/activate && python -m pytest -o addopts='' -q
+result: 673 passed, 2 failed in the known G1 kernel baseline: the plain run
+        imports sqlcipher3, which enables the GIL, and leaves E1-E3 modules
+        cached before test_g1_kernel. No T13 file is imported by that test.
+command: source ../.venv/bin/activate && PYTHON_GIL=0 python -m pytest tests/release/test_g1_kernel.py -o addopts='' -q
+result: 5 passed
+command: ruff check src/presentation/transport/pty_command_bindings.py \
+  src/presentation/transport/pty_command_protocol.py \
+  src/presentation/transport/pty_command_scope.py \
+  src/contracts/command_dto.py tests/acceptance/g3/test_t13.py
+result: All checks passed.
+command: basedpyright <same files>
+result: 0 errors, 0 warnings, 0 notes.
+command: lint-imports
+result: Contracts: 2 kept, 0 broken.
+command: python scripts/check_granularity.py | grep pty_command
+result: no findings; bindings 159 lines, protocol 53 lines, scope 153 lines.
+
+handoff
+- B05 can call register_pty_commands(router, terminal_service) after the base
+  T11 registrations. The service must expose owner_of_session(session_id),
+  owner_of(pty_id), create, resize, subscribe, and stop; subscribe returns a
+  read-only handle and stop compares the UUID before touching the process.
+- W06 can send pty.create {session_id, cols?, rows?}, then
+  pty.resize/subscribe/stop {session_id, pty_id} using the generated TS DTOs.

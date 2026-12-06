@@ -131,3 +131,26 @@ class StreamSubscribeParams(msgspec.Struct, frozen=True, kw_only=True):
 class ApprovalReleaseParams(msgspec.Struct, frozen=True, kw_only=True):
     approval_id: str
     nonce: str
+
+
+class PtyCreateParams(msgspec.Struct, frozen=True, kw_only=True):
+    session_id: str
+    cols: int = 80
+    rows: int = 24
+
+
+class PtyResizeParams(msgspec.Struct, frozen=True, kw_only=True):
+    session_id: str
+    pty_id: str
+    cols: int
+    rows: int
+
+
+class PtySubscribeParams(msgspec.Struct, frozen=True, kw_only=True):
+    session_id: str
+    pty_id: str
+
+
+class PtyStopParams(msgspec.Struct, frozen=True, kw_only=True):
+    session_id: str
+    pty_id: str

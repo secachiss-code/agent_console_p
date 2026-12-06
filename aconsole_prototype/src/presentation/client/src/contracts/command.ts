@@ -129,3 +129,26 @@ export interface ApprovalReleaseParams {
   readonly approval_id: string;
   readonly nonce: string;
 }
+
+export interface PtyCreateParams {
+  readonly session_id: string;
+  readonly cols?: number;
+  readonly rows?: number;
+}
+
+export interface PtyResizeParams {
+  readonly session_id: string;
+  readonly pty_id: string;
+  readonly cols: number;
+  readonly rows: number;
+}
+
+export interface PtySubscribeParams {
+  readonly session_id: string;
+  readonly pty_id: string;
+}
+
+export interface PtyStopParams {
+  readonly session_id: string;
+  readonly pty_id: string;
+}
