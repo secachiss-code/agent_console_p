@@ -31,6 +31,18 @@ python scripts/check_granularity.py 2>&1 \
 
 H10 (коммит `9910670`) в общий список не попадает: `register_plan_addition.py` — 108 строк, protocol — 43, DTO — 32, `plan_uow.py` — 166, `plan_repository.py` — 153, `plan_writer.py` — 137. Тест `tests/acceptance/g6/test_h10.py` (264 строки) вне области скрипта: он проверяет только `src/`. Общий `exit 1` останется, пока не разобраны модули из таблицы выше; это же ограничение зафиксировано в `.project/docs/plan/evidence/h10.txt`.
 
+## T10: гранулярность и raw SQL baseline
+
+T10 (коммит `11ad82b`) в общий список нарушений не попадает. Все файлы цели ниже предела в 200 строк и проходят правило одного публичного класса: `apply_session_approval_rule.py` — 142 строки, `apply_session_approval_rule_dto.py` — 179 (суффикс `_dto.py` разрешает несколько типов), `apply_session_approval_rule_protocol.py` — 22, `apply_session_approval_rule_values.py` — 156, `session_approval_rule.py` — 56, `approval_rule_repository.py` — 154, `approval_rule_sql.py` — 21. Тест `tests/acceptance/g3/test_t10.py` (212 строк) вне области скрипта: он проверяет только `src/`.
+
+```bash
+python scripts/check_granularity.py 2>&1 \
+  | grep -E 'apply_session_approval_rule|approval_rule|session_approval_rule' \
+  || true
+```
+
+`check_no_raw_sql.py` тоже сканирует весь `src/` и в общем baseline уже красный на посторонних файлах: `application/use_cases/route_model_profile.py`, `application/use_cases/schedule_ready_node.py`, `infrastructure/agents/cursor_event_dto.py`, `infrastructure/agents/cursor_screen.py` и `infrastructure/git/trusted_git_runner.py`. В файлах T10 замечаний нет: SQL вынесен в `infrastructure/persistence/approval_rule_sql.py`, который скрипт пропускает по пути `persistence`. Для приёмки карточки вывод обеих проверок фильтруют по файлам T10; общий `exit 1` остаётся из-за существующего baseline. Это же ограничение зафиксировано в `.project/docs/plan/evidence/t10.txt`.
+
 ## Окружение
 
 Активное окружение — CPython 3.15.1 free-threading (`3.15t`). Для индексатора зафиксированы `tree-sitter==0.27.0`, `tree-sitter-c-sharp==0.24.0`, `tree-sitter-rust==0.24.2` и `tree-sitter-typescript==0.23.2`. На PyPI для них нет готовых колёс с тегом `cp315t`: Rust, TypeScript и C# приходится собирать из sdist. Штатные `setup.py` этих пакетов включают `Py_LIMITED_API`/тег `abi3`, несовместимые с free-threaded сборкой, поэтому для установки в текущем окружении stable ABI был отключён вручную. Чистая переустановка на `3.15t` требует компилятора (`cc`) и той же правки сборочных настроек grammar-пакетов; иначе `uv`/`pip` не найдут совместимое колесо.
