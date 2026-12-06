@@ -1,0 +1,142 @@
+B04 evidence: open E3 only for an explicit diagnostic command
+
+environment
+python: 3.15.1 (free-threaded build)
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+cwd: aconsole_prototype
+date: 2026-12-06
+base revision: fc6acfd
+
+artefacts
+src/bootstrap/diagnostic_lifecycle.py          git blob f0cf8d77f0eacd476a0fe93d3ce92b8c19e8bf39
+src/bootstrap/diagnostic_lifecycle_support.py  git blob 38c7d2856c0444b59f22de6910a768210d285b51
+src/bootstrap/diagnostic_lifecycle_dto.py      git blob 4c11b575a8a625faeb636ef51fa5ecef269adaa0
+src/bootstrap/diagnostic_lifecycle_protocol.py git blob d2b577bb69276e0bf245429c4113ff540787f873
+src/bootstrap/diagnostic_lifecycle_owner.py    git blob ccd7f48ac5b3e5b369a1fc6f81ac35767fe21cc5
+src/bootstrap/diagnostic_lifecycle_gates.py    git blob 99c33c9eb920aadc90148c35b6a151056cf2d537
+tests/acceptance/g8/test_b04.py                git blob ab400a6623b537704e9501817fe7160f5b0976c1
+
+implementation
+- DiagnosticLifecycle.run_diagnostics(request, *, deadline) is the public B04
+  boundary. DiagnosticRequest carries the confirmed project id, the verified
+  I17 profile, and the I18 AnalysisTarget. The shorter run(...) alias matches
+  the card fragment.
+- The constructor accepts ExecutionServices positionally and an optional
+  ProjectLifecycle gate. When the gate is supplied, no runner factory or E3
+  owner is created until ProjectLifecycle.is_active(project_id) is true. A
+  closed project receives SERVER_BUSY/details.check=project before any E3
+  resource exists.
+- The I18 runner is obtained from ExecutionServices.analysis() only inside the
+  command. An injected runner or runner_factory supports focused acceptance
+  and alternate runtime composition. A normal snapshot, health read, project
+  read, status read, or Profile activation never calls analysis().
+- RunCiProfile receives the verified profile, the same AnalysisTarget, and one
+  absolute monotonic deadline. I18 remains the owner of profile order, bounded
+  output, subprocess launch, SIGTERM/SIGKILL, and reap.
+- Each command publishes exactly one E3 owner and one asyncio task for its
+  project. The per-project asyncio gate serializes concurrent commands. The
+  task is inserted into the registry before it is awaited.
+- The outer asyncio.timeout_at uses the same deadline as I18. If a runner
+  ignores that deadline, B04 cancels it and returns a CiProfileReport with a
+  TIMED_OUT status and one TIMED_OUT stage per profile stage. The synthetic
+  stage output is empty.
+- Success, runner failure, timeout, and caller cancellation all remove the
+  owner and task in finally. A failure stores only the exception type as
+  diagnostics_run_failed/UNAVAILABLE. Timeout and cancellation publish
+  diagnostics/STOPPED.
+- stop(project_id) cancels and joins a live worker without taking the run
+  gate, removes only that project's owner/task, and is idempotent. stop_all()
+  does the same in sorted project order. The stop signature matches
+  ProjectLifecycle's release_e3 hook, so B02 calls it before release_e2.
+- Diagnose commands never touch E2 factories. A PTY/CLI activation cannot open
+  E3, and an E3 timeout or cancellation leaves the E2 lifecycle available.
+- Gate job reservation and polling remain with I15 and I22. B04 does not
+  reserve receipts, read job rows, or open E3 for a gate status snapshot.
+
+independent test
+command: python -m pytest tests/acceptance/g8/test_b04.py -q -o addopts=''
+result: 7 passed in 3.37s
+
+1. test_plain_read_opens_nothing_and_one_command_returns_one_report
+   A real ProjectLifecycle opens a real state.db and reads SELECT 1 before any
+   E3 worker exists. The analysis factory, profile runner, and E2 factory all
+   remain at zero. One profile command calls analysis() once, calls I18 once,
+   receives the same profile/target/deadline, restores profile stage order, and
+   leaves an empty owner set and task registry. E2 is still activatable after
+   the command.
+2. test_runner_error_clears_worker_and_publishes_safe_reason
+   A runner raises a RuntimeError after one call. B04 re-raises it, clears the
+   owner and task registry, and publishes diagnostics_run_failed/UNAVAILABLE
+   with only the exception type and no exception text.
+3. test_timeout_reaps_the_subprocess_and_empties_the_task_registry
+   A real AnalysisProfileRunner launches a child that publishes its pid and
+   waits. The shared deadline expires, I18/B04 return a TIMED_OUT report, the
+   child receives SIGTERM and is reaped, and both the task registry and the E3
+   owner set are empty. E2 then starts normally.
+4. test_outer_deadline_cancels_a_runner_that_ignores_it
+   A runner that never returns is cancelled by B04's own monotonic deadline.
+   The returned report has TIMED_OUT for every profile stage, the runner saw
+   CancelledError, and no owner or task remains.
+5. test_caller_cancel_releases_the_worker
+   Cancelling the caller task propagates to the runner, joins it, and clears
+   the owner and task registries. No worker survives the cancellation.
+6. test_release_e3_runs_before_release_e2_and_stops_the_worker
+   A real ProjectLifecycle deactivates the project with DiagnosticLifecycle.stop
+   registered as release_e3 and the E2 stop registered as release_e2. The E3
+   hook observes one live task, releases it, and the E2 hook observes zero
+   tasks, a cancelled runner, and an empty owner set before it stops E2.
+7. test_inactive_project_and_invalid_deadline_start_no_worker
+   An inactive project raises SERVER_BUSY before analysis(), NaN deadline
+   raises INVALID_PARAMS/details.check=deadline, and an empty request project
+   raises INVALID_PARAMS/details.check=project. Repeated stop is a no-op and
+   no factory or runner is called.
+
+regression
+command: python -m pytest tests/acceptance/g8 -q -o addopts=''
+result: 68 passed in 9.06s
+command: python -m pytest tests/acceptance/g9/test_b03.py -q -o addopts=''
+result: 6 passed in 1.02s
+command: python -m pytest tests/acceptance -q -o addopts=''
+result: 553 passed, 1 expected sqlcipher3 GIL warning, in 54.78s
+command: python -m pytest -q -o addopts=''
+result: 604 passed, 2 known release G1 failures (GIL and E1-E3 module
+pollution in the shared process, documented in .project/docs/WARNING.md),
+1 expected warning, in 64.89s
+command: PYTHON_GIL=0 python -m pytest tests/release/test_g1_kernel.py -q -o addopts=''
+result: 5 passed in 0.84s (isolated release process)
+command: python -m ruff check src/bootstrap/diagnostic_lifecycle*.py tests/acceptance/g8/test_b04.py
+result: All checks passed
+command: python -m ruff format --check src/bootstrap/diagnostic_lifecycle*.py tests/acceptance/g8/test_b04.py
+result: 7 files already formatted
+command: python -m basedpyright src/bootstrap/diagnostic_lifecycle*.py tests/acceptance/g8/test_b04.py
+result: 0 errors, 0 warnings, 0 notes
+command: python scripts/check_granularity.py | grep diagnostic_lifecycle
+result: no findings; target 186 lines, support 173, gates 33, owner 21,
+protocol 26, dto 25
+command: python scripts/check_no_raw_sql.py | grep diagnostic_lifecycle
+result: no findings
+command: python scripts/check_no_js.py | grep diagnostic_lifecycle
+result: no findings
+command: lint-imports
+result: Contracts: 2 kept, 0 broken
+
+acceptance facts
+- before an explicit profile command there is no E3 owner, no diagnostic task,
+  and the analysis factory has never been called;
+- a normal state read and status read do not start E3 or E2;
+- one profile command invokes analysis() and I18 exactly once and returns one
+  ordered CiProfileReport;
+- the owner and task registry are empty after success, error, timeout, caller
+  cancellation, and an explicit stop;
+- a timeout reaps a real child process and still leaves E2 usable;
+- release_e3 is observed with a live task and release_e2 with none, so E3 is
+  released before E2;
+- inactive projects and invalid deadlines are refused before the factory.
+
+handoff
+- B05 can register DiagnosticLifecycle.stop as ProjectLifecycle.release_e3 and
+  rely on the existing E3 -> E2 -> E1 order during daemon shutdown.
+- T12 can route an explicit profile RPC to run_diagnostics after principal and
+  project authorization. I15/I22 keep gate job reservation and polling.
+- G8 can compose the real ExecutionServices.analysis() runner; the independent
+  test already covers a real I18 subprocess and deadline reap.
