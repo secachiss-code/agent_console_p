@@ -1,0 +1,61 @@
+W06 evidence: accept binary PTY output in xterm
+
+environment
+node: v24.22.0
+npm: 11.19.1
+python: 3.15.1 (free-threaded build)
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+cwd: aconsole_prototype/src/presentation/client
+date: 2026-12-06
+base revision: 6ad8465cc4fe5ef748a55fe62fd0d0f9cfb95354
+
+artefacts
+src/presentation/client/src/views/terminal_view.ts     git blob b7f84a119a8dbd3ac1feabc09dd5b8dbf2155da8
+src/presentation/client/tests/g10/W06.test.ts          git blob 790974fb5f0bceba2d463be985054203123ad16b
+src/presentation/client/package-lock.json              git blob f0c5ec9ab7acf3a7b6922dc624181b6c0a60e073
+package-lock.json sha256                                 b5d30563d63838677616b21338abe70519731f25df8d8f8aab3395c91c39d25b
+
+implementation
+- handleOutput validates the P01 wire layout before touching xterm: the frame
+  must be 17..32785 bytes (a 17-byte header plus at most 32 KiB of payload).
+  A 16-byte header and a frame above the upper bound return false.
+- Byte 0 must be 0x01 (OUTPUT). INPUT frames and every other kind return false.
+  Bytes 1..16 are compared with the canonical active PTY UUID parsed into its
+  16 big-endian bytes, so a foreign id that differs in one trailing byte is
+  rejected, as is an invalid active id string.
+- An accepted frame calls terminal.write(new Uint8Array(frame, 17)). The sink
+  receives a view of the original payload; there is no TextDecoder, string
+  conversion, or byte rewriting. ANSI escapes, UTF-8, and a multibyte code
+  point split across consecutive frames therefore arrive byte for byte.
+- TerminalView.write now also accepts Uint8Array, and TerminalView.handleOutput
+  delegates to the same function with its xterm instance. Validation is O(1)
+  over the fixed header; writing is O(B) time and O(B) memory in xterm.
+
+dependency check
+command: npm ci
+result: added 37 packages, audited 38 packages in 2s
+- package-lock.json stayed at the sha256 above. B10 regression confirms the
+  pinned vitest runner is reproduced by a clean install.
+
+independent test
+command: npm run test -- tests/g10/W06.test.ts
+result: 1 file passed, 4 tests passed
+1. ANSI and UTF-8 payload (ESC, Cyrillic, CRLF) is written exactly; the sink
+   receives the same byte sequence and the decoded text is unchanged.
+2. A Cyrillic multibyte code point is split across two output frames; the two
+   sink writes concatenate to the original bytes, proving no per-frame decode.
+3. The owning PTY writes once. A foreign UUID differing only in its last byte,
+   an INPUT frame for the same PTY, a 16-byte truncated header, and an invalid
+   active id all return false and produce no extra sink write.
+4. The 17-byte header with an empty payload and the maximum 17+32 KiB frame are
+   accepted; a frame one byte over the payload limit is rejected with no write.
+
+regression
+command: npm run test
+result: 3 files passed, 19 tests passed
+command: npm run typecheck
+result: passed (tsc --noEmit --strict)
+command: npm run build
+result: passed (vite build, 4 modules transformed)
+command (from aconsole_prototype): source ../.venv/bin/activate && python -m pytest tests/acceptance/g10 tests/acceptance/g9/test_p01.py -q -rA
+result: 10 passed (B09, B10, W01, W02, P01)
