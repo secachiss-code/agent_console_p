@@ -1,0 +1,77 @@
+W11 evidence: one checkpoint diff
+
+environment
+node: v24.22.0
+npm: 11.19.1
+python: 3.15.1 (free-threaded build)
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+cwd (client): aconsole_prototype/src/presentation/client
+date: 2026-12-06
+base revision: 601a4e1cc7eadaf32cda0e2b08fe57c63ba19b41
+
+artefacts
+src/presentation/client/src/views/diff_view.ts      git blob 16d68bf4007722f00a9f35042309f2766ec9f68d
+src/presentation/client/tests/g10/W11.test.ts       git blob ef15caed9652063d142f41c519ecf19b389c5eb5
+src/presentation/client/package-lock.json           git blob f0c5ec9ab7acf3a7b6922dc624181b6c0a60e073
+package-lock.json sha256                            b5d30563d63838677616b21338abe70519731f25df8d8f8aab3395c91c39d25b
+
+implementation
+- DiffView binds one panel root. select(checkpointId, ref?) increments a
+  monotonic selection generation, stores the selected checkpoint id and the
+  exact ref, and returns the selection token for the outstanding request.
+  beginSelection and requestSelection are aliases for the same operation.
+- showDiff(selection, response) refuses before any DOM work when the selection
+  is malformed, its generation is older than the current one, the same
+  generation names another checkpoint, or the response names another
+  checkpoint/ref. Acceptance replaces the panel with the one selected
+  checkpoint and updates the selected/displayed ids, ref, diff, and snapshot.
+  The previous image is never cleared on select, so a late response for the
+  previous request cannot blank or replace the current checkpoint.
+- The response accepts checkpoint_id/checkpointId/id, checkpoint_ref/ref, and
+  diff/patch/unified_diff. When paths are not supplied they are derived once
+  from diff --git, ---/+++, and rename/copy headers. Diff text and every path
+  are written with textContent, so patch bytes containing HTML remain text.
+- The rendered section carries data-checkpoint-id, data-checkpoint-ref, and
+  data-generation. The header exposes the checkpoint id and exact ref, the
+  path list carries the same checkpoint id, and the pre.diff-text carries the
+  id and ref. The C-element-consumer surface is selectedCheckpointId,
+  selectedRef, selectionGeneration, displayedCheckpointId, displayedRef, diff,
+  ref, snapshot, and lastRefusal. renderDiff is the pure renderer.
+- A response with a newer generation is adopted as the newest external
+  selection; older generations are stale. Rendering is O(B) in diff bytes and
+  retains only the current selection plus its accepted image.
+
+dependency check
+command: npm ci
+result: added 37 packages, audited 38 packages; package-lock.json unchanged
+- The lockfile blob and sha256 above match B10, so the pinned vitest runner and
+  the client dependency tree are reproduced unchanged. The audit report still
+  names the pre-existing transitive advisory; no dependency was changed.
+
+independent test
+command: npm run test -- tests/g10/W11.test.ts
+result: 1 file passed, 6 tests passed
+1. Two checkpoints: A is selected and rendered first, then B is selected. B's
+   id, exact ref, generation 2, path docs/b.md, and one added line are shown;
+   A's text and id are gone.
+2. Requests A then B are both outstanding. B's response arrives first and A's
+   response arrives last; A is refused as stale-selection, the same rendered
+   section object remains, and the screen still shows B's added line.
+3. A forged selection with the current generation but checkpoint A is refused
+   as not-selected and leaves the panel empty.
+4. A response for cp_b while cp_a is selected is checkpoint-mismatch; a cp_a
+   response with another exact ref is ref-mismatch; neither changes the panel.
+5. A patch containing <script> is rendered through pre.diff-text as literal
+   text, no script element exists, and its path is derived from the headers.
+6. The shared showDiff/selectDiff entry points keep B after the late A answer;
+   renderDiff renders the exact requested checkpoint through the same DOM.
+
+regression
+command: npm run test
+result: 9 files passed, 49 tests passed
+command: npm run typecheck
+result: passed (tsc --noEmit --strict)
+command: npm run build
+result: passed (vite build, 4 modules transformed)
+command (cwd aconsole_prototype): source ../.venv/bin/activate && python -m pytest tests/acceptance/g10 -q -rA
+result: 9 passed (B09, B10, W01, W02)
