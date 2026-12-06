@@ -1,0 +1,102 @@
+T10 evidence: apply scoped Allow and Deny
+
+environment
+python: 3.15.1 (free-threaded build)
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+sqlite: state revision 0010, approvals revision 0003
+cwd: aconsole_prototype
+date: 2026-12-06
+base revision: 8e8afb6e892643cf9011584b2cfe547e76c92aae
+
+artefacts
+aconsole_prototype/src/application/use_cases/apply_session_approval_rule.py git blob 4805fa6aa4a67b86b629507fae01ffecdc941684
+aconsole_prototype/src/application/use_cases/apply_session_approval_rule_dto.py git blob b0121cf1ae9c624f75d1f5407cc71d179983fec5
+aconsole_prototype/src/application/use_cases/apply_session_approval_rule_protocol.py git blob fa0d2be184ccbf630d1afdbc1a6174dcb9c5c1c0
+aconsole_prototype/src/application/use_cases/apply_session_approval_rule_values.py git blob 0926e83321a2f8a5d9cd0d76f4db46ba4399d72f
+aconsole_prototype/src/domain/entities/session_approval_rule.py git blob 5afb53dfd66a9899f190ca15307f4bf3d0d08f63
+aconsole_prototype/src/infrastructure/persistence/approval_rule_repository.py git blob b13c2648aa0a9339da6285cc4bce1692f7fc179f
+aconsole_prototype/src/infrastructure/persistence/approval_rule_sql.py git blob d2ee049768fb37eea30edb92e7f74cd5f416f01c
+aconsole_prototype/tests/acceptance/g3/test_t10.py git blob cccd63342266bd769191f037d18c149b328d2c79
+
+implementation
+- match_rule(session_id, risk_tag, scope, rules) returns RuleVerdict.ALLOW,
+  RuleVerdict.DENY, or RuleVerdict.PENDING. RuleVerdict also exposes decision,
+  behavior, status, pending, matched, allowed, and denied, and compares with
+  its wire text or ApprovalDecision.
+- Scope normalization uses the existing ScopePolicy component parser. A rule
+  for src/app matches src/app and src/app/build/output.log, but not the
+  neighbouring src/application and not src/other. Command scopes fall back to
+  whole-token normalization so a textual prefix alone is never enough.
+- A rule is selected only inside the confirmed session. The rule may carry
+  session_id (or the legacy tab_id), tool_name, risk_tag/risk_tags, and a
+  normalized scope. An empty rule risk or tool is a wildcard; an empty rule
+  scope is a wildcard.
+- Longer scope prefixes are more specific. Among equally specific rules Deny
+  wins, so an Allow and Deny saved for the same session, risk, tool, and scope
+  produce Deny. A miss remains Pending for T07.
+- ApprovalRule is the public T10 alias of SessionApprovalRule. The entity keeps
+  the four legacy positional fields and adds optional rule_id, session_id,
+  risk_tag, risk_tags, scope, created_at_epoch_ms, decision, effective_scope,
+  effective_session, and risk_values.
+- ApplySessionApprovalRule binds the matcher to SessionApprovalRuleRepository.
+  find/match load the session rules; remove/remove_rule use the same repository
+  as W22. The SQLite adapter scopes both SELECT and DELETE by session_id, so a
+  foreign session cannot remove another session's rule and a repeated delete
+  returns False.
+
+independent test
+command: python -m pytest tests/acceptance/g3/test_t10.py -q
+result: 3 passed
+test file: aconsole_prototype/tests/acceptance/g3/test_t10.py
+
+1. test_same_scope_yields_deny_allow_and_pending_per_session
+   s1 stores Allow and Deny for the same tool, risk, and scope; s2 stores
+   Allow; s3 has no rules. The same request returns Deny, Allow, and Pending.
+   find_rule reports the Deny rule for s1, proving Deny wins the equal-specific
+   tie.
+2. test_normalized_scope_boundary_and_repeated_request
+   ./src/app/./ normalizes to src/app and matches; a child path matches; the
+   neighbour src/application, the changed scope src/other, another risk tag,
+   and another tool all remain Pending.
+3. test_repository_deletion_is_session_scoped_and_stops_the_rule
+   A real state.db holds the rules. s2 cannot delete s1's Deny. Removing the
+   Deny through ApplySessionApprovalRule exposes the still-stored Allow;
+   removing the Allow leaves Pending; repeating a delete returns False. s2
+   keeps its Allow throughout.
+
+regression
+command: python -m pytest tests/acceptance/g3 -q
+result: passed (63 collected, 3 new)
+command: python -m pytest tests/acceptance -q
+result: passed (544 collected); only the known sqlcipher3 GIL warning
+command: python -m pytest tests/unit -q
+result: passed (42 collected)
+command: ruff check src tests scripts main.py
+result: All checks passed
+command: basedpyright
+result: 0 errors, 0 warnings, 0 notes
+command: lint-imports
+result: Contracts: 2 kept, 0 broken
+command: python scripts/check_no_raw_sql.py | grep T10 files
+result: no findings in the T10 files; the full baseline keeps pre-existing
+        unrelated findings outside this change
+command: python scripts/check_granularity.py | grep T10 files
+result: no findings in the T10 files; the full baseline keeps pre-existing
+        unrelated findings outside this change
+
+acceptance facts
+- Allow, Deny, and Pending are selected per session for the same requested
+  action;
+- Deny wins among equally specific rules and returns an explicit refusal;
+- a normalized path keeps its component boundary, so src/application does not
+  inherit the src/app rule;
+- risk, tool, and changed scopes that do not match the rule stay pending;
+- deletion is scoped by session and rule id, is idempotent, and a removed rule
+  no longer applies while the other session's rule remains.
+
+handoff
+- W08 can call match_rule with the card's tool, risk tag, and normalized scope
+  before showing the overlay; Pending means T07 still owns the card.
+- W22 can call ApplySessionApprovalRule.remove(session_id, rule_id) or the
+  SQLite repository's remove_rule/remove_rule_async. The return value is
+  removed=true only for the first successful delete inside that session.
