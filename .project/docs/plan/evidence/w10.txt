@@ -1,0 +1,77 @@
+W10 evidence: project plan tracks
+
+environment
+node: v24.22.0
+npm: 11.19.1
+python: 3.15.1 (free-threaded build)
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+cwd (client): aconsole_prototype/src/presentation/client
+date: 2026-12-06
+base revision: 547592952b9b1b9675da9d31e0521a42c8a28830
+
+artefacts
+src/presentation/client/src/views/plan_view.ts      git blob 164cfea159eb91d641fc865b2316ae70a75bfcdf
+src/presentation/client/tests/g10/W10.test.ts       git blob 176768d53398486c2f810c300c6761a488bac49e
+src/presentation/client/package-lock.json           git blob f0c5ec9ab7acf3a7b6922dc624181b6c0a60e073
+package-lock.json sha256                            b5d30563d63838677616b21338abe70519731f25df8d8f8aab3395c91c39d25b
+
+implementation
+- renderPlan(plan, focus, root?) accepts the W10 PlanSnapshot and the stable
+  focus id. Without an explicit root it uses #plan, [data-plan], or the body.
+  PlanView binds the same projection to a panel root and keeps the last focus
+  when a newer snapshot is rendered without repeating it.
+- Nodes are normalized once from node_id/node_key/level/status and the
+  parent/replacement/attempt fields. The canonical columns are pending,
+  in_progress, verifying, blocked, failed, done, accepted, superseded, and
+  cancelled, followed by any unknown canonical status. accepted and
+  superseded are separate columns, never folded into done.
+- Every column carries L0 and L1 tracks (plus any deeper level present). Nodes
+  are sorted by stable key and id, so reversing the snapshot nodes or edges
+  does not change the rendered order or the selected node.
+- An accepted card shows its manual outcome, commit OID, and report reference.
+  A superseded card shows "superseded by <key>" and a replacement link carrying
+  data-replacement-for, data-replacement-id, and the stable target key. The
+  graph also projects a replaces edge with data-replacement=true, so the link
+  remains reachable even when the replacement node is in another column.
+- Focus is resolved by stable node_id first and by node_key only as a
+  compatibility fallback. The target gets focus-target/data-focus=true; its
+  ancestors and descendants get focus-branch/data-in-focus=true; branch edges
+  are marked inFocus. A superseded node and its replacement share a branch.
+  An absent focus renders the explicit "Focus: none" state instead of
+  selecting an arbitrary node. Clicking or pressing Enter/Space selects by the
+  same stable id; an unknown id is refused and leaves the focus unchanged.
+- Rendering is O(V + E + sorting) with O(V + E) retained state: adjacency and
+  status/replacement indexes are built once, then the focus walk is linear in
+  the projected graph.
+
+dependency check
+command: npm ci
+result: added 37 packages, audited 38 packages; package-lock.json unchanged
+- The lockfile blob and sha256 above match B10, so the pinned vitest runner and
+  the client dependency tree are reproduced unchanged.
+
+independent test
+command: npm run test -- tests/g10/W10.test.ts
+result: 1 file passed, 4 tests passed
+1. Two tracks with accepted, done, and superseded side by side: the columns
+   and L0/L1 tracks are separate, the accepted card shows its OID/report, the
+   done card does not, and the superseded card exposes a replacement link and
+   a replaces graph edge to L1-B1.
+2. Opening the plan with focus n_a highlights n_a, its L0 ancestor, and its L1
+   descendant only; root->A and A->A2 edges are marked, root->B is not.
+3. Reversing all nodes and edges keeps focusById n_a, the same rendered node
+   order, and the same branch. Focusing the key L1-B resolves to stable id n_b
+   and includes its replacement n_b1 and the replaces edge.
+4. A click on n_a2 selects it by id; an Enter key on n_done moves the focus;
+   view.select("missing") returns false without moving the focused id; an
+   absent render focus produces no target and one Focus: none block.
+
+regression
+command: npm run test
+result: 8 files passed, 43 tests passed
+command: npm run typecheck
+result: passed (tsc --noEmit --strict)
+command: npm run build
+result: passed (vite build, 4 modules transformed)
+command (cwd aconsole_prototype): source ../.venv/bin/activate && python -m pytest tests/acceptance/g10 -q -rA
+result: 9 passed (B09, B10, W01, W02)
