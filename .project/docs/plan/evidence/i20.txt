@@ -1,0 +1,104 @@
+I20 evidence: detect a parallel edit of one vault note
+
+environment
+python: 3.15.1 (free-threading build)
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+cwd: aconsole_prototype
+date: 2026-12-06
+note: every command below ran after `source ../.venv/bin/activate`
+
+artefacts
+src/infrastructure/vault/vault_reconciler.py  git blob c147956a4dd29503ed63beb0114082449b750979
+tests/acceptance/g8/test_i20.py               git blob 5ec0730ee5225bc7f41c819ddce0c4ddf3c7297f
+
+implementation
+- reconcile(base: ContentDigest, local: NoteRevision, remote: NoteRevision)
+  -> ReconcileDecision implements the four I20 branches over immutable digests:
+  local == remote -> unchanged; remote == base -> accept_local;
+  local == base -> accept_remote; both moved from base and differ -> conflict.
+  Identical independent edits therefore converge to unchanged rather than a
+  false conflict.
+- ContentDigest wraps an existing database/base hash or computes a stable
+  SHA-256 from raw note bytes. NoteRevision keeps the exact bytes, its digest,
+  a stable reference (vault path, revision id, or hash), the database-owned
+  plan status, and an optional revision number. Raw bytes/text and mapping or
+  note-like inputs are normalized at the reconcile boundary.
+- ReconcileDecision exposes kind/status/action, content, chosen/selected,
+  local/remote/base digests and references, conflict/unchanged/accepted flags,
+  and the VAULT_SYNC_CONFLICT error. A conflict keeps both NoteRevision objects
+  and both references; content is None because neither side may overwrite the
+  other. conflict_document builds a review-only document with both full texts.
+  reconcile_or_raise is the opt-in exception form and raises the stored typed
+  error without losing the two links.
+- The error is ErrorCode.VAULT_SYNC_CONFLICT with details.base/base_digest,
+  details.local/local_ref, details.remote/remote_ref, both digests, and the
+  ordered references tuple.
+- Managed sections are line-based between the aconsole:managed markers.
+  Backtick and tilde fences (three or more markers, closing fence with only
+  whitespace after it) hide marker-looking user text, so an example marker in
+  a code fence never becomes a generated block boundary. CRLF bytes and all
+  user text are preserved exactly.
+- NoteRevision.user_text, managed_text and managed_body expose the split.
+  The status-looking line is parsed for diagnostics only when no explicit
+  database status was supplied; reconcile never calls an FSM, and an explicit
+  database status always wins. A user-only edit changes no plan status.
+
+independent test
+command: python -m pytest tests/acceptance/g8/test_i20.py -q
+result: 6 passed in 0.15s
+
+1. The base fixture contains CRLF frontmatter, user text and one managed block.
+   The vault side appends a user paragraph; the DB side rewrites the managed
+   block and changes the database status. reconcile returns conflict, content
+   is None, both full revisions are byte-identical to the inputs, and the
+   references are the vault path and db revision id.
+2. The conflict error is VAULT_SYNC_CONFLICT with both refs, both digests, and
+   the base digest. raise_if_conflict raises exactly that typed error. The
+   diagnostic conflict document contains both edited texts and both links.
+3. local == remote is unchanged even when both independent edits are new
+   relative to base and have different references. The chosen content is the
+   converged text.
+4. Exactly one edited side is accepted: vault-only gives accept_local and
+   keeps CRLF plus the base managed block; DB-only gives accept_remote and
+   keeps the base user paragraph while taking the new managed block/status.
+5. A user-only edit with a fenced example of both managed markers keeps the
+   database plan status in_progress and status_changed false. The fenced marker
+   stays in user_text; only the real managed block appears in managed_text.
+   A status-looking line in the note is visible to diagnostics but does not
+   trigger any transition.
+6. Raw bytes and mapping inputs are normalized; reconcile_or_raise returns a
+   non-conflict decision normally and raises on the conflicting pair.
+
+regression
+command: python -m pytest -o addopts="" tests/acceptance/g8
+result: 74 passed in 9.45s
+command: python -m pytest -o addopts="" tests/acceptance
+result: 564 passed, 1 warning in 60.53s (known sqlcipher3 GIL warning)
+command: PYTHON_GIL=0 python -m pytest -o addopts="" tests
+result: 617 passed, 1 failed in 75.02s
+        The only failure is the pre-existing release E0 isolation check
+        test_e0_starts_without_project_and_creates_no_e1_e3_resources:
+        earlier tests in the same process already imported E1/E3 modules.
+        The same file passes in isolation:
+        PYTHON_GIL=0 python -m pytest -o addopts="" tests/release/test_g1_kernel.py
+        result: 5 passed in 0.95s
+command: python -m ruff check src/infrastructure/vault/vault_reconciler.py
+         tests/acceptance/g8/test_i20.py
+result: All checks passed
+command: python -m ruff format --check src/infrastructure/vault/vault_reconciler.py
+         tests/acceptance/g8/test_i20.py
+result: 2 files already formatted
+command: python -m basedpyright src/infrastructure/vault/vault_reconciler.py
+         tests/acceptance/g8/test_i20.py
+result: 0 errors, 0 warnings, 0 notes
+command: lint-imports
+result: Contracts: 2 kept, 0 broken.
+
+handoff
+- I21 can treat a non-None, non-conflict content/revision as the accepted owner
+  state and use the conflict references/digests to suppress only exact echoes.
+- I25 can write decision.content for an accepted side and, on conflict, persist
+  local.content and remote.content under their distinct references without
+  losing either file.
+- G8 can assert both revisions are retained and VAULT_SYNC_CONFLICT is visible
+  while the plan status still comes from the database, not from the note line.
