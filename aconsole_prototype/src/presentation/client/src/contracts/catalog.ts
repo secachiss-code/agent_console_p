@@ -25,6 +25,11 @@ export const liveRpcMethods = [
   "node.approveVerifying",
   "approval.decide",
   "stream.subscribe",
+  "approval.release",
+  "pty.create",
+  "pty.resize",
+  "pty.subscribe",
+  "pty.stop",
 ] as const;
 
 export type LiveRpcMethod = (typeof liveRpcMethods)[number];

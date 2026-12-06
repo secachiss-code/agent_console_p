@@ -27,6 +27,11 @@ class RpcCatalog:
         "node.approveVerifying",
         "approval.decide",
         "stream.subscribe",
+        "approval.release",
+        "pty.create",
+        "pty.resize",
+        "pty.subscribe",
+        "pty.stop",
     )
     DEAD: tuple[str, ...] = (
         "git/operation",
