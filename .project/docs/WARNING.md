@@ -53,7 +53,17 @@ python scripts/check_granularity.py 2>&1 \
 
 Полный `python -m pytest -q` из `aconsole_prototype/` не является чистым прогоном release-ворот: `tests/release/test_g1_kernel.py` выполняется в том же процессе после acceptance-тестов. Загрузка `sqlcipher3._sqlite3` (а также tree-sitter без `PYTHON_GIL=0`) включает GIL с предупреждением интерпретатора, поэтому `test_gil_is_disabled_for_the_kernel_gate` падает на проверке `sys._is_gil_enabled() is False`. Дополнительно E0-тест видит уже импортированные acceptance-кодом модули E1–E3, например `infrastructure.persistence.sqlite_writer_thread`, и падает на `loaded == ()`. Это загрязнение общего процесса, а не регрессия отдельной карточки.
 
-Для приёмки карточки запускать acceptance отдельно: `python -m pytest tests/acceptance` на ревизии `17ef80c` даёт `451 passed` (ожидаемое предупреждение sqlcipher3 о GIL). Release G1 проверять в отдельном процессе в CI-профиле с `PYTHON_GIL=0`; обычный полный прогон в текущем окружении сохраняет эти два падения.
+То же ограничение действует и для всего каталога `tests/release` в одном процессе: release-модули G2/G3/G6/G9 сами импортируют E1-модули и/или поднимают SQLCipher до проверки G1. Прогон `python -m pytest tests/release -q -o addopts=''` после появления G3 даёт два падения G1 (`sys._is_gil_enabled()` и `loaded == ()`), хотя целевая команда G3 остаётся зелёной. Для приёмки карточки запускать acceptance отдельно: `python -m pytest tests/acceptance` на ревизии `17ef80c` даёт `451 passed` (ожидаемое предупреждение sqlcipher3 о GIL). Release G1 проверять в отдельном процессе в CI-профиле с `PYTHON_GIL=0`; обычный полный прогон в текущем окружении сохраняет эти два падения.
+
+### G3: resync на простаивающем соединении
+
+Ворота G3 на кандидате `b539910235dfdfbce480b00d32534159813ef670` зелёные: `164 passed`, включая `tests/acceptance/g3` и `tests/release/test_g3_protocols.py`. Однако доказательство W01 в сквозном тесте построено на реальном переполнении PTY-очереди (`pty_capacity=2`), а не на прямом `WsGateway.publish_resync()`. Прямой вызов на уже простаивающем WebSocket не доставил `events.resync` за 5 секунд: `request_resync()` поднимает `_wakeup`, но `BoundedFrameQueues.next()` просыпается, очищает событие и снова засыпает, потому что проверяет только очереди кадров, а не `_resync_reason`. Уведомление уходит только после следующего control/PTY кадра, когда send loop снова вызывает `_announce_resync_once()`.
+
+Практические границы:
+
+- штатное доказательство resync — переполнение очереди или другой реальный кадр, после которого send loop вызывает `_announce_resync_once()`;
+- если `publish_resync()` нужен как самостоятельный сигнал, сначала исправить пробуждение/возврат `BoundedFrameQueues.next()` и добавить отдельный тест;
+- текущий G3-отчёт не считает прямой `publish_resync()` подтверждённым; W01 подтверждён через `pty_overflow` в `.project/docs/plan/evidence/g3-provenance.json`.
 
 ### G9: live CLI и изоляция
 
