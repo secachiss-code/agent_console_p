@@ -1,0 +1,66 @@
+W03 evidence: match an RPC response with its request
+
+environment
+node: v24.22.0
+npm: 11.19.1
+python: 3.15.1 (free-threaded build)
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+cwd: aconsole_prototype/src/presentation/client
+date: 2026-12-06
+base revision: 3a83430
+
+artefacts
+src/presentation/client/src/transport/ws_client.ts     git blob aba3f0d61a5b8449e292398b3751ab0b3ab4166a
+src/presentation/client/tests/g10/W03.test.ts          git blob 6ba725b5a5e5610567e9975e2ba711173bfa6b0b
+src/presentation/client/package-lock.json              git blob f0c5ec9ab7acf3a7b6922dc624181b6c0a60e073
+package-lock.json sha256                                 b5d30563d63838677616b21338abe70519731f25df8d8f8aab3395c91c39d25b
+
+implementation
+- WsClient.request is now generic over LiveRpcMethod: request<M>(method: M,
+  params: Params<M>): Promise<Result<M>>. Method parameters use the checked-in
+  command DTOs; app.snapshot has a typed SnapshotEnvelope result, other methods
+  remain unknown until their consumers add result types.
+- Every request keeps the monotonic numeric JSON-RPC id and inserts its pending
+  record and timeout before socket.send. A synchronous send failure settles the
+  same record, clears its timer, and rejects its promise.
+- Responses are parsed once, notifications and malformed frames are ignored,
+  and an id is resolved only against the generation of the socket that received
+  it. settle() deletes the entry, clears the timer, and either resolves the
+  result or rejects with the response error on that same promise.
+- connect() advances socketGeneration and rejects work left on a replaced
+  socket. close and socket error reject the remaining generation. dispose
+  rejects all promises of the closed generation and closes the socket.
+  Duplicate, unknown, and previous-socket responses do not change pending work.
+- Responses are handled in O(1) map operations; memory is O(inflight). A full
+  close/dispose rejection is O(inflight).
+
+dependency check
+command: npm ci
+result: added 37 packages, audited 38 packages in 4s
+- package-lock.json was unchanged (sha256 above). B10 regression reruns npm ci
+  in a temporary directory and confirms both test runners are installed.
+
+independent test
+command: npm run test -- tests/g10/W03.test.ts
+result: 1 file passed, 8 tests passed
+1. Replies arrive 2 then 1; each promise receives its own result and pending is
+   empty.
+2. Replies arrive 2 then 1, followed by duplicate 2 and unknown 999; both
+   promises keep their values and no entry remains.
+3. An error response rejects only the request with that id; the other request
+   still resolves.
+4. Disconnect rejects every remaining wait and empties the table.
+5. A 50 ms fake-clock timeout removes only the expired request; a later reply
+   cannot revive it.
+6. A throwing socket.send rejects the request and removes its pending record.
+7. A late response from the previous socket is ignored after reconnect; the
+   current socket still resolves the live request.
+8. dispose rejects in-flight work and later requests fail as not open.
+
+regression
+command: npm run test
+result: 1 file passed, 8 tests passed
+command: npm run typecheck
+result: passed (tsc --noEmit --strict)
+command: source ../.venv/bin/activate && python -m pytest tests/acceptance/g10 -q -rA
+result: 9 passed (B09, B10, W01, W02)
