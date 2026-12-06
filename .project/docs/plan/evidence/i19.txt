@@ -1,0 +1,84 @@
+I19 evidence: export the L0 lanes and L1 cards as a stable JSON Canvas
+
+environment
+python: 3.15.1 (free-threading build)
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+cwd: aconsole_prototype
+date: 2026-12-06
+
+artefacts
+src/infrastructure/vault/__init__.py         git blob 2a13033a90cd915569f7955dbf949447d5bcbead
+src/infrastructure/vault/canvas_exporter.py  git blob f37c16e0f27df63bc6887fe088563dd8902477c3
+tests/acceptance/g8/test_i19.py              git blob 19b602c36e09060039b595c370f15c10702b8181
+
+implementation
+- render_canvas(graph: CanvasGraph) -> bytes accepts CanvasNode/CanvasEdge
+  values, mappings, tuples, DraftGraph-like objects, and PlanAggregate
+  nodes/edges directly. It returns UTF-8 JSON with one trailing newline.
+- CanvasGraph keeps only level 0 and level 1 vertices. A level 2 attempt is
+  execution history and is filtered before ids, aliases, layers, or edges are
+  built. The optional attempts argument is discarded for the same reason.
+- The Canvas node id is the stable graph key. A stored node_id is kept only as
+  an edge alias, so PlanEdge rows that reference database ids still resolve to
+  the stable key. Duplicate visible keys are refused as INVALID_PARAMS with
+  details.check=duplicate_node_key before serialization.
+- L1 cards are layered by the existing Kahn kernel over visible L1 edges.
+  Within a lane and layer cards are sorted by key. L0 lanes are sorted by their
+  first layer and key, and each lane is a JSON Canvas group that encloses its
+  L1 children. L1 cards without a lane are placed in a deterministic trailing
+  block. Coordinates are a pure function of the sorted graph, not of input
+  order or the current attempt cursor.
+- Edges are resolved through both keys and stored node ids. Edges to filtered
+  L2 vertices and edges with an unknown endpoint are dropped. Remaining edges
+  are deduplicated by (source, target, kind), sorted by that tuple, and use
+  deterministic ids such as edg_a_b. Endpoints are always Canvas node keys.
+- L0 groups use type=group and label. L1 cards use type=text and text, or
+  type=file and file when a note path is supplied. JSON encoding uses
+  ensure_ascii=False, so Cyrillic stays UTF-8 while quotes, backslashes,
+  newlines, and control characters follow JSON escaping rules.
+
+independent test
+command: python -m pytest tests/acceptance/g8/test_i19.py -q
+result: 6 passed in 0.07s (junit: tests=6, failures=0, errors=0)
+
+1. The g1:a->b fixture plus the parallel g2:c lane is exported twice. The two
+   byte strings and their SHA-256 digests are equal, the document ends with
+   exactly one newline, and node ids are the stable keys g1, g2, a, c, b.
+2. a and c share the left column with the same x, b is in a later column, and
+   the only edge is a->b with fromNode/toNode equal to the stable ids.
+3. Reversing the input node and edge order produces identical bytes and an
+   identical decoded document; the parallel lane keeps the same columns.
+4. An L2 node, an edge into it, and a dangling edge are all absent. The dirty
+   export is byte-identical to the clean one and every remaining endpoint is a
+   visible node id. The L2 display name never appears in the UTF-8 payload.
+5. A display name containing a quote, a backslash, a newline, and Cyrillic
+   roundtrips through json.loads; the payload contains JSON escapes for the
+   quote and newline and raw UTF-8 bytes for the Cyrillic text.
+6. A PlanAggregate with node_key/node_id pairs and PlanEdge rows using stored
+   ids exports the stable keys G8-style and resolves a->b by the stored ids.
+   Duplicate Canvas keys are refused before any serialization work.
+
+regression
+command: python -m pytest tests/acceptance/g8 -q
+result: 61 passed in 6.22s
+command: python -m pytest tests/acceptance -q
+result: 541 passed, 0 skipped in 53.59s (known sqlcipher3 GIL warning)
+command: python -m ruff check src/infrastructure/vault/canvas_exporter.py
+         tests/acceptance/g8/test_i19.py
+result: All checks passed
+command: python -m ruff format --check src/infrastructure/vault/canvas_exporter.py
+         tests/acceptance/g8/test_i19.py
+result: 2 files already formatted
+command: python -m basedpyright src/infrastructure/vault/canvas_exporter.py
+         tests/acceptance/g8/test_i19.py
+result: 0 errors, 0 warnings, 0 notes
+command: lint-imports
+result: Contracts: 2 kept, 0 broken.
+
+handoff
+- I20 can compare the bytes of one export with the bytes found on disk without
+  the digest changing because of input order or L2 cursor movement.
+- I21 can remember the exact bytes/digest of this export and suppress the echo
+  of its own write.
+- G8 can use the Canvas document as the stable L0/L1 graph while L2 statuses
+  and attempts remain an application-only view.
