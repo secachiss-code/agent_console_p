@@ -1,0 +1,74 @@
+W04 evidence: apply a snapshot without losing local state
+
+environment
+node: v24.22.0
+npm: 11.19.1
+python: 3.15.1 (free-threaded build)
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+cwd: aconsole_prototype/src/presentation/client
+date: 2026-12-06
+base revision: 87b2ea3c2c0ef3466689d8f7670aeb45044886be
+
+artefacts
+src/presentation/client/src/store/session_store.ts     git blob e272dd39f2d1aa506802241be5cad9795e7a18d0
+src/presentation/client/tests/g10/W04.test.ts          git blob 2b234b99bf94c53f973cf78323459c62e5c5e081
+src/presentation/client/package-lock.json              git blob f0c5ec9ab7acf3a7b6922dc624181b6c0a60e073
+package-lock.json sha256                                 b5d30563d63838677616b21338abe70519731f25df8d8f8aab3395c91c39d25b
+
+implementation
+- SessionStore keeps server rows and the accepted watermark per project.
+  applySnapshot replaces the rows for one project, records epoch+seq, and
+  retires the previous epoch. A same-epoch snapshot at or below the watermark
+  is rejected; a snapshot from a retired epoch is rejected; a snapshot carrying
+  a new epoch is accepted even at seq 0.
+- applyDelta accepts only seq = watermark.seq + 1. A lower seq is stale, an
+  equal seq is a duplicate, and a future seq is a gap. None of these mutate
+  rows or advance the cursor. Gap and missing-snapshot outcomes set
+  requiresResync for W05. A body epoch must match the accepted epoch, and a
+  body project_id must match the active project.
+- The snapshot rows and watermark change together in one synchronous method.
+  A session update event changes only the row named by its stable session id.
+  Unknown event types still advance the accepted cursor without inventing a
+  session.
+- Active selection stores project+session. It survives a snapshot only when
+  the same project still contains that id; a project switch or a vanished row
+  clears it. Drafts live in Map<projectId, Map<sessionId, text>> and are never
+  touched by snapshots, deltas, or project switches. Colliding session ids in
+  two projects therefore keep separate drafts and separate watermarks.
+- replace/list remain available for local fixtures; replace intentionally does
+  not mint a watermark. All accepted operations are O(N) for a snapshot and
+  O(1) map work plus body parsing for a delta; memory is O(N+K).
+
+dependency check
+command: npm ci
+result: added 37 packages, audited 38 packages in 2s
+- package-lock.json was unchanged (sha256 above). B10 regression confirmed the
+  pinned vitest runner after a clean install.
+
+independent test
+command: npm run test -- tests/g10/W04.test.ts
+result: 1 file passed, 7 tests passed
+1. A newer snapshot replaces titles and adds a row while the active id and its
+   draft text survive.
+2. Snapshot seq 10, stale snapshot/delta seq 9, gap seq 13, applied seq 11, a
+   stale snapshot after seq 11, then a new epoch at seq 0 and its seq 1. The
+   cursor only moves forward; the old epoch snapshot is retired.
+3. A duplicate delta does not replay its body: the first title remains.
+4. A delta before any snapshot needs resync. Foreign project and wrong epoch
+   deltas are rejected; the owned delta then applies.
+5. Projects A and B both contain session id s. Draft A and draft B stay
+   separate, switching projects clears the active id, and each project keeps
+   its own cursor. Returning to A restores its row and A's draft only.
+6. A snapshot that drops the active session clears selection but preserves its
+   draft; deleting the last session does the same.
+7. replace/list still serve local fixtures and do not create a watermark.
+
+regression
+command: npm run test
+result: 2 files passed, 15 tests passed
+command: npm run typecheck
+result: passed (tsc --noEmit --strict)
+command: npm run build
+result: passed (vite build, 4 modules transformed)
+command: source ../.venv/bin/activate && python -m pytest tests/acceptance/g10 -q -rA
+result: 9 passed (B09, B10, W01, W02)
