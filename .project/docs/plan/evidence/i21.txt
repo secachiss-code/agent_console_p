@@ -1,0 +1,90 @@
+I21 evidence: suppress repeated processing of the daemon's own vault export
+
+environment
+python: 3.15.1 (free-threading build)
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+cwd: aconsole_prototype
+date: 2026-12-06
+note: every command below ran after `source ../.venv/bin/activate`
+
+artefacts
+src/infrastructure/vault/vault_watcher.py  git blob dd6409bd256bbd97eba46a9bbd471dc3d4755abe
+src/infrastructure/vault/vault_writer.py   git blob 66c9c671a743662210ec9438502d580ca473270f
+tests/acceptance/g8/test_i21.py            git blob 5f8b96561f768e59083a565043bec311efa135d5
+
+implementation
+- VaultWatcher.on_change(path: Path) -> ObservedChange | None reads the current
+  note bytes on every notification. It computes ContentDigest.of(bytes), then
+  looks up the exact (canonical path, digest) pair in the export registry.
+- ExportEchoRegistry keeps canonical path -> bounded set of exported digests.
+  A matching pair is an echo and returns None; the entry stays present for the
+  whole window, so a burst of identical export notifications is suppressed.
+  Entries expire after window_seconds (default 30 s), and both the number of
+  paths and the number of digests per path are capped, so memory is
+  O(pending paths) rather than O(notifications).
+- A different external digest is emitted once as ObservedChange(path, digest,
+  content, previous_digest, canonical_path, revision). The watcher remembers
+  the last observed digest per canonical path, so further notifications for the
+  same external bytes are collapsed. The stale export entries for that path are
+  removed when the external event is emitted.
+- If an echo window expires, the same bytes can be observed once instead of
+  being suppressed forever. The echo flag is tracked separately from the last
+  external digest so expiry does not poison the burst state.
+- A key is always the canonical path plus the digest, so the same digest on a
+  different note is not suppressed by another note's export.
+- An optional reconciler/sink callback receives the emitted ObservedChange
+  exactly once; async callbacks are awaited. Its non-None return value is
+  attached as ObservedChange.decision. Path/digest callbacks and observer
+  objects with observe/on_change methods are accepted too.
+- I25 now calls remember_export after a successful replace. The watcher
+  registers its registry in a weak fan-out set, so exports made through
+  replace_note or replace_from_unique_sibling are remembered by every live
+  watcher registry, including a custom registry passed to VaultWatcher.
+- VaultWatcher.close/aclose/stop clear the burst state so B05 can shut the
+  watcher down without touching files or the writer lock.
+
+independent test
+command: python -m pytest tests/acceptance/g8/test_i21.py -q
+result: 4 passed in 0.07s
+
+1. A CRLF note is exported through I25 with the new managed block. Two watcher
+   notifications carrying the exported digest return None; the reconcile
+   callback was not called. A user then appends one line outside the managed
+   block. The first external notification returns ObservedChange with the new
+   digest/content and previous_digest equal to the export; the next identical
+   notification returns None. processed_count is exactly 1 and the callback
+   received exactly the one external event.
+2. The same exported digest is placed on a second path. The first path's
+   export suppresses only that path. The second path returns ObservedChange for
+   the same digest, proving the registry key is not digest-only.
+3. A fake clock advances exactly to the end of the five-second export window.
+   The next notification for the same bytes is observed once; the echo does not
+   suppress the digest forever.
+4. Three concurrent notifications for one external edit produce exactly one
+   ObservedChange and two suppressed notifications.
+
+regression
+command: python -m pytest -o addopts="" tests/acceptance/g8 -q
+result: 87 passed in 9.39s
+command: python -m pytest -o addopts="" tests/acceptance -q
+result: 677 passed, 1 warning in 61.78s (known sqlcipher3 GIL warning)
+command: PYTHON_GIL=0 python -m pytest -o addopts="" tests/acceptance/g8/test_i21.py -q
+result: 4 passed in 0.07s
+command: python -m ruff check src/infrastructure/vault/vault_watcher.py
+         src/infrastructure/vault/vault_writer.py tests/acceptance/g8/test_i21.py
+result: All checks passed
+command: python -m ruff format --check src/infrastructure/vault/vault_watcher.py
+         src/infrastructure/vault/vault_writer.py tests/acceptance/g8/test_i21.py
+result: 3 files already formatted
+command: python -m basedpyright src/infrastructure/vault/vault_watcher.py
+         src/infrastructure/vault/vault_writer.py tests/acceptance/g8/test_i21.py
+result: 0 errors, 0 warnings, 0 notes
+command: lint-imports
+result: Contracts: 2 kept, 0 broken.
+
+handoff
+- B05 can stop the watcher through close/aclose/stop and then release the
+  writer; no watcher file handle or background task is created by this adapter.
+- G8 can assert that two export notifications are suppressed, the next external
+  digest reaches reconciliation once, and an equal digest on another path is
+  not hidden by the first path's key.

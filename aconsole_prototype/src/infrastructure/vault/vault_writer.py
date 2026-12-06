@@ -260,6 +260,8 @@ def replace_note(
 
     with path_lock(target):
         outcome = _replace_locked(target, expected_digest, replacement)
+    if outcome.kind is WriteKind.REPLACED:
+        _remember_export(target, outcome.actual)
     if raise_on_conflict:
         outcome.raise_if_conflict()
     return outcome
@@ -342,6 +344,7 @@ def replace_from_unique_sibling(
         _fsync_directory(path.parent)
     finally:
         _unlink_quiet(temp)
+    _remember_export(path, ContentDigest.of(replacement))
 
 
 @contextmanager
@@ -518,6 +521,15 @@ def _unlink_quiet(path: Path) -> None:
         return
     except OSError:
         return
+
+
+def _remember_export(path: Path, digest: ContentDigest | None) -> None:
+    """Tell I21 which bytes this adapter has just written."""
+    if digest is None:
+        return
+    from infrastructure.vault.vault_watcher import remember_export
+
+    _ = remember_export(path, digest)
 
 
 def _as_digest(value: object) -> ContentDigest:
