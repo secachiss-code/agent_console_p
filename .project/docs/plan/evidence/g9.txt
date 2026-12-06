@@ -1,0 +1,160 @@
+G9 PTY and CLI adapter gate report
+base revision: 72d1af0a04f63726cd38259d942bcc2bc7a2ea3c (main)
+candidate tree: 20ea5b69108b9204a2bfea06043aaac0d22a3a10
+build id: 20ea5b69108b9204a2bfea06043aaac0d22a3a10
+tree scope: HEAD plus aconsole_prototype/tests/release/test_g9_pty.py;
+            .project documentation and evidence files are outside the
+            candidate tree
+p02 test blob: 10ab4fc324094cff5f2482921433d3099e05b5b0
+gate test blob: 00853ef036cd30c9f22cf82f20a3cbe8ccb7298e
+cwd: aconsole_prototype
+date: 2026-12-06
+
+environment
+python: 3.15.1 free-threading build (Clang 23.1.3), Py_GIL_DISABLED=1
+parent GIL enabled: false
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+platform: Linux 7.0.0-38-generic
+pytest: 9.2.0
+pytest-run-parallel: 0.10.0
+bubblewrap: unavailable (/usr/bin/bwrap and /bin/bwrap absent)
+browser/CLI wrappers: distrobox-enter reports a missing container manager;
+            the three wrapper commands therefore exit nonzero.  The
+            installed direct CLI binaries were discovered and used instead.
+CLI versions observed live:
+  claude   2.1.337 (Claude Code)
+           /home/sas/.containers/containers/agent-claude/.npm-global/
+           lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe
+  codex    codex-cli 0.174.0
+           /home/sas/.containers/containers/agent-codex/.npm-global/
+           lib/node_modules/@openai/codex/node_modules/
+           @openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/bin/codex
+  opencode opencode v2.4.5
+           /home/sas/.containers/containers/agent-opencode/
+           .npm-global/lib/node_modules/@opencode/cli/bin/opencode.exe
+  cursor   2026.12.02-5c6ebdc
+           /home/sas/.containers/containers/agent-cursor/.local/share/
+           cursor-agent/versions/2026.12.02-5c6ebdc/cursor-agent
+recorded fixture source versions:
+  claude 2.1.309, codex 0.164.0/0.166.0, opencode 2.1.2,
+  cursor 2026.11.05
+
+gate commands
+source ../.venv/bin/activate
+G9_TREE_ID=20ea5b69108b9204a2bfea06043aaac0d22a3a10 \
+G9_BUILD_ID=20ea5b69108b9204a2bfea06043aaac0d22a3a10 \
+G9_EVIDENCE_DIR=/tmp/opencode/g9-exact \
+  python -m pytest tests/acceptance/g9 tests/release/test_g9_pty.py -q
+exit: 0
+
+same candidate with the outer -q addopts removed for the count
+G9_TREE_ID=20ea5b69108b9204a2bfea06043aaac0d22a3a10 \
+G9_BUILD_ID=20ea5b69108b9204a2bfea06043aaac0d22a3a10 \
+G9_EVIDENCE_DIR=/tmp/opencode/g9-final \
+  python -m pytest tests/acceptance/g9 tests/release/test_g9_pty.py -q \
+  -o addopts=''
+exit: 0
+result: 71 passed in 3.20s (70 acceptance + 1 release)
+evidence: .project/docs/plan/evidence/g9-provenance.json
+          (copied from /tmp/opencode/g9-final/g9_provenance.json)
+
+static checks for the new files
+ruff check tests/acceptance/g9/test_p02.py tests/release/test_g9_pty.py:
+  exit 0, All checks passed
+ruff format --check tests/acceptance/g9/test_p02.py \
+  tests/release/test_g9_pty.py: exit 0, already formatted
+basedpyright tests/acceptance/g9/test_p02.py \
+  tests/release/test_g9_pty.py: exit 0, 0 errors, 0 warnings
+
+real Linux PTY
+helper output: 65 raw bytes, sha256
+  7f2f4ad68b2bcc21eae7f14abdbe1a4dc2ed725e805ca88f2e3c3597228c139e
+marker payload: ACONSOLE_G9_RAW: NUL, ESC[31m, UTF-8 "Привет", 0xff, CRLF
+marker present: true
+EOF marker present: true
+history: 65 bytes, byte-identical to the delivered raw chunks
+binary frame: 1 frame, 17-byte header + 65-byte payload, UUID
+  00112233-4455-6677-8899-aabbccddeeff
+frame payload bytes: 65; payload equals helper output
+wire sample:
+  0100112233445566778899aabbccddeeff
+  41434f4e534f4c455f47395f5241573a001b5b33316d
+  d09fd180d0b8d0b2d0b5d182ff0d0a
+resize request: cols=100 rows=40; child read TIOCGWINSZ 40x100
+exit code: 0; child reaped: true; master closed: true
+
+fake clock and limits
+history capacity: 2097152 bytes (2 MiB)
+after A 1 MiB + B 2 MiB + C 1 byte: 2097152 bytes
+last byte: 0x43 ("C"); last A evicted: true
+oversized 2 MiB + 7 chunk retained exactly 2 MiB
+32 KiB push: first frame immediate, 32768 payload bytes
+1-byte tail: not emitted at 15999 us, emitted at 16000 us
+flush moment: 16000 us (16 ms)
+Unicode/ANSI split at every byte on the semantic path:
+  identical items, visible lines "Привет мир" and "ещё"
+raw PTY bytes remain the xterm source on the semantic path
+
+reconnect and PTY lifetime
+subscriber one received RECONNECT_ONE, then disconnected
+process stayed alive while the subscriber was absent
+subscriber two received RECONNECT_TWO
+subscriber three received history RECONNECT_ONE and RECONNECT_TWO
+  exactly once, then RECONNECT_THREE
+after all subscribers disconnected the child was still alive
+stop exit code: -15 (SIGTERM); child reaped: true
+master descriptor closed: true; registry entry removed
+
+recorded CLI fixtures (local replay)
+claude: 6 events -> states idle, working, waiting_approval, working, idle;
+  one unknown-event fallback; cleaned capture -> working,
+  waiting_approval, working, idle; statusline 12.5% / 43.0% at
+  1793317107000 / 1793784697000 ms
+codex: rollout -> rate_limit, rate_limit, rate_limit, command_end;
+  structured exit_code 7; unfinished tail {"cut": remains until its LF;
+  first batch [{"ok":true}], second [{"cut":1}]; repeat read emits nothing;
+  rotation emits {"fresh":true} and {"next":2} once; concatenated zstd
+  emits the same two lines once; adapter replay count 0
+opencode: 9 SSE lines -> working, waiting_approval, working, idle;
+  malformed line skipped; child p1/p2 permissions keep waiting_approval
+  until the last reply; child completion does not finish the root;
+  pending after replies: none
+cursor: 3 screen chunks -> lines "Approve action? [y/N]", "y", "Done";
+  states waiting_approval, idle; every-byte split gives identical items;
+  last visible line "Done"; capability mode native_only;
+  auto-allow refused before a profile starts
+
+live profile launch (all required profiles)
+Launch path: AgentLauncher -> PtyManager -> PtySession with the real CLI
+and argv (<cli>, --version).  Required profiles: claude, codex, opencode,
+cursor.  Missing required profiles: none.
+claude   status passed, exit 0, reaped, history 23 bytes,
+         capabilities hooks/pty/statusline/stream_json
+codex    status passed, exit 0, reaped, history 252 bytes,
+         capabilities hooks/pty/rollout
+opencode status passed, exit 0, reaped, history 41 bytes,
+         capabilities permission_requests/pty/sse
+cursor   status passed, exit 0, reaped, history 109 bytes,
+         capabilities native_approval/pty/screen
+per-profile observed env:
+  HOME=<temporary per-profile home>, PATH=/usr/bin:/bin,
+  TERM=xterm-256color, ACONSOLE_TAB_ID=tab_g9_<profile>
+Agent target plan: cwd /work, worktree mounted rw at /work, no extra
+runtime mounts, private_network=true, base env HOME=/home/aconsole,
+PATH=/usr/bin, LC_ALL=C.
+Observed target probe in this host: cwd is the fixture worktree, HOME is
+the temporary fixture home, network is the host namespace, and /work is
+not mounted.  This live lane therefore proves the public launch, version,
+environment allowlist, output, exit, and reap path on the real installed
+CLIs; mount/network namespace enforcement was not observed because
+bubblewrap and its runtime image are absent in this environment.  The
+isolation lane itself is covered by the G4 gate.
+
+status
+POSITIVE for G9 on candidate tree 20ea5b69108b9204a2bfea06043aaac0d22a3a10:
+71/71 gate tests passed and all four required CLI profiles launched,
+exited 0, and were reaped.  Environment caveat: the live CLI wrappers
+cannot use distrobox here (no container manager), so the directly
+installed CLI binaries were used; bubblewrap is unavailable, so the live
+mount/network namespace observation is local-subprocess rather than the
+deployment sandbox.  No mandatory profile is missing.
