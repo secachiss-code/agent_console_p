@@ -1,0 +1,101 @@
+W13 evidence: token usage aggregates
+
+environment
+node: v24.22.0
+npm: 11.19.1
+python: 3.15.1
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+cwd (client): aconsole_prototype/src/presentation/client
+date: 2026-12-07
+base revision: e9589e634ba27a51615b0280ceea76554ad07965
+
+artefacts
+src/presentation/client/src/views/token_view.ts       git blob 0fe1d94e2ec5cb8b5c3dbe05cd72d2e4390c9f13
+src/presentation/client/tests/g10/W13.test.ts         git blob fde09cf4f2a71541da520178aa1a199cb4c2b2dc
+src/presentation/client/package-lock.json             git blob f0c5ec9ab7acf3a7b6922dc624181b6c0a60e073
+package-lock.json sha256                              b5d30563d63838677616b21338abe70519731f25df8d8f8aab3395c91c39d25b
+
+implementation
+- renderUsage(query, usage, root?) is the W13 entry point. UsageView binds the
+  same operation to a panel root. renderUsage also accepts the card snippet
+  form renderUsage(snapshot.usageByProvider, root?) for a provider-keyed map, an
+  array of totals, or a totals object carrying byProject/bySession/byProvider/
+  byPeriod collections. The one-argument form detects the dimension from the
+  data instead of inventing one.
+- select(query) starts one request and returns a monotonic token with the
+  normalized project/session/provider/period filter, dimension, generation, and
+  queryKey. showUsage(token, usage) refuses before DOM work when the token is
+  malformed, its generation is older than the current one, the same generation
+  names another filter, the response names a foreign project, or the row is
+  unconfirmed/stale. selectDimension keeps the current filters and starts the
+  next generation. renderUsage is the direct renderer for an already-current
+  response; an explicit older generation is still refused.
+- Slices are kept apart. A provider, session, project, or period row is a
+  server aggregate rendered verbatim: counters and explicit total_tokens win
+  over locally recomputed totals. Two provider slices are never added into a
+  project row, and a mixed response is narrowed to the selected project/session/
+  provider/period before display. A response containing only a foreign project
+  is refused as foreign-project and the previous image is left intact.
+- The cache read share is taken from cache_read_pct/cache_read_percent when the
+  server supplies it. Otherwise it follows D16: cache_read * 100 / fresh_input,
+  rounded to two decimals. fresh_input=0 has no defined share and renders an em
+  dash with an empty raw value, never 0%. The control fixture 100/25 renders
+  100 fresh input tokens and 25%.
+- Absent data, an empty collection, or a zero-counter row produces the explicit
+  usage-empty state with data-empty=true and the text "No token usage for this
+  scope." It clears only on an accepted confirmed response.
+- Every rendered row carries the dimension, key, project/session/provider/
+  period, all counters, cache read share, and total counters in data attributes
+  and child usage-metric rows. The active dimension is marked with the
+  usage-dimension.active class. Rendering is O(N) over the response rows with
+  O(N) created DOM; retained state is the selected token and accepted rows.
+
+dependency check
+command: npm ci
+result: added 37 packages, audited 38 packages; package-lock.json unchanged
+- The lockfile blob and sha256 above match B10. npm ci reproduced the pinned
+  vitest 5.1.2 tree without touching the lockfile. The audit report still names
+  the pre-existing high-severity transitive advisory; no dependency changed.
+
+independent test
+command: npm run test -- tests/g10/W13.test.ts
+result: 1 file passed, 9 tests passed
+1. Provider slice for project alpha: two agents, claude 100/25 and codex 80/8.
+   The claude row shows fresh input 100, cache read 25, cache read share 25%,
+   events, MCP, and cost. The slice sums are 180 fresh and 33 cache reads.
+2. Switching to the session slice yields the same two sessions and the same
+   sums, with 25% still read from the claude-session counters. Switching to the
+   project slice shows alpha's 280 total tokens and beta's 1260 separately.
+   Switching to the period slice shows W49 alpha and W50 beta separately.
+3. A provider request is selected, then a project request. The project response
+   is rendered first; the late provider response is refused as stale-filter, the
+   previous root key, project id, and text remain unchanged, and the visible
+   total stays beta's 1260.
+4. A foreign alpha response against selected beta is refused as foreign-project
+   and does not add alpha's 280 or 180 counters. A mixed alpha+beta response is
+   narrowed to beta: one slice, 950 fresh, 90 cache reads, 1260 total tokens.
+5. A row with total_tokens=999 and counters 100+25+1 renders 999, proving the
+   server total is not re-summed; total input is derived as 125 only because the
+   server omitted it. A zero-denominator row renders an em dash, not 0%.
+6. The explicit empty state has no slices, contains "No token usage for this
+   scope.", and is replaced only by the next accepted confirmed response.
+7. The one-argument usageByProvider snippet renders both provider rows without
+   adding them; claude keeps 25% and codex 10%, and their total tokens sum to
+   280 in the test assertion.
+8. Provider-global sums (claude 1000/115 and codex 130/8) equal the project and
+   period slice sums: 1130 fresh and 123 cache reads across two providers and
+   two projects.
+9. Provider/session/project/period filters each narrow one multi-row response
+   to exactly the selected row; no unselected agent, session, project, or period
+   remains in the DOM. The exported selectUsage/showUsage/selectUsageDimension
+   helpers share the same generation gate.
+
+regression
+command: npm run test
+result: 11 files passed, 64 tests passed
+command: npm run typecheck
+result: passed (tsc --noEmit --strict)
+command: npm run build
+result: passed (vite build, 4 modules transformed)
+command (cwd aconsole_prototype): source ../.venv/bin/activate && python -m pytest tests/acceptance/g10 -q -rA
+result: 9 passed (B09, B10, W01, W02)
