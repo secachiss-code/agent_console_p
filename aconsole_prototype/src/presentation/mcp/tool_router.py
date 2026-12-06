@@ -50,6 +50,16 @@ class ToolRouter:
         """Store the handler ``call`` dispatches after the guard."""
         self._handlers[name] = handler
 
+    @property
+    def methods(self) -> tuple[str, ...]:
+        """Registered tool names, in registration order."""
+        return tuple(self._handlers)
+
+    @property
+    def names(self) -> tuple[str, ...]:
+        """Alias for :attr:`methods`."""
+        return self.methods
+
     def guard(self, session: ConfirmedSession, name: str, arguments: object) -> ConfirmedCall:
         """Check visibility, then arguments, then scope."""
         mode = session.mode

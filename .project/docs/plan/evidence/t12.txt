@@ -1,0 +1,80 @@
+T12 evidence: bind Lean MCP tools to application scenarios
+
+environment
+python: 3.15.1 (free-threaded build)
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+cwd: aconsole_prototype
+date: 2026-12-06
+base revision: f80fb7f
+activation: source ../.venv/bin/activate
+
+artefacts
+src/presentation/mcp/tool_bindings.py                     git blob 9fee4388ed5e4ff4454312f4403ea3e96813cb9f
+src/presentation/mcp/tool_binding_registry.py             git blob a1453862c30ee1e8f069fa86ced0a931c428c60a
+src/presentation/mcp/tool_binding_routes.py               git blob bdd2643bb088138f779725b9301d45f06f75b61b
+src/presentation/mcp/tool_binding_dispatch.py             git blob b9aadabd0abdf3f8123e846d5f033399ce216409
+src/presentation/mcp/tool_binding_errors.py               git blob 1b7a69e4d43017243f0280daf5481797102658dd
+src/presentation/mcp/tool_binding_mode.py                 git blob e8a96fab8964fe95c942016148447542fe353118
+src/presentation/mcp/tool_router.py                       git blob 18e2352c519e2486c287581296176576163dbd26
+tests/acceptance/g3/test_t12.py                           git blob 2d1eaed4dc60958709fa315e181e7c439df20921
+
+implementation
+- TOOL_BINDINGS is one row per McpCatalog.TOOLS entry: the MCP name, the
+  application binding name, callable method names, aliases, modes, and required
+  arguments. The modes and required keys are copied from the same catalog used
+  by T08 discovery, so advertising and invocation cannot drift.
+- McpBindingRegistry mirrors CommandBindings: it accepts a name-to-handler
+  mapping, keyword handlers, an optional router, a confirmed project id, and a
+  default mode. Handlers may be keyed by MCP name, use-case name, or an alias.
+- register_mcp filters with ModeCatalog.for_mode, resolves every visible handler
+  before touching the router, rejects a missing handler atomically, and installs
+  exactly the advertised names. A repeated registration skips names already on
+  the router instead of creating a second binding; unknown handler names are
+  never registered.
+- checked_command_adapter rechecks mode, the registry project barrier, required
+  and extra arguments, and the normalized path before invoking the use case.
+  ToolRouter remains the first guard, so hidden and unknown names stop with
+  METHOD_NOT_FOUND before an adapter is reached.
+- The dispatcher accepts a command callable, a callable spy, or an application
+  use-case object. A use case receives the confirmed call as its principal and
+  named fields from the advertised arguments; integer/float/bool annotations are
+  coerced from the wire strings. Async use cases return their awaitable unchanged.
+- McpMode is a StrEnum with the five catalog values and lowercase aliases.
+  Debug registers ci_run and review_diff; execute keeps the twelve-name set,
+  including session_handover, and never advertises the two debug tools.
+- validate_mcp proves the router names equal the advertised names for a mode and
+  reports missing, extra, or duplicate registrations.
+
+independent test
+file: tests/acceptance/g3/test_t12.py
+command: source ../.venv/bin/activate && python -m pytest tests/acceptance/g3/test_t12.py -o addopts='' -q
+result: 43 passed in 0.08s
+coverage:
+1. The binding table is checked against all 19 catalog specs, including modes,
+   required keys, uniqueness, and absence of an extra row.
+2. Each of the five modes registers exactly ModeCatalog.for_mode(mode); an
+   unknown handler name and every hidden catalog name stay unregistered.
+3. Every visible (mode, name) pair calls exactly one spy and returns its result.
+   The spy sees the confirmed project, mode, and normalized arguments.
+4. Hidden and unknown names both raise METHOD_NOT_FOUND with check=visibility.
+5. A foreign project raises INGEST_UNAUTHORIZED and a path outside scope raises
+   SCOPE_VIOLATION before any spy, while the owned call still dispatches once.
+6. Missing and extra arguments raise INVALID_PARAMS with check=arguments.
+7. A missing handler leaves the router unchanged; an application use case gets
+   typed named arguments and the confirmed principal.
+
+regression
+command: source ../.venv/bin/activate && python -m pytest tests/acceptance/g3 tests/unit/contracts/test_contracts.py tests/release/test_g0_baseline.py -o addopts='' -q
+result: 168 passed, 1 warning (expected sqlcipher3 GIL warning)
+command: ruff check src tests scripts main.py
+result: All checks passed.
+command: basedpyright
+result: 0 errors, 0 warnings, 0 notes.
+command: lint-imports
+result: 2 contracts kept, 0 broken.
+command: python scripts/check_granularity.py
+result: no findings for the T12 files (each file is 200 lines or less).
+
+repository-wide notes
+- The pre-existing modified .project documents and the untracked backup were not
+  touched by this task and are not part of the T12 commit.
