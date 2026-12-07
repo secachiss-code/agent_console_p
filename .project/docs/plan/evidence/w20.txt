@@ -1,0 +1,79 @@
+W20 evidence: confirmed checkpoint restore from Diff
+
+environment
+node: v24.22.0
+npm: 11.19.1
+python: 3.15.1
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+cwd (client): aconsole_prototype/src/presentation/client
+date: 2026-12-07
+base revision: af2182af58a891d0308a360027e96ad2b5edf322
+
+artefacts
+src/presentation/client/src/presenters/checkpoint_presenter.ts  git blob efb3d2885b6e5810ca1ab680d7b96592c0c35fb7
+src/presentation/client/tests/g10/W20.test.ts                git blob 573158f886ae1170f217e6f7bf74f5c11e4293e8
+checkpoint_presenter.ts sha256                                 ba1e916a4b331492e8bcd9dfa9f0dbc8f08612149858ef409b0103450c398c76
+W20.test.ts sha256                                             2628a54f9b2b0f8d46aa98d0fa3ae1165a30ec3b0c2cdc1d15f9369c1f778ea5
+
+implementation
+- CheckpointPresenter.confirmAndRestore(checkpointId) is the W20 entry point.
+  It loads the server-issued preview for the checkpoint selected in W11,
+  passes the preview diff and exact ref to DiffView, asks the confirmation
+  dialog, requests the one-shot token only after a positive answer, and calls
+  the S09 boundary with exactly the preview id and token id.
+- restoreCheckpoint(previewId, tokenId) is the typed apply boundary. It sends
+  no checkpoint ref/OID, HEAD, index digest, worktree digest, or scope: those
+  remain server-side in the saved preview and are rechecked by S09. The
+  client never constructs a restore plan.
+- Cancel is terminal for the gesture: the token source and apply port are not
+  called, so no Git mutation can be requested. The previewed diff stays
+  visible and the outcome is status=cancelled, reason=user-cancelled.
+- A stale refusal (AIP-193 2006 or a structured stale status) refreshes the
+  preview through the same server-issued source and replaces the Diff image.
+  It resolves with status=stale and requiresConfirmation=true; it never
+  records a successful outcome. The next call fetches another preview and
+  asks for confirmation again rather than reusing the stale preview/token.
+- Foreign, expired, or already consumed tokens (3003) and scope refusals
+  (4004) resolve as status=rejected, reason=token-invalid or scope-violation,
+  with requiresConfirmation=true. A failed/outcome_unknown server result is
+  never rendered as a completed rollback.
+- A preview whose checkpoint id differs from the requested one is refused
+  before confirmation or apply. A preview without preview id/ref/diff is
+  refused as invalid-preview.
+- One pending gesture per checkpoint is shared, so a double click cannot
+  mint two previews, two tokens, or two applies. A newer gesture supersedes
+  an older one before token issuance and again before apply. The retained
+  preview context is one entry; the pending map holds only active gestures.
+
+independent test
+command: npm run test -- tests/g10/W20.test.ts
+result: 1 file passed, 4 tests passed
+1. Cancel: preview prev_1 was shown, the confirmation dialog was called, and
+   token/apply calls were both zero. The fake tree version stayed 0, the
+   Diff image stayed unchanged, and the outcome was cancelled/ user-cancelled.
+   The next confirmation loaded prev_2, requested tok_1_prev_2, and applied
+   exactly {previewId: prev_2, tokenId: tok_1_prev_2}; the tree changed once.
+2. Stale: the first apply refused with 2006. The outcome was stale with
+   requiresConfirmation=true, completed=false, one apply call, zero tree
+   mutation, and the Diff image changed from "+preview one" to
+   "+refreshed after stale". Confirming again fetched prev_3 and used the new
+   token tok_2_prev_3; the old preview/token pair was not reused.
+3. Boundary: replaying the successful token returned rejected/token-invalid
+   and a foreign token returned rejected/token-invalid. The tree stayed at
+   version 1 and no extra preview was requested.
+4. A mismatched preview was refused as rejected/preview-mismatch before any
+   confirmation, token issuance, or apply; the existing diff stayed visible.
+
+regression
+command: npm run test
+result: 16 files passed, 93 tests passed
+command: npm run typecheck
+result: passed (tsc --noEmit --strict)
+command: npm run build
+result: passed (vite build, 4 modules transformed)
+command (cwd aconsole_prototype): source ../.venv/bin/activate && \
+  python -m pytest tests/acceptance/g4/test_s09.py -q
+result: 7 passed
+command (cwd aconsole_prototype): source ../.venv/bin/activate && \
+  python -m pytest tests/acceptance/g10 -q
+result: 24 passed (B09, B10, W01, W02, W16)
