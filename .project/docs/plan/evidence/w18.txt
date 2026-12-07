@@ -1,0 +1,77 @@
+W18 evidence: panel registry wired to the shell selector
+
+environment
+node: v24.22.0
+npm: 11.19.1
+python: 3.15.1
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+cwd (client): aconsole_prototype/src/presentation/client
+date: 2026-12-07
+base revision: da46ac69cf6c41776d6724d42467697cc7decd3e
+
+artefacts
+src/presentation/client/src/views/shell_view.ts   git blob f2a714bb9c22cefcecd7cf27ae31a96c6c60c3d6
+src/presentation/client/tests/g10/W18.test.ts     git blob c87b197abc4728a9ec5603d78a357f6625e46936
+shell_view.ts sha256                               2b729429d2768797bf63554e13450089dcd00e351fe3f309af41954bd9109b27
+W18.test.ts sha256                                 b85cb98379da544fba649c0f7825da0d122dc8ace49f1332af0e281452cda7b8
+
+implementation
+- ShellView owns one registry: terminal, plan, diff, concepts, tokens, index.
+  Settings and composer are separate shell areas (data-area=settings/composer)
+  and are not selectable registry entries. PANEL_IDS/WORKSPACE_PANELS are
+  exported for W21 and the release smoke.
+- selectPanel(requested) applies the card rule
+  showPanel(activePanel === requested ? "terminal" : requested) through
+  resolvePanelSelection. Repeating an active work panel returns to the
+  terminal; repeating terminal stays on terminal. Dispatch is one Map lookup.
+- showWorkspace({projectId, sessionId}) validates and stores the stable pair,
+  selects it in SessionStore W04, and keeps the workspace in sync with the
+  active session. The same key is idempotent. A changed key disposes the old
+  work panels, opens exactly one new terminal subscription, and returns to the
+  terminal. A panel switch never creates or rebinds the terminal.
+- Work panels are created lazily on first selection, mounted into their own
+  host, reused for repeated switches inside one workspace, and dropped when
+  the workspace changes. The real PlanView, DiffView, ConceptView, UsageView,
+  and IndexView are the default factories; tests and W19 can inject their own.
+- Drafts are read and written only through SessionStore (getDraft/setDraft/
+  clearDraft) under both projectId and sessionId. Two projects that reuse the
+  same local session id therefore keep separate drafts. Shell draft/draft
+  setters and getDraft(optional workspace) expose that stable storage.
+- Boundary checks: an unknown panel id or non-text draft throws TypeError,
+  selecting a panel before showWorkspace throws a clear error, and an empty
+  projectId/sessionId is rejected before any state changes. Invalid ids never
+  change the active panel.
+
+independent test
+command: npm run test -- tests/g10/W18.test.ts
+result: 1 file passed, 6 tests passed
+1. Input: project A has sessions s/t and project B reuses local session id s;
+   the shell starts on A/s with the terminal subscription.
+2. All five panels: opening plan, diff, concepts, tokens, index in turn marks
+   each exact id active, creates each panel once, and keeps the same terminal.
+   Repeating each choice returns to terminal, keeps the same panel instance,
+   and leaves terminalGeneration at 1.
+3. Workspace subscription: the same key keeps the terminal and the active
+   panel. A/t disposes the old terminal and old plan, creates terminal
+   generation 2, and returns to terminal. B/s collides on session id s but
+   creates generation 3 for the distinct project/session pair.
+4. Drafts: "draft A" on A/s, "draft T" on A/t, and "draft B" on B/s stay
+   separate in SessionStore and restore through shell.draft after switching
+   back. Editing A/s leaves B/s untouched.
+5. Selector boundary: nav buttons route through selectPanel and toggle back
+   to terminal. Foreign ids settings/composer, undefined, or a panel selection
+   before showWorkspace are refused without changing the active panel.
+6. Exact rule: every active/requested pair matches the card expression, and
+   sameWorkspace distinguishes equal keys from colliding session ids across
+   projects.
+
+regression
+command: npm run test
+result: 18 files passed, 104 tests passed
+command: npm run typecheck
+result: passed (tsc --noEmit --strict)
+command: npm run build
+result: passed (vite build, 15 modules transformed)
+command (cwd aconsole_prototype): source ../.venv/bin/activate && \
+  python -m pytest tests/acceptance/g10 -v
+result: 24 passed
