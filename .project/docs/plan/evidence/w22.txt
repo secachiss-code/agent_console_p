@@ -1,0 +1,82 @@
+W22 evidence: remove a session approval rule from the list
+
+environment
+node: v24.22.0
+npm: 11.19.1
+python: 3.15.1
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+cwd (client): aconsole_prototype/src/presentation/client
+date: 2026-12-07
+base revision: 6d85b8978aba898a6043843c80409a7e482c2add
+
+artefacts
+src/presentation/client/src/presenters/approval_rules_presenter.ts  git blob 3b39f9bc107a1dfa2791866f39eb129345938b62
+src/presentation/client/tests/g10/W22.test.ts                     git blob b0263ead39aef4527cfc95a02e2a2bb22c229a5a
+approval_rules_presenter.ts sha256                                 39c0c67929728bc8cf5e841c60d77cfb95b4f59984d184088966581419875d9b
+W22.test.ts sha256                                                 3afdaf5a4a5efbe251bec1ca5d57cbb9d901e0524cda369c9302e378439853ac
+
+implementation
+- ApprovalRulesPresenter.removeRule(sessionId, ruleId) is the W22 entry
+  point. It validates both non-empty ids and sends exactly one
+  approval.removeRule through the W03 request surface:
+  {session_id, rule_id}. The live server seam from layers 13-19 owns the
+  session/subject check and returns {rule_id, removed}.
+- Pending gestures are keyed by (session_id, rule_id). A double click on the
+  same row joins the existing promise instead of issuing a second RPC; the
+  entry is removed after the answer. Different rules and sessions are
+  independent. A later replay is sent again and is safe: removed=false leaves
+  the list untouched, so an already-removed row stays absent.
+- Rules are stored per session. A confirmed removed=true answer deletes only
+  the matching rule id from that session; an Allow row and a same-id rule in
+  another session are preserved. The response is also checked against the
+  requested rule/session id, and a mismatched answer is refused without
+  hiding any row.
+- The list/session generation is captured before the RPC. A late success or
+  refusal after another session replaced the list is ignored: it does not
+  re-render session B, does not delete a row there, and does not rewrite the
+  old session on the client. ignoredResponses and lastOutcome expose that
+  decision for diagnostics.
+- A server refusal or malformed success response keeps the model row and does
+  not call renderRules, so the existing DOM row and focus remain in place.
+  lastError/lastDiagnostic carry the code, message and reason for the card.
+- After a confirmed deletion the list is re-rendered. If the removed row owned
+  the view focus, W22 moves focus to the next remaining row (or null when the
+  list is empty), matching the W25 keyboard contract.
+- No dependency or lockfile change was needed; B10 remains the pinned
+  vitest/Playwright tree.
+
+independent test
+command: npm run test -- tests/g10/W22.test.ts
+result: 1 file passed, 6 tests passed
+1. Input: one Allow rule for "git status" and one Deny rule for "rm -rf build"
+   in session A, plus a same-id Deny in session B. Delete the Deny in A.
+   Exactly one approval.removeRule {session_id: A, rule_id: deny} is sent.
+   A's Deny disappears from the model and view, A's Allow stays, B's same-id
+   Deny stays, the Allow action remains allow, and the former Deny action is
+   pending again. Focus moves from the removed row to the remaining Allow.
+2. Replay: the same Deny is deleted again. The second request reaches the
+   server, returns removed=false, and changes neither the Allow row nor the
+   rendered list; the action stays pending.
+3. Refusal: the fake server rejects with code 2003/reason rule-scope. The Deny
+   row, the rendered row and its focus remain, no render happens, no focus is
+   stolen, and the diagnostic carries the code and reason. Deleting Allow
+   afterwards removes only Allow; Deny remains effective.
+4. Pending guard: two immediate deletions of the same Deny return the same
+   promise and send one RPC; isPending is true only for that session/rule.
+5. Session switch: a deferred success for A is answered after B replaces the
+   list. B remains selected and intact, no stale render occurs, and the late
+   answer is recorded as ignored.
+6. Boundary: empty session/rule ids throw TypeError before any RPC. A success
+   naming another rule id is refused as response-rule-mismatch and the row
+   remains visible.
+
+regression
+command: npm run test
+result: 19 files passed, 110 tests passed
+command: npm run typecheck
+result: passed (tsc --noEmit --strict)
+command: npm run build
+result: passed (vite build, 15 modules transformed)
+command (cwd aconsole_prototype): source ../.venv/bin/activate && \
+  python -m pytest tests/acceptance/g3/test_t10.py tests/acceptance/g10 -o addopts='' -q
+result: 27 passed
