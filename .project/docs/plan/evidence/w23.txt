@@ -1,0 +1,102 @@
+W23 evidence: delegate session creation to the server
+
+environment
+node: v24.22.0
+npm: 11.19.1
+python: 3.15.1
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+cwd (client): aconsole_prototype/src/presentation/client
+date: 2026-12-07
+base revision: 329fc0aa9d89bdae28d9dc01d71709ffecbeb5e7
+
+artefacts
+src/presentation/client/src/presenters/create_session_presenter.ts  git blob bd6db38f5341053022432100120f229a19947b15
+src/presentation/client/tests/g10/W23.test.ts                       git blob 51c80441c6c78adef89d44970e4b601104eefeff
+src/presentation/client/package-lock.json                           git blob f0c5ec9ab7acf3a7b6922dc624181b6c0a60e073
+create_session_presenter.ts sha256                                  605ff1049cdf75d38fafd7862e638a12bd2b0629004ccf84d087b0edacbeaa2e
+W23.test.ts sha256                                                  aeeb9f1cf145a2c33af2cd8b06e6e1da3c0f946a80584efa543bff1596d817a4
+package-lock.json sha256                                            b5d30563d63838677616b21338abe70519731f25df8d8f8aab3395c91c39d25b
+
+implementation
+- CreateSessionPresenter.createSession(input) is the W23 entry point. The
+  positional form createSession(projectId, title, selectedProfile, requestId?)
+  is accepted as well. Invalid project/title/profile/request ids reject before
+  a request id is reserved or any RPC is sent.
+- The presenter creates exactly one request_id per logical form attempt. The
+  id stays attached to the (projectId, title, profileId) tuple, so a retry after
+  a timeout or a second submit replays the same id and payload. Changing the
+  title or profile starts a new logical attempt and therefore a new id. A
+  caller-supplied requestId is always honoured; resetAttempt/beginAttempt lets
+  the form start a fresh attempt with the same text.
+- The W03 call is session.create with exactly {project_id, request_id, title,
+  profile_id}. No workspace path, OID, PTY id, or other server-owned value is
+  sent from the browser. Concurrent submits with the same id and payload join
+  one in-flight promise; a sequential replay is sent again and is safe because
+  H23 deduplicates it.
+- The H23 answer may be a SessionSnapshot row, a wrapped row, a snapshot
+  envelope, or a combination. The parser also accepts the legacy SessionRow
+  spelling and wrapped RPC result/data records. A response for another project
+  or profile is rejected as invalid.
+- A committed snapshot is applied through W04 applySnapshot, preserving the
+  epoch/seq watermark. A bare committed row is applied through the store's row
+  upsert surface when present, otherwise through W04 list+replace without
+  changing the stream watermark. A stale snapshot replay is harmless because
+  the row is already present.
+- W21 activation runs only while the form's project is still the current
+  selection and no newer create gesture superseded this one. A stale answer
+  returns the committed row but does not rewrite the active project/session and
+  does not call the workspace activation. The activation receives the created
+  session id and the selected profile id, then W21/W04 select the new session.
+- A refusal or malformed answer records lastError/lastOutcome, resolves with
+  null, and leaves the form title/profile, the active session, the draft, and
+  the sidebar rows untouched. A double submit or an uncertain reply that was
+  committed server-side therefore converges to one session row on retry.
+- Time is O(1) for request ids, de-duplication, and selection checks plus the
+  transport. Extra memory is the pending/replay maps and the form values,
+  O(inflight attempts); the snapshot itself remains W04's data.
+
+dependency check
+- package.json and package-lock.json were not changed. Existing B10 pins
+  (vitest 5.1.2, @playwright/test 1.65.1) remain the reproducible test tree.
+
+independent test
+command: npm run test -- tests/g10/W23.test.ts
+result: 1 file passed, 8 tests passed
+1. Input: project A with an existing session and draft, a real W04
+   SessionStore, an available CLI profile, and a fake H23 backend that owns the
+   idempotency map. A form model holds the title and profile.
+2. Same request id twice: both calls send session.create with the same
+   request_id, title, and profile. The server answers the second call with the
+   first session id. W04 still lists one created row, the draft of the old
+   session survives, the created session becomes active, and W21 receives the
+   selected profile. showCreated fires once.
+3. Concurrent double submit: a deferred backend receives one call, both
+   promises return the same row, one generated request id is used, one sidebar
+   row and one activation are produced.
+4. Snapshot and row transports: a combined row+snapshot answer and a bare-row
+   answer both create one row; a snapshot-only answer that also lists the old
+   session selects the newly created row, not the old one.
+5. Refusal: the backend rejects. The form title/profile stay intact, the old
+   active session and draft stay active, no sidebar row or activation appears,
+   and the retry with the same request id succeeds once.
+6. Network uncertainty: the backend commits then reports a lost connection.
+   The client stores nothing; the retry with the same request id returns the
+   committed session and exactly one row exists.
+7. Stale selection: project B is selected while A's create is pending. A's
+   late answer is recorded as stale, does not call W21, and B remains active.
+8. Invalid boundary: empty project, title, profile, or request id rejects with
+   TypeError before any RPC, activation, or row change.
+
+regression
+command: npm run test
+result: 22 files passed, 129 tests passed
+command: npm run typecheck
+result: passed (tsc --noEmit --strict)
+command: npm run build
+result: passed (vite build, 15 modules transformed)
+command (cwd aconsole_prototype): source ../.venv/bin/activate && \
+  python -m pytest tests/acceptance/g6/test_h23.py -q -o addopts=''
+result: 4 passed
+command (cwd aconsole_prototype): source ../.venv/bin/activate && \
+  python -m pytest tests/acceptance/g10 -q -o addopts=''
+result: 24 passed
