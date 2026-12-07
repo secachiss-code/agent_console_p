@@ -1,0 +1,104 @@
+W15 evidence: agent profile capabilities and compatible modes
+
+environment
+node: v24.22.0
+npm: 11.19.1
+python: 3.15.1
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+cwd (client): aconsole_prototype/src/presentation/client
+date: 2026-12-07
+base revision: f35620a0b056dddd9171b34a624d07eda63fb3fe
+
+artefacts
+src/presentation/client/src/views/settings_view.ts    git blob c0c8ddead8cae9eee008657c3444a9f82778b6a0
+src/presentation/client/tests/g10/W15.test.ts         git blob 5f709e8b1f5a41f3790ad9b9fa63320ef64ce8f9
+src/presentation/client/package-lock.json             git blob f0c5ec9ab7acf3a7b6922dc624181b6c0a60e073
+package-lock.json sha256                              b5d30563d63838677616b21338abe70519731f25df8d8f8aab3395c91c39d25b
+
+implementation
+- renderProfiles(profiles, selectedId, root?) is the W15 contract entry
+  point. SettingsView binds the same operation to a panel root and accepts
+  snake_case and camelCase rows from the settings registry. The profile
+  passport may be a flat capability list, a name/boolean map, or a structured
+  object with modes, permissions, features, protocols, missing_protocols,
+  native_only, and hooks_required.
+- The server capability passport is authoritative. A mode control is enabled
+  only when the selected profile advertises the mode and every protocol that
+  mode needs is present (approval_protocol for auto-allow/full-auto, hooks for
+  hooks, stream_json for stream-json). Disabled controls stay visible with
+  data-mode, data-disabled, data-reason, and a settings-mode-reason text node.
+  A native-only profile explains each non-native refusal as needing an absent
+  approval protocol; a hook profile exposes its own native/auto-allow/hooks
+  options. An unavailable profile keeps every mode disabled and shows its
+  reason.
+- Selection keeps one current mode. On a profile switch, a mode the new
+  profile cannot serve is removed before the controls are painted. The new
+  mode is the profile default when compatible, otherwise native, otherwise
+  the first compatible mode. Compatible modes survive a switch; unknown
+  profile ids and incompatible mode picks are refused without changing the
+  visible selection. The default mode in the registry is never trusted until
+  it passes the same capability check.
+- SettingsRequest is built only from the selected profile and the verified
+  mode. It contains profile_id/profileId/agent_id, mode/approval_mode/
+  approvalMode, the selected profile's available modes as capabilities, and
+  non-mode parameters. Mode/approval keys from profile parameters are removed,
+  so switching from auto-allow to Cursor cannot leak the old value into the
+  next request. request(mode) refuses an explicitly incompatible mode with
+  null.
+- renderProfiles only reads its input. Profiles, capability arrays, and
+  nested mode lists are never sorted or assigned; the test freezes the input
+  objects and compares their JSON before and after rendering.
+- Rendering is O(P * M) for P profiles and the fixed mode universe, with O(P
+  + M) retained DOM/state. The request is built in O(M).
+
+dependency check
+command: npm ci
+result: added 37 packages, audited 38 packages; package-lock.json unchanged
+- The lockfile blob and sha256 above match B10 (f0c5ec9a..., b5d30563...).
+  The pinned vitest 5.1.2 tree is reproduced without touching the lockfile.
+  The audit report still names the pre-existing high-severity transitive
+  advisory; no dependency changed.
+
+independent test
+command: npm run test -- tests/g10/W15.test.ts
+result: 1 file passed, 6 tests passed
+1. Fixture: two profiles with different passports. Claude with hooks advertises
+   native, auto-allow, hooks, approval_protocol, and statusline, so its
+   enabled modes are native, auto-allow, and hooks; stream-json is disabled
+   with a visible reason. Cursor advertises native, native_approval,
+   screen_fallback, and limits and is native_only. Selecting Claude renders
+   its profile card, capability chips, default auto-allow mode, and the
+   disabled stream-json reason. The frozen input is byte-identical afterwards.
+2. Switching Claude -> Cursor drops the incompatible auto-allow and selects
+   native. Only native is enabled; auto-allow/hooks are disabled with the
+   native-only reason. The request carries Cursor, native, only [native] as
+   capabilities, and non-mode parameters. Its JSON contains neither
+   auto-allow nor the previous Claude profile id. A direct request for
+   auto-allow and selectMode(auto-allow/hooks) are refused without a repaint.
+3. A compatible native mode survives Claude -> Cursor. Selecting hooks on
+   Claude and switching to Cursor again yields native, and the request JSON
+   contains no hooks mode.
+4. The contract entry point renderProfiles(profiles, selectedId) is exercised
+   through a shared root: Claude renders auto-allow, Cursor renders native,
+   and the shared settingsRequest/selection helpers expose the same state.
+   selectProfile/selectMode keep the same invariants through the helpers.
+5. Unknown profile ids are refused and leave the visible card unchanged.
+   Passing null clears selection: state=no-selection, no request, no mode
+   controls, one selection hint. Pure helpers agree: availableModes(Claude)=
+   [native, auto-allow, hooks], availableModes(Cursor)=[native],
+   modeAllowed(Cursor, auto-allow)=false, and the disabled option carries its
+   reason.
+6. A profile that lacks approval_protocol disables auto-allow but keeps hooks;
+   a profile whose explicit protocols omit hooks disables hooks with a reason.
+   A name/boolean capability map is read as advertised capabilities. An empty
+   profile list renders one explicit settings-empty block and no controls.
+
+regression
+command: npm run test
+result: 13 files passed, 77 tests passed
+command: npm run typecheck
+result: passed (tsc --noEmit --strict)
+command: npm run build
+result: passed (vite build, 4 modules transformed)
+command (cwd aconsole_prototype): source ../.venv/bin/activate && python -m pytest tests/acceptance/g10 -q -rA
+result: 9 passed (B09, B10, W01, W02)
