@@ -51,6 +51,9 @@ export interface ApplyOutcome {
   readonly requiresResync: boolean;
 }
 
+/** Called after one confirmed change to server rows or the active selection. */
+export type SessionStoreListener = () => void;
+
 const MAX_RETIRED_EPOCHS = 16;
 
 const SESSION_STATE_EVENTS = new Set([
@@ -84,9 +87,28 @@ export class SessionStore {
   /** Drafts are keyed by project first, then by the stable session id. */
   private readonly drafts = new Map<string, Map<string, string>>();
 
+  private readonly listeners = new Set<SessionStoreListener>();
+
   private currentProjectIdValue: string | null = null;
 
   private activeSessionIdValue: string | null = null;
+
+  /**
+   * Observe confirmed row and selection changes.
+   *
+   * The listener is deliberately synchronous and receives no payload: views
+   * read `list`, `activeProjectId`, and `activeSessionId` after one revision.
+   * An exception in one listener cannot break the store or another listener.
+   */
+  subscribe(listener: SessionStoreListener): () => void {
+    if (typeof listener !== "function") {
+      throw new TypeError("listener must be a function");
+    }
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
 
   get activeProjectId(): string | null {
     return this.currentProjectIdValue;
@@ -116,6 +138,7 @@ export class SessionStore {
       throw new TypeError("projectId must be a non-empty string");
     }
     this.switchProject(projectId);
+    this.notify();
   }
 
   /** Select the workspace the viewport belongs to. */
@@ -125,10 +148,15 @@ export class SessionStore {
     }
     this.switchProject(projectId);
     this.activeSessionIdValue = sessionId;
+    this.notify();
   }
 
   clearActiveSession(): void {
+    if (this.activeSessionIdValue === null) {
+      return;
+    }
     this.activeSessionIdValue = null;
+    this.notify();
   }
 
   /** The accepted server revision for a project, or the active project. */
@@ -208,6 +236,7 @@ export class SessionStore {
       this.activeSessionIdValue = null;
     }
 
+    this.notify();
     return this.accepted("snapshot-applied", scope, { epoch, seq });
   }
 
@@ -279,6 +308,7 @@ export class SessionStore {
       this.activeSessionIdValue = null;
     }
 
+    this.notify();
     return this.accepted("delta-applied", scope, cursor);
   }
 
@@ -320,6 +350,7 @@ export class SessionStore {
       writerTabId,
       status: status ?? existing.status,
     });
+    this.notify();
     return true;
   }
 
@@ -333,6 +364,7 @@ export class SessionStore {
         this.sessionsByProject.set(this.currentProjectIdValue, new Map());
       }
       this.activeSessionIdValue = null;
+      this.notify();
       return;
     }
     const declared = rows.find((row) => row.projectId !== undefined)?.projectId;
@@ -358,6 +390,7 @@ export class SessionStore {
     ) {
       this.activeSessionIdValue = null;
     }
+    this.notify();
   }
 
   setDraft(projectId: string, sessionId: string, text: string): void {
@@ -450,6 +483,16 @@ export class SessionStore {
     }
     this.currentProjectIdValue = projectId;
     this.activeSessionIdValue = null;
+  }
+
+  private notify(): void {
+    for (const listener of Array.from(this.listeners)) {
+      try {
+        listener();
+      } catch {
+        // A broken view must not roll back an already confirmed revision.
+      }
+    }
   }
 
   private retireEpoch(projectId: string, epoch: string): void {

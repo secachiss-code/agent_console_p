@@ -1,0 +1,114 @@
+B08 evidence: bind the existing client to the start snapshot
+
+environment
+node: v24.22.0
+npm: 11.19.1
+python: 3.15.1
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+cwd (client): aconsole_prototype/src/presentation/client
+date: 2026-12-08
+base revision: e47f8030c8fb0fa1e65038ab3376dab99e1806e6
+
+artefacts
+src/presentation/client/src/main.ts                     git blob 279d81963cf22b49a19c923595b1a1bd87e54a66
+src/presentation/client/src/store/session_store.ts      git blob 98ec269707628b01af71b1ca4ea85125a6be5fd2
+src/presentation/client/src/transport/ws_client.ts      git blob 595483cfbed88024a9e587ad759090ea702bec33
+src/presentation/client/tests/g10/B08.test.ts            git blob da55e40c40135d118f8ead00d756e3c3caae98e8
+main.ts sha256                                           fb8b202122bdd5ca76190962c56d03e9427cc608040cfb9432f8e0d1bbee9400
+session_store.ts sha256                                  ca9a672a3a3555b2bf0e73a5a30950356c3a59458ff15a3b6a7f0df2cb75ed6f
+ws_client.ts sha256                                      237438d88bb423996696173fb0f7e7b79e2e2af9b895a094cacdab674c5a27e1
+B08.test.ts sha256                                       bcfd9b88afa1283d69b57315de146751a742520cb4879a2ee6948e38dda038e7
+
+implementation
+- main.ts exports startClient(root, bootstrap) -> Promise<ClientHandle> and the
+  ClientApplication behind it. ClientHandle keeps the application, root, store,
+  transport, shell, state/connectionState, error, connectAndLoadSnapshot,
+  reconnect, and dispose. boot(root, bootstrap?) keeps a legacy text fallback
+  only when no E0 bootstrap is present.
+- ClientBootstrap accepts the E0 endpoint/token/project in direct camelCase and
+  snake_case form and inside endpoint, transport, auth, session, principal,
+  project, or a nested bootstrap object. http(s) bases are converted to ws(s),
+  /ws is appended to a base, and the browser-safe token/project_id query is
+  added once without duplicating an existing parameter. An optional store is
+  honoured; otherwise the entrypoint creates one. Missing URL or project rejects
+  before a socket is opened.
+- ClientApplication creates one SessionStore, WsClient, ShellView, and a small
+  connection/sidebar view over the same store. The sidebar shows confirmed
+  SessionStore rows; selecting a row calls ShellView.showWorkspace with the
+  stable project/session key. The shell is never populated from an unconfirmed
+  frame.
+- connectAndLoadSnapshot selects the bootstrap project before the first pass
+  (so even an empty snapshot has a valid scope), opens the socket, and awaits
+  WsClient.catchUp(projectId, null). The initial pass therefore uses W05's
+  events.hello -> app.snapshot -> events.catchup sequence. Reconnect uses the
+  store cursor, so W05 either catches up or takes a fresh snapshot when the
+  epoch changed.
+- Connecting is rendered synchronously before the first request; ready is set
+  only after W05 accepted the snapshot/catchup pass; an RPC, handshake, or
+  transport refusal is rendered as error while startClient resolves with the
+  error handle. A loss after the first ready state renders the error and
+  schedules one reconnect (500 ms by default, configurable). A close before the
+  first ready state does not loop; the error is shown and manual reconnect is
+  available.
+- dispose is idempotent: it cancels the reconnect timer, removes the store and
+  transport listeners, disposes the shell, closes the socket through
+  WsClient.dispose, and clears the client DOM. Later store or reconnect calls
+  do nothing.
+- SessionStore gained a small subscribe/unsubscribe surface. Accepted snapshot,
+  delta, replace, writer, project, and session changes notify views
+  synchronously; listener failures are isolated from the confirmed revision.
+- WsClient gained an observable state (idle/connecting/open/closed/error/
+  disposed) and rejects catchUp immediately when its socket is already gone.
+  Existing reply matching, catchup, resync, and old-generation rejection are
+  unchanged.
+- Time and extra memory are O(N+K) for one snapshot pass (N sessions, K nodes)
+  and O(N) for the rendered sidebar and store rows; reconnect adds O(1).
+
+dependency check
+- package.json and package-lock.json were not changed. Existing B10 pins
+  (vitest 5.1.2, @playwright/test 1.65.1) remain the reproducible test tree.
+
+independent test
+command: npm run test -- tests/g10/B08.test.ts
+result: 1 file passed, 6 tests passed
+1. A fake local daemon fixture starts with two sessions and an empty injected
+   SessionStore. startClient renders Connection: Connecting synchronously, then
+   the full URL carries one token and project_id, the W05 calls are app.snapshot
+   then events.catchup, the state becomes ready, and the sidebar shows Alpha and
+   Beta. The handle uses the injected store and the same store inside ShellView.
+2. A genuinely empty snapshot for an empty store becomes ready with no invented
+   rows and renders No sessions. This covers the scope selection required before
+   W04 can accept an empty project snapshot.
+3. An app.snapshot refusal is visible as Connection: Error with the server
+   message, the store stays empty, and no automatic loop opens a second socket.
+4. A transport close before events.hello is visible as Connection: Error and an
+   empty sidebar; startClient still resolves with the handle.
+5. Reconnect: after the first ready state the old socket closes. The automatic
+   reconnect opens one replacement socket, W05 sees the changed epoch and
+   applies snapshot epoch-2 seq 7 with updated rows, and the UI shows Alpha
+   updated/Gamma. A late hello and delta from the old socket generation cannot
+   move the cursor or replace either row.
+6. dispose closes the socket, leaves state disposed, clears the client DOM, and
+   a later store change plus reconnect opens no additional socket.
+
+regression
+command: npm run test
+result: 23 files passed, 135 tests passed
+command: npm run typecheck
+result: passed (tsc --noEmit --strict)
+command: npm run build
+result: passed (vite build, 17 modules transformed)
+command (cwd aconsole_prototype): source ../.venv/bin/activate && \
+  python -m pytest tests/acceptance/g10 -q -o addopts=''
+result: 28 passed, 1 expected sqlcipher3 GIL warning
+command (cwd aconsole_prototype): source ../.venv/bin/activate && \
+  python -m pytest tests/acceptance/g10/test_b10.py -q -o addopts=''
+result: 1 passed; npm ci reproduced the B10 lockfile unchanged
+
+handoff
+- B06 can build the same revision; main.ts is now the client entrypoint and
+  imports only existing SessionStore/WsClient/ShellView plus the new reactive
+  store/transport subscriptions.
+- G10 can open the installed application with an E0 bootstrap and read the
+  confirmed connection state plus the current sidebar; reconnect and stale
+  socket generation are covered by the independent test above.

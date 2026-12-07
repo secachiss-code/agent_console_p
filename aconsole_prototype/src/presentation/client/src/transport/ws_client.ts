@@ -173,7 +173,20 @@ export class WsClientError extends Error {
   }
 }
 
+/** The transport lifecycle, independent of snapshot readiness. */
+export type WsClientState =
+  | "idle"
+  | "connecting"
+  | "open"
+  | "closed"
+  | "error"
+  | "disposed";
+
 export class WsClient {
+  private stateValue: WsClientState = "idle";
+
+  private readonly stateListeners = new Set<(state: WsClientState) => void>();
+
   private socket: WebSocket | null = null;
 
   private nextRequestId = 1;
@@ -224,6 +237,22 @@ export class WsClient {
     return this.pending.size;
   }
 
+  /** The current transport lifecycle. */
+  get state(): WsClientState {
+    return this.stateValue;
+  }
+
+  /** Observe transport lifecycle changes without touching store state. */
+  onState(listener: (state: WsClientState) => void): () => void {
+    if (typeof listener !== "function") {
+      throw new TypeError("listener must be a function");
+    }
+    this.stateListeners.add(listener);
+    return () => {
+      this.stateListeners.delete(listener);
+    };
+  }
+
   /** The handshake of the current socket, when it has already arrived. */
   get handshake(): EpochHandshake | null {
     const hello = this.helloValue;
@@ -233,6 +262,7 @@ export class WsClient {
   }
 
   connect(): void {
+    this.setState("connecting");
     const previous = this.socket;
     if (previous !== null) {
       const previousGeneration = this.socketGeneration;
@@ -251,8 +281,19 @@ export class WsClient {
     this.liveBuffers.clear();
     this.recovering.clear();
     this.recoveryTasks.clear();
-    const socket = new WebSocket(this.url);
+    let socket: WebSocket;
+    try {
+      socket = new WebSocket(this.url);
+    } catch (error) {
+      this.setState("error");
+      throw error;
+    }
     socket.binaryType = "arraybuffer";
+    socket.onopen = (): void => {
+      if (generation === this.socketGeneration) {
+        this.setState("open");
+      }
+    };
     socket.onmessage = (event: MessageEvent): void => {
       this.handleMessage(event, generation);
     };
@@ -399,6 +440,7 @@ export class WsClient {
     if (socket !== null && socket.readyState !== SOCKET_CLOSED) {
       socket.close();
     }
+    this.setState("disposed");
   }
 
   private handleMessage(event: MessageEvent, generation: number): void {
@@ -789,6 +831,9 @@ export class WsClient {
         epoch: current.epoch,
       });
     }
+    if (this.socket === null) {
+      return Promise.reject(new WsClientError("WebSocket is not connected"));
+    }
     return new Promise<EpochHandshake>((resolve, reject) => {
       const waiter: HelloWaiter = {
         projectId,
@@ -849,7 +894,8 @@ export class WsClient {
   }
 
   private handleClose(socket: WebSocket, generation: number): void {
-    if (this.socket === socket) {
+    const current = this.socket === socket;
+    if (current) {
       this.socket = null;
       this.helloValue = null;
       this.liveBuffers.clear();
@@ -859,10 +905,14 @@ export class WsClient {
     const error = new WsClientError("WebSocket disconnected");
     this.rejectGeneration(generation, error);
     this.rejectHelloWaiters(generation, error);
+    if (current) {
+      this.setState("closed");
+    }
   }
 
   private handleSocketError(socket: WebSocket, generation: number): void {
-    if (this.socket === socket) {
+    const current = this.socket === socket;
+    if (current) {
       this.socket = null;
       this.helloValue = null;
       this.liveBuffers.clear();
@@ -872,6 +922,23 @@ export class WsClient {
     const error = new WsClientError("WebSocket error");
     this.rejectGeneration(generation, error);
     this.rejectHelloWaiters(generation, error);
+    if (current) {
+      this.setState("error");
+    }
+  }
+
+  private setState(state: WsClientState): void {
+    if (this.stateValue === state) {
+      return;
+    }
+    this.stateValue = state;
+    for (const listener of Array.from(this.stateListeners)) {
+      try {
+        listener(state);
+      } catch {
+        // A view listener must not interrupt socket cleanup or recovery.
+      }
+    }
   }
 
   private settle(response: RpcResponse): void {
