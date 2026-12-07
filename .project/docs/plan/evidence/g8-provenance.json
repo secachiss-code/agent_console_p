@@ -1,0 +1,514 @@
+{
+  "candidate": {
+    "build_id": "7bc02d63b3237dc86e0f1797f0d1f49c2a705ffc",
+    "cwd": "/run/host/home/sas/Projects/sp_aconsole_prototype/aconsole_prototype",
+    "git_head": "16d9d48cd14389766612b5b9a8b2f03d2fb0c9fd",
+    "git_tree": "7bc02d63b3237dc86e0f1797f0d1f49c2a705ffc"
+  },
+  "canvas": {
+    "bytes": 458,
+    "edges": [
+      [
+        "a",
+        "b"
+      ]
+    ],
+    "nodes": [
+      "L0-quality",
+      "a",
+      "c",
+      "b"
+    ],
+    "repeat_identical": true,
+    "sha256": "117200c54365252c863c6283959c22ea515057fa89f4b8ec17cca4453e187710"
+  },
+  "environment": {
+    "build_gil_disabled": 1,
+    "interpreter": "/run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python",
+    "parent_gil_enabled": false,
+    "platform": "7.0.0-38-generic",
+    "pytest": "9.2.0",
+    "pytest_run_parallel": "0.10.0",
+    "python": "3.15.1",
+    "python_full": "3.15.1 free-threading build (main, Oct 21 2026, 17:49:09) [Clang 23.1.3 ]"
+  },
+  "gate": "G8",
+  "local_ci": {
+    "manifest": "[ci]\nversion = 1\nfail_fast = false\n\n[[ci.stages]]\nname = \"ruff\"\nstack = \"python\"\nargv = [\"/run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python\", \"/tmp/pytest-of-sas/pytest-14/test_g8_quality_gate0/local-ci/emit.py\", \"/tmp/pytest-of-sas/pytest-14/test_g8_quality_gate0/local-ci/ruff.json\", \"1\"]\nsandbox = \"bwrap_ro\"\n\n[[ci.stages]]\nname = \"cargo\"\nstack = \"python\"\nargv = [\"/run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python\", \"/tmp/pytest-of-sas/pytest-14/test_g8_quality_gate0/local-ci/emit.py\", \"/tmp/pytest-of-sas/pytest-14/test_g8_quality_gate0/local-ci/cargo.json\", \"1\"]\nsandbox = \"bwrap_ro\"\n\n[[ci.stages]]\nname = \"dotnet\"\nstack = \"python\"\nargv = [\"/run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python\", \"/tmp/pytest-of-sas/pytest-14/test_g8_quality_gate0/local-ci/emit.py\", \"/tmp/pytest-of-sas/pytest-14/test_g8_quality_gate0/local-ci/dotnet.json\", \"1\"]\nsandbox = \"bwrap_ro\"\n\n[[ci.stages]]\nname = \"tsc\"\nstack = \"python\"\nargv = [\"/run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python\", \"/tmp/pytest-of-sas/pytest-14/test_g8_quality_gate0/local-ci/emit.py\", \"/tmp/pytest-of-sas/pytest-14/test_g8_quality_gate0/local-ci/tsc.json\", \"1\"]\nsandbox = \"bwrap_ro\"\n\n[[ci.stages]]\nname = \"tests\"\nstack = \"python\"\nargv = [\"/run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python\", \"/tmp/pytest-of-sas/pytest-14/test_g8_quality_gate0/local-ci/emit.py\", \"/tmp/pytest-of-sas/pytest-14/test_g8_quality_gate0/local-ci/empty.txt\", \"0\"]\nsandbox = \"bwrap_ro\"\n",
+    "manifest_sha256": "72d27e72b250e4b62e80c3b97aff55dd7964535884816695328c2732328511ad",
+    "profile_digest_source": [
+      "ruff /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python /tmp/pytest-of-sas/pytest-14/test_g8_quality_gate0/local-ci/emit.py /tmp/pytest-of-sas/pytest-14/test_g8_quality_gate0/local-ci/ruff.json 1",
+      "cargo /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python /tmp/pytest-of-sas/pytest-14/test_g8_quality_gate0/local-ci/emit.py /tmp/pytest-of-sas/pytest-14/test_g8_quality_gate0/local-ci/cargo.json 1",
+      "dotnet /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python /tmp/pytest-of-sas/pytest-14/test_g8_quality_gate0/local-ci/emit.py /tmp/pytest-of-sas/pytest-14/test_g8_quality_gate0/local-ci/dotnet.json 1",
+      "tsc /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python /tmp/pytest-of-sas/pytest-14/test_g8_quality_gate0/local-ci/emit.py /tmp/pytest-of-sas/pytest-14/test_g8_quality_gate0/local-ci/tsc.json 1",
+      "tests /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python /tmp/pytest-of-sas/pytest-14/test_g8_quality_gate0/local-ci/emit.py /tmp/pytest-of-sas/pytest-14/test_g8_quality_gate0/local-ci/empty.txt 0"
+    ],
+    "provenance": [
+      {
+        "ci": [
+          "ruff",
+          "lint",
+          "error",
+          "F401",
+          "src/app.py",
+          1,
+          8,
+          "`os` imported but unused"
+        ],
+        "direct": [
+          "ruff",
+          "lint",
+          "error",
+          "F401",
+          "src/app.py",
+          1,
+          8,
+          "`os` imported but unused"
+        ],
+        "document_sha256": "0c5ec24342a70c21b7cbf3c39600b9d44a774ff998035465b0619dff47b04bf1",
+        "expected": [
+          "ruff",
+          "lint",
+          "error",
+          "F401",
+          "src/app.py",
+          1,
+          8,
+          "`os` imported but unused"
+        ],
+        "origin": "ruff check --output-format json, renderer astral-sh/ruff crates/ruff_db/src/diagnostic/render/json.rs. The document is an array of objects with code, severity, message, filename, and 1-based location.row/location.column. end_location is part of the published object and is not copied; ActionableFinding stores the start only. This filename is absolute under /work.",
+        "stage_exit_code": 1,
+        "stage_status": "failed",
+        "tool": "ruff"
+      },
+      {
+        "ci": [
+          "cargo",
+          "lint",
+          "warning",
+          "unused_variables",
+          "src/lib.rs",
+          2,
+          9,
+          "unused variable: `x`"
+        ],
+        "direct": [
+          "cargo",
+          "lint",
+          "warning",
+          "unused_variables",
+          "src/lib.rs",
+          2,
+          9,
+          "unused variable: `x`"
+        ],
+        "document_sha256": "e37e2dad8c9c363429e984213e326e18dd8e86190bf4760fcd18a6b08a7f8e8d",
+        "expected": [
+          "cargo",
+          "lint",
+          "warning",
+          "unused_variables",
+          "src/lib.rs",
+          2,
+          9,
+          "unused variable: `x`"
+        ],
+        "origin": "cargo clippy --message-format=json. A diagnostic line has reason compiler-message and a rustc JSON diagnostic (https://doc.rust-lang.org/rustc/json.html). level is error, warning, note, help, or failure-note. The finding uses the primary span's file_name, line_start, and column_start, all 1-based. line_end and column_end are not copied.",
+        "stage_exit_code": 1,
+        "stage_status": "failed",
+        "tool": "cargo"
+      },
+      {
+        "ci": [
+          "dotnet",
+          "lint",
+          "warning",
+          "IDE0007",
+          "src/Calculator.cs",
+          7,
+          13,
+          "use 'var' instead of explicit type"
+        ],
+        "direct": [
+          "dotnet",
+          "lint",
+          "warning",
+          "IDE0007",
+          "src/Calculator.cs",
+          7,
+          13,
+          "use 'var' instead of explicit type"
+        ],
+        "document_sha256": "2a759c4a432e8d4abf89c693c7886cbbbad18a4b2318b667a0a28df7253d2090",
+        "expected": [
+          "dotnet",
+          "lint",
+          "warning",
+          "IDE0007",
+          "src/Calculator.cs",
+          7,
+          13,
+          "use 'var' instead of explicit type"
+        ],
+        "origin": "dotnet format --report, the JSON array written by Microsoft.CodeAnalysis.Tools.ReportWriter. FileChanges carry LineNumber, CharNumber, DiagnosticId, and FormatDescription. Current SDKs prefix the description with the severity and the id. LineNumber and CharNumber are 1-based. This path keeps the Windows separators that the report writer emits.",
+        "stage_exit_code": 1,
+        "stage_status": "failed",
+        "tool": "dotnet"
+      },
+      {
+        "ci": [
+          "tsc",
+          "typing",
+          "error",
+          "TS2322",
+          "src/main.ts",
+          6,
+          27,
+          "Type 'string' is not assignable to type 'number'."
+        ],
+        "direct": [
+          "tsc",
+          "typing",
+          "error",
+          "TS2322",
+          "src/main.ts",
+          6,
+          27,
+          "Type 'string' is not assignable to type 'number'."
+        ],
+        "document_sha256": "b950c7e2782a03701ef822b5893b881739782569d598fe3ffe8766566434bfcd",
+        "expected": [
+          "tsc",
+          "typing",
+          "error",
+          "TS2322",
+          "src/main.ts",
+          6,
+          27,
+          "Type 'string' is not assignable to type 'number'."
+        ],
+        "origin": "tsc --pretty false, reportDiagnosticSimply in the TypeScript compiler. The published line is path(line,character): category TScode: message, with line and character already 1-based. TypeScript does not emit a JSON diagnostic; microsoft/TypeScript#63632 was not accepted for 7.0.",
+        "stage_exit_code": 1,
+        "stage_status": "failed",
+        "tool": "tsc"
+      }
+    ],
+    "report_status": "failed",
+    "root": "/tmp/pytest-of-sas/pytest-14/test_g8_quality_gate0/local-ci",
+    "stages": [
+      {
+        "exit_code": 1,
+        "findings": [
+          [
+            "ruff",
+            "lint",
+            "error",
+            "F401",
+            "src/app.py",
+            1,
+            8,
+            "`os` imported but unused"
+          ]
+        ],
+        "name": "ruff",
+        "output_sha256": "2290263cc02dfe9440055b1c9b464c689b578b76d7d09d7e0255a40385fed159",
+        "status": "failed"
+      },
+      {
+        "exit_code": 1,
+        "findings": [
+          [
+            "cargo",
+            "lint",
+            "warning",
+            "unused_variables",
+            "src/lib.rs",
+            2,
+            9,
+            "unused variable: `x`"
+          ]
+        ],
+        "name": "cargo",
+        "output_sha256": "e8c802b44aaa30728097013ead105172b2f9c42e2418fe3448dc0e313d3199b5",
+        "status": "failed"
+      },
+      {
+        "exit_code": 1,
+        "findings": [
+          [
+            "dotnet",
+            "lint",
+            "warning",
+            "IDE0007",
+            "src/Calculator.cs",
+            7,
+            13,
+            "use 'var' instead of explicit type"
+          ]
+        ],
+        "name": "dotnet",
+        "output_sha256": "543906f7e0666d91013fcebd7a63f11d741750a536f2daf98b72f261941bacc7",
+        "status": "failed"
+      },
+      {
+        "exit_code": 1,
+        "findings": [
+          [
+            "tsc",
+            "typing",
+            "error",
+            "TS2322",
+            "src/main.ts",
+            6,
+            27,
+            "Type 'string' is not assignable to type 'number'."
+          ]
+        ],
+        "name": "tsc",
+        "output_sha256": "b950c7e2782a03701ef822b5893b881739782569d598fe3ffe8766566434bfcd",
+        "status": "failed"
+      },
+      {
+        "exit_code": 0,
+        "findings": [],
+        "name": "tests",
+        "output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "status": "passed"
+      }
+    ]
+  },
+  "pl2": {
+    "artifacts": [
+      "reports/PL-2.md"
+    ],
+    "commits": {
+      "config_edit": "a848fe612dfc5c5b1345fdbb60573d9a219ddc10",
+      "report_only": "167efc6d0e1f71e91a1745cf3dc8dd4e18d8f15c",
+      "source_edit": "cf87e608bbc1c4c77a474cf345602d80de50adc1",
+      "test_edit": "bf8e86c8dac1f37c4d4f948c1667147dfde77739",
+      "verified": "6e37f8b6931928e811c1a6917e05b078ae29409e"
+    },
+    "finalize_calls": 5,
+    "git_hash": {
+      "max_ms": 0.104137,
+      "min_ms": 0.011015,
+      "p50_ms": 0.011606,
+      "p95_ms": 0.01971,
+      "samples": 100
+    },
+    "jobs": {
+      "config_edit": {
+        "created": true,
+        "initial_status": "running",
+        "job_id": "job_4",
+        "profile_digest": "5b84e6df94af6ba5f23150f87b9e9f9d742ff68b27a110235cfb8a791f91f668",
+        "receipt_id": "rcp_01a251c31d7f7606b7f43b07ba791338",
+        "state_hash": "fd72fc3d03074fa5e99f70fc19f777b4f7d8adcedee4cc3e0bc2a9d4d62d448f",
+        "status": "passed",
+        "target_oid": "a848fe612dfc5c5b1345fdbb60573d9a219ddc10",
+        "tool_versions": [
+          [
+            "pytest",
+            "8.3.0"
+          ],
+          [
+            "python",
+            "3.15.1"
+          ]
+        ],
+        "verified_oid": "a848fe612dfc5c5b1345fdbb60573d9a219ddc10"
+      },
+      "first": {
+        "created": true,
+        "initial_status": "running",
+        "job_id": "job_1",
+        "profile_digest": "5b84e6df94af6ba5f23150f87b9e9f9d742ff68b27a110235cfb8a791f91f668",
+        "receipt_id": "rcp_01a251c31d72716e95a898a58a83a08c",
+        "state_hash": "ba606e879cfc5a08cdd0fb0bb006e7cc39f1b0134c930f6f257482260af4b509",
+        "status": "passed",
+        "target_oid": "6e37f8b6931928e811c1a6917e05b078ae29409e",
+        "tool_versions": [
+          [
+            "pytest",
+            "8.3.0"
+          ],
+          [
+            "python",
+            "3.15.1"
+          ]
+        ],
+        "verified_oid": "6e37f8b6931928e811c1a6917e05b078ae29409e"
+      },
+      "report_only": {
+        "created": false,
+        "initial_status": "passed",
+        "job_id": "job_1",
+        "profile_digest": "5b84e6df94af6ba5f23150f87b9e9f9d742ff68b27a110235cfb8a791f91f668",
+        "receipt_id": "rcp_01a251c31d72716e95a898a58a83a08c",
+        "state_hash": "ba606e879cfc5a08cdd0fb0bb006e7cc39f1b0134c930f6f257482260af4b509",
+        "status": "passed",
+        "target_oid": "6e37f8b6931928e811c1a6917e05b078ae29409e",
+        "tool_versions": [
+          [
+            "pytest",
+            "8.3.0"
+          ],
+          [
+            "python",
+            "3.15.1"
+          ]
+        ],
+        "verified_oid": "6e37f8b6931928e811c1a6917e05b078ae29409e"
+      },
+      "source_edit": {
+        "created": true,
+        "initial_status": "running",
+        "job_id": "job_2",
+        "profile_digest": "5b84e6df94af6ba5f23150f87b9e9f9d742ff68b27a110235cfb8a791f91f668",
+        "receipt_id": "rcp_01a251c31d797524b7acd2b5f9b4caaa",
+        "state_hash": "c876d43bcfd9d50e5eba6dd459290cda08d34d342a2fdb12b4203d4b2da5dd3c",
+        "status": "passed",
+        "target_oid": "cf87e608bbc1c4c77a474cf345602d80de50adc1",
+        "tool_versions": [
+          [
+            "pytest",
+            "8.3.0"
+          ],
+          [
+            "python",
+            "3.15.1"
+          ]
+        ],
+        "verified_oid": "cf87e608bbc1c4c77a474cf345602d80de50adc1"
+      },
+      "test_edit": {
+        "created": true,
+        "initial_status": "running",
+        "job_id": "job_3",
+        "profile_digest": "5b84e6df94af6ba5f23150f87b9e9f9d742ff68b27a110235cfb8a791f91f668",
+        "receipt_id": "rcp_01a251c31d7c74a9a5653db71cbc524c",
+        "state_hash": "02f9f6734a02c05fe59f8b7bd5a86186b817d9b152ae8dad427279734e193f20",
+        "status": "passed",
+        "target_oid": "bf8e86c8dac1f37c4d4f948c1667147dfde77739",
+        "tool_versions": [
+          [
+            "pytest",
+            "8.3.0"
+          ],
+          [
+            "python",
+            "3.15.1"
+          ]
+        ],
+        "verified_oid": "bf8e86c8dac1f37c4d4f948c1667147dfde77739"
+      },
+      "tool_version": {
+        "created": true,
+        "initial_status": "running",
+        "job_id": "job_5",
+        "profile_digest": "5b84e6df94af6ba5f23150f87b9e9f9d742ff68b27a110235cfb8a791f91f668",
+        "receipt_id": "rcp_01a251c31d8274b2b9c9100d805ce08a",
+        "state_hash": "ba606e879cfc5a08cdd0fb0bb006e7cc39f1b0134c930f6f257482260af4b509",
+        "status": "passed",
+        "target_oid": "167efc6d0e1f71e91a1745cf3dc8dd4e18d8f15c",
+        "tool_versions": [
+          [
+            "pytest",
+            "9.0.0"
+          ],
+          [
+            "python",
+            "3.15.1"
+          ]
+        ],
+        "verified_oid": "167efc6d0e1f71e91a1745cf3dc8dd4e18d8f15c"
+      }
+    },
+    "lookup": {
+      "max_ms": 0.007734,
+      "min_ms": 0.000393,
+      "p50_ms": 0.000426,
+      "p95_ms": 0.000466,
+      "samples": 1000
+    },
+    "lookup_repeats": 1000,
+    "lookup_target_ms": 0.1,
+    "poll": {
+      "foreign_code": 1001,
+      "missing_code": -32602,
+      "passed": "passed",
+      "running": "running"
+    },
+    "receipt": {
+      "exit_code": 0,
+      "job_id": "job_1",
+      "profile_digest": "5b84e6df94af6ba5f23150f87b9e9f9d742ff68b27a110235cfb8a791f91f668",
+      "project_id": "prj_g8_quality",
+      "receipt_id": "rcp_01a251c31d72716e95a898a58a83a08c",
+      "requested_oid": "6e37f8b6931928e811c1a6917e05b078ae29409e",
+      "state_hash": "ba606e879cfc5a08cdd0fb0bb006e7cc39f1b0134c930f6f257482260af4b509",
+      "tool_versions": [
+        [
+          "pytest",
+          "8.3.0"
+        ],
+        [
+          "python",
+          "3.15.1"
+        ]
+      ],
+      "verified_oid": "6e37f8b6931928e811c1a6917e05b078ae29409e"
+    },
+    "repository": "/tmp/pytest-of-sas/pytest-14/test_g8_quality_gate0/pl2/pl2",
+    "reserve_calls": 8,
+    "state_hashes": {
+      "config_edit": "fd72fc3d03074fa5e99f70fc19f777b4f7d8adcedee4cc3e0bc2a9d4d62d448f",
+      "report_only": "ba606e879cfc5a08cdd0fb0bb006e7cc39f1b0134c930f6f257482260af4b509",
+      "source_edit": "c876d43bcfd9d50e5eba6dd459290cda08d34d342a2fdb12b4203d4b2da5dd3c",
+      "test_edit": "02f9f6734a02c05fe59f8b7bd5a86186b817d9b152ae8dad427279734e193f20",
+      "verified": "ba606e879cfc5a08cdd0fb0bb006e7cc39f1b0134c930f6f257482260af4b509"
+    },
+    "verifier_calls": 5
+  },
+  "target_p50_ms": 0.1,
+  "vault": {
+    "base": {
+      "bytes": 209,
+      "content_base64": "LS0tDQpzbHVnOiBpbmRleC1zdHJhdGVneQ0KcmV2aXNpb246IDINCnN0YXR1czogaW5fcHJvZ3Jlc3MNCi0tLQ0KDQojIyBVc2VyIG5vdGVzDQpLZWVwIHRoaXMgcGFyYWdyYXBoIHVuY2hhbmdlZC4NCg0KPCEtLSBhY29uc29sZTptYW5hZ2VkOnN0YXJ0IC0tPg0KUmV2aXNpb24gMi4gTGlua2VkIG5vZGUgYS4NCjwhLS0gYWNvbnNvbGU6bWFuYWdlZDplbmQgLS0+DQo=",
+      "reference": "base",
+      "sha256": "0a5d7cc6995cdc81bf23486eb799427e5c0f99d044b9180ff204bed9427a75fd",
+      "text": "---\r\nslug: index-strategy\r\nrevision: 2\r\nstatus: in_progress\r\n---\r\n\r\n## User notes\r\nKeep this paragraph unchanged.\r\n\r\n<!-- aconsole:managed:start -->\r\nRevision 2. Linked node a.\r\n<!-- aconsole:managed:end -->\r\n"
+    },
+    "code": 5005,
+    "conflict_document_sha256": "565a332a656f70635310d943599752d9c20f7fd57e861b7e352330e59ef40634",
+    "decision": "conflict",
+    "external_write": {
+      "code": 5005,
+      "external_bytes_preserved": true,
+      "kind": "conflict"
+    },
+    "identical_write": {
+      "inode": 12528579,
+      "kind": "unchanged",
+      "mtime_ns": 1600000000123456789
+    },
+    "local": {
+      "bytes": 234,
+      "content_base64": "LS0tDQpzbHVnOiBpbmRleC1zdHJhdGVneQ0KcmV2aXNpb246IDINCnN0YXR1czogaW5fcHJvZ3Jlc3MNCi0tLQ0KDQojIyBVc2VyIG5vdGVzDQpLZWVwIHRoaXMgcGFyYWdyYXBoIHVuY2hhbmdlZC4NCkEgdmF1bHQtb25seSBwYXJhZ3JhcGguDQoNCjwhLS0gYWNvbnNvbGU6bWFuYWdlZDpzdGFydCAtLT4NClJldmlzaW9uIDIuIExpbmtlZCBub2RlIGEuDQo8IS0tIGFjb25zb2xlOm1hbmFnZWQ6ZW5kIC0tPg0K",
+      "reference": "vault:projects/prj_g8_quality/index-strategy.md",
+      "sha256": "0d6042c9732cc34b8fae43ae0b4d81977cc11a1f5d15b7694bf91f35bd48b9e5",
+      "text": "---\r\nslug: index-strategy\r\nrevision: 2\r\nstatus: in_progress\r\n---\r\n\r\n## User notes\r\nKeep this paragraph unchanged.\r\nA vault-only paragraph.\r\n\r\n<!-- aconsole:managed:start -->\r\nRevision 2. Linked node a.\r\n<!-- aconsole:managed:end -->\r\n"
+    },
+    "references": [
+      "vault:projects/prj_g8_quality/index-strategy.md",
+      "db:prj_g8_quality/index-strategy@3"
+    ],
+    "remote": {
+      "bytes": 215,
+      "content_base64": "LS0tDQpzbHVnOiBpbmRleC1zdHJhdGVneQ0KcmV2aXNpb246IDINCnN0YXR1czogaW5fcHJvZ3Jlc3MNCi0tLQ0KDQojIyBVc2VyIG5vdGVzDQpLZWVwIHRoaXMgcGFyYWdyYXBoIHVuY2hhbmdlZC4NCg0KPCEtLSBhY29uc29sZTptYW5hZ2VkOnN0YXJ0IC0tPg0KUmV2aXNpb24gMy4gTGlua2VkIG5vZGUgYSBhbmQgYi4NCjwhLS0gYWNvbnNvbGU6bWFuYWdlZDplbmQgLS0+DQo=",
+      "reference": "db:prj_g8_quality/index-strategy@3",
+      "sha256": "f49f6627477e68235fe66677db02b2c849379685c520a4d8866e2a25045eb86e",
+      "text": "---\r\nslug: index-strategy\r\nrevision: 2\r\nstatus: in_progress\r\n---\r\n\r\n## User notes\r\nKeep this paragraph unchanged.\r\n\r\n<!-- aconsole:managed:start -->\r\nRevision 3. Linked node a and b.\r\n<!-- aconsole:managed:end -->\r\n"
+    }
+  }
+}

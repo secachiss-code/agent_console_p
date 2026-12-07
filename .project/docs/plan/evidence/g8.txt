@@ -1,0 +1,151 @@
+G8 quality gate report
+base revision: 16d9d48cd14389766612b5b9a8b2f03d2fb0c9fd (main)
+candidate tree: 7bc02d63b3237dc86e0f1797f0d1f49c2a705ffc
+build id: 7bc02d63b3237dc86e0f1797f0d1f49c2a705ffc
+tree scope: HEAD plus aconsole_prototype/tests/release/test_g8_quality.py;
+            .project documentation and evidence files are outside the
+            candidate tree
+release test blob: 28128391941afc7dfb0c6377a6c2dec897316264
+cwd: aconsole_prototype
+date: 2026-12-07
+
+environment
+python: 3.15.1 free-threading build (main, Oct 21 2026 17:49:09, Clang 23.1.3)
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+Py_GIL_DISABLED: 1; parent GIL enabled: false
+platform: Linux 7.0.0-38-generic
+pytest: 9.2.0
+pytest-run-parallel: 0.10.0
+
+gate command
+source ../.venv/bin/activate
+G8_TREE_ID=7bc02d63b3237dc86e0f1797f0d1f49c2a705ffc \
+G8_BUILD_ID=7bc02d63b3237dc86e0f1797f0d1f49c2a705ffc \
+G8_EVIDENCE_DIR=/tmp/opencode/g8-final \
+  python -m pytest tests/acceptance/g8 tests/release/test_g8_quality.py -q
+exit: 0
+result: 88 passed (87 acceptance + 1 release) in 10.63s
+repeat with -o addopts='' for the count: 88 passed in 10.63s
+
+local CI
+command: bash scripts/ci.sh
+exit: 1
+asyncio-preflight: passed
+gil: passed
+ruff: passed (All checks passed!)
+basedpyright: passed (0 errors, 0 warnings, 0 notes)
+lint-imports: passed (2 contracts kept, 0 broken)
+granularity: FAILED on the pre-existing repository baseline
+  The first failure is scripts/check_granularity.py. It reports existing
+  large modules and cast usages, including enqueue_gate_blast.py,
+  poll_gate_job.py, state_hash_calculator.py, canvas_exporter.py,
+  vault_reconciler.py, vault_watcher.py, vault_writer.py and many files from
+  earlier gates. This is the known baseline documented in WARNING.md, not a
+  finding introduced by G8. The release test is outside the scanned src/ tree.
+manual continuation of the later CI checks
+  check_no_raw_sql.py: exit 1, known baseline in route_model_profile.py,
+    schedule_ready_node.py, cursor_event_dto.py, cursor_screen.py,
+    trusted_git_runner.py (also listed in WARNING.md)
+  check_no_js.py: exit 0
+  tsc --noEmit --strict: exit 0
+  G8 gate command with the project test environment: exit 0
+
+static checks for the new release test
+ruff check tests/release/test_g8_quality.py: exit 0, All checks passed
+ruff format --check tests/release/test_g8_quality.py: exit 0, already formatted
+basedpyright tests/release/test_g8_quality.py: exit 0, 0 errors, 0 warnings
+
+PL-2 receipt and invalidation
+fixture repository commits:
+  verified source:       6e37f8b6931928e811c1a6917e05b078ae29409e
+  declared report only:  167efc6d0e1f71e91a1745cf3dc8dd4e18d8f15c
+  source edit:           cf87e608bbc1c4c77a474cf345602d80de50adc1
+  contract test edit:    bf8e86c8dac1f37c4d4f948c1667147dfde77739
+  gate manifest edit:    a848fe612dfc5c5b1345fdbb60573d9a219ddc10
+artifact scope: reports/PL-2.md (exact file, not .bak)
+state hashes:
+  verified:      ba606e879cfc5a08cdd0fb0bb006e7cc39f1b0134c930f6f257482260af4b509
+  report only:   ba606e879cfc5a08cdd0fb0bb006e7cc39f1b0134c930f6f257482260af4b509
+  source edit:   c876d43bcfd9d50e5eba6dd459290cda08d34d342a2fdb12b4203d4b2da5dd3c
+  test edit:     02f9f6734a02c05fe59f8b7bd5a86186b817d9b152ae8dad427279734e193f20
+  config edit:   fd72fc3d03074fa5e99f70fc19f777b4f7d8adcedee4cc3e0bc2a9d4d62d448f
+
+receipt: rcp_01a251c31d72716e95a898a58a83a08c
+  job: job_1; requested_oid = verified_oid =
+  6e37f8b6931928e811c1a6917e05b078ae29409e; exit_code 0;
+  profile digest 5b84e6df94af6ba5f23150f87b9e9f9d742ff68b27a110235cfb8a791f91f668;
+  tools (pytest 8.3.0, python 3.15.1)
+report-only lookup: created=false, same job_1 and the same receipt; the
+  receipt keeps the actually verified OID 6e37f8b... rather than the report
+  commit 167efc6...
+source edit: new job_2 and receipt rcp_...797524b7acd2b5f9b4caaa, verified OID
+  cf87e60...
+contract test edit: new job_3 and receipt rcp_...7c74a9a5653db71cbc524c,
+  verified OID bf8e86c...
+gate manifest edit: new job_4 and receipt rcp_...7f7606b7f43b07ba791338,
+  verified OID a848fe6...
+tool version change (pytest 9.0.0, same state/profile digest): new job_5 and
+  receipt rcp_...8274b2b9c9100d805ce08a, verified OID 167efc6...
+old receipt is still reachable through the old tool version; the new tool
+  version never reuses it.
+job statuses observed through PollGateJob: running -> passed; a foreign
+  principal is refused with INGEST_UNAUTHORIZED (1001), an unknown job with
+  INVALID_PARAMS (-32602). verifier calls: 5; reserve calls: 8; finalize: 5.
+
+local CI profile and analyzer provenance
+manifest sha256: 72d27e72b250e4b62e80c3b97aff55dd7964535884816695328c2732328511ad
+stages: ruff failed/1, cargo failed/1, dotnet failed/1, tsc failed/1,
+        tests passed/0; profile status failed because the four analyzers
+        reported diagnostics, as their real exit codes do.
+Each diagnostic has identical direct-parser and CI-stage identity:
+  ruff:   src/app.py:1:8 F401 error "`os` imported but unused"
+  cargo:  src/lib.rs:2:9 unused_variables warning "unused variable: `x`"
+  dotnet: src/Calculator.cs:7:13 IDE0007 warning
+          "use 'var' instead of explicit type"
+  tsc:    src/main.ts:6:27 TS2322 error
+          "Type 'string' is not assignable to type 'number'."
+Origins for all four formats are preserved in g8-provenance.json.
+
+Canvas
+nodes: L0-quality, a, c, b; L2 attempt and dangling edge are absent
+edge: a -> b, resolved through stable keys
+bytes: 458; sha256: 117200c54365252c863c6283959c22ea515057fa89f4b8ec17cca4453e187710
+three renders (normal, repeated, reversed input) are byte-identical.
+
+Vault conflict and I25 write boundary
+decision: conflict; code 5005 VAULT_SYNC_CONFLICT
+references: vault:projects/prj_g8_quality/index-strategy.md and
+            db:prj_g8_quality/index-strategy@3
+both versions are kept byte-for-byte:
+  local  sha256 0d6042c9732cc34b8fae43ae0b4d81977cc11a1f5d15b7694bf91f35bd48b9e5
+  remote sha256 f49f6627477e68235fe66677db02b2c849379685c520a4d8866e2a25045eb86e
+identical export: unchanged, mtime_ns 1600000000123456789 and inode preserved.
+external edit before write: conflict, external bytes preserved on disk.
+
+warm lookup and Git hash
+1000 warmed receipt lookups, no hash work inside the timed loop:
+  p50 0.000426 ms; p95 0.000466 ms; min 0.000393; max 0.007734
+  target p50 <= 0.1 ms: PASS (about 235x below the target)
+Git tree hash, 100 repeats, measured separately:
+  p50 0.011606 ms; p95 0.019710 ms; min 0.011015; max 0.104137
+The state hash is computed once per gate key and is not part of the lookup
+measurement.
+
+evidence paths
+aconsole_prototype/tests/release/test_g8_quality.py
+.project/docs/plan/evidence/g8.txt
+.project/docs/plan/evidence/g8-provenance.json
+.project/docs/plan/evidence/g8-canvas.json
+.project/docs/plan/evidence/g8-vault-local.md
+.project/docs/plan/evidence/g8-vault-remote.md
+/tmp/opencode/g8-final/g8_provenance.json
+
+conclusion
+The G8 candidate passes the quality gate command. A report-only commit reuses
+the receipt and keeps the verified OID; source, contract test, gate manifest,
+and tool version changes each start a new job. The local CI profile runs through
+the real subprocess boundary and records the same four analyzer findings that
+the direct parser produces. Canvas bytes are stable, both conflicting note
+versions survive, and the warm lookup p50 is far below 0.1 ms. The repository
+wide scripts/ci.sh remains red only on the pre-existing granularity and raw-SQL
+baseline documented in WARNING.md; the G8 gate itself is green.
