@@ -43,6 +43,21 @@ python scripts/check_granularity.py 2>&1 \
 
 `check_no_raw_sql.py` тоже сканирует весь `src/` и в общем baseline уже красный на посторонних файлах: `application/use_cases/route_model_profile.py`, `application/use_cases/schedule_ready_node.py`, `infrastructure/agents/cursor_event_dto.py`, `infrastructure/agents/cursor_screen.py` и `infrastructure/git/trusted_git_runner.py`. В файлах T10 замечаний нет: SQL вынесен в `infrastructure/persistence/approval_rule_sql.py`, который скрипт пропускает по пути `persistence`. Для приёмки карточки вывод обеих проверок фильтруют по файлам T10; общий `exit 1` остаётся из-за существующего baseline. Это же ограничение зафиксировано в `.project/docs/plan/evidence/t10.txt`.
 
+## B05: SIGTERM, гранулярность и общий pytest
+
+B05 (коммит `99bacf4`) не добавляет новых нарушений в общий baseline. Целевые файлы: `daemon.py` — 97 строк, `shutdown_lifecycle.py` — 198, `shutdown_protocol.py` — 35, `app_container.py` — 149, `e0_runtime.py` — 161, `loopback_gateway.py` — 200, `diagnostic_lifecycle.py` — 191, `feature_lifecycle.py` — 165, `project_lifecycle.py` — 199, `ingest_lifecycle.py` — 200. Файлы ровно на 200 строк проходят проверку `> 200`; запас у `project_lifecycle.py` и `shutdown_lifecycle.py` минимальный, дальнейший рост нужно выносить в support-модуль. `check_granularity.py` и `check_no_raw_sql.py` остаются красными только на посторонних файлах из разделов выше; фильтр по файлам B05 замечаний не даёт.
+
+`tests/acceptance/g10/test_b05.py` намеренно отправляет `SIGTERM` собственному pytest-процессу, чтобы проверить реальный обработчик сигнала. Тест помечен `thread_unsafe`: его нельзя запускать параллельно с другими тестами в одном процессе. Обработчики SIGINT/SIGTERM ставятся через работающий event loop и снимаются в `finally`; после теста восстанавливается поведение процесса по умолчанию.
+
+Полный `python -m pytest -q -o addopts=''` на этой ревизии даёт `751 passed, 2 failed`: оба падения — известный baseline G1 из раздела «Полный pytest и release G1» (GIL включён после `sqlcipher3`, а E1–E3 модули уже импортированы acceptance-тестами). B05-тесты в этом прогоне проходят. Изолированная проверка ядра:
+
+```bash
+PYTHON_GIL=0 python -m pytest tests/release/test_g1_kernel.py -q -o addopts=''
+# 5 passed
+```
+
+Приёмка B05 отдельно: `python -m pytest tests/acceptance -q -o addopts=''` — `696 passed`; целевой тест — `4 passed`. Это же ограничение зафиксировано в `.project/docs/plan/evidence/b05.txt`.
+
 ## Окружение
 
 Активное окружение — CPython 3.15.1 free-threading (`3.15t`). Для индексатора зафиксированы `tree-sitter==0.27.0`, `tree-sitter-c-sharp==0.24.0`, `tree-sitter-rust==0.24.2` и `tree-sitter-typescript==0.23.2`. На PyPI для них нет готовых колёс с тегом `cp315t`: Rust, TypeScript и C# приходится собирать из sdist. Штатные `setup.py` этих пакетов включают `Py_LIMITED_API`/тег `abi3`, несовместимые с free-threaded сборкой, поэтому для установки в текущем окружении stable ABI был отключён вручную. Чистая переустановка на `3.15t` требует компилятора (`cc`) и той же правки сборочных настроек grammar-пакетов; иначе `uv`/`pip` не найдут совместимое колесо.

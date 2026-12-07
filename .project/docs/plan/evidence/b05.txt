@@ -78,8 +78,19 @@ command: python -m pytest tests/acceptance/g10 tests/acceptance/g1/test_b01.py t
 result: 36 passed, 1 expected sqlcipher3 GIL warning, in 8.87s
 command: python -m pytest tests/acceptance -q -o addopts=''
 result: 696 passed, 1 expected sqlcipher3 GIL warning, in 56.90s
+command: python -m pytest -q -o addopts=''
+result: 751 passed, 2 failed in 79.96s; both failures are the documented G1
+        baseline (GIL was re-enabled by sqlcipher3 and acceptance tests had
+        already imported E1-E3 modules). No B05 test failed.
+command: PYTHON_GIL=0 python -m pytest tests/release/test_g1_kernel.py -q -o addopts=''
+result: 5 passed in 1.69s
 command: python -m pytest tests/acceptance/g8/test_b04.py tests/acceptance/g8/test_i21.py -q
 result: 11 passed
+command: python scripts/check_granularity.py | grep <B05 source files>
+result: no findings; B05 files are at or below 200 lines (two are exactly 200)
+command: python scripts/check_no_raw_sql.py | grep <B05 source files>
+result: no findings; the script's remaining findings are the documented unrelated
+        baseline files
 command: python -m ruff check <changed source and test files>
 result: All checks passed
 command: python -m ruff format --check <changed source and test files>
