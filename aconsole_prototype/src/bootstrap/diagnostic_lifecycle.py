@@ -157,6 +157,11 @@ class DiagnosticLifecycle:
         for project_id in self.active_project_ids:
             await self.stop(project_id)
 
+    async def close_before(self, deadline: float) -> None:
+        """Release E3 before the daemon-wide shutdown deadline."""
+        del deadline
+        await self.stop_all()
+
     def _open(self, project_id: str) -> E3Owner:
         runner = select_runner(
             self._services,

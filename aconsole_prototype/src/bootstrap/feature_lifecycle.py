@@ -128,6 +128,18 @@ class FeatureLifecycle:
         if errors:
             raise errors[0]
 
+    async def close_before(self, deadline: float) -> None:
+        """Release every live E2 handle before the shutdown deadline."""
+        del deadline
+        errors: list[BaseException] = []
+        for session_id in sorted({owner for owner, _ in self._handles}):
+            try:
+                await self.stop_session(session_id)
+            except BaseException as error:
+                errors.append(error)
+        if errors:
+            raise errors[0]
+
     def get(self, session_id: str, feature: FeatureName | str) -> FeatureHandle | None:
         """Return a published handle without starting or stopping anything."""
         return self._handles.get((confirmed_session_id(session_id), confirmed_feature(feature)))

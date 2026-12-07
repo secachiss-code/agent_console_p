@@ -79,13 +79,18 @@ class LoopbackGateway:
         self._health = health
         self._snapshot = snapshot
 
+    async def stop_accepting(self) -> None:
+        """Drop the listener while keeping already accepted streams open.
+
+        ``Server.close`` is synchronous and releases the listening socket at
+        once. ``wait_closed`` would also wait for every accepted stream, which
+        belongs to the later E0 close stage and must not delay E3 → E1.
+        """
+        self._close_listener()
+
     async def aclose(self) -> None:
         """Stop accepting, then close every accepted stream."""
-        server = self._server
-        self._server = None
-        if server is not None:
-            server.close()
-            await server.wait_closed()
+        self._close_listener()
         writers = tuple(self._writers)
         self._writers.clear()
         for writer in writers:
@@ -95,6 +100,12 @@ class LoopbackGateway:
                 await writer.wait_closed()
             except ConnectionError, OSError:
                 continue
+
+    def _close_listener(self) -> None:
+        server = self._server
+        self._server = None
+        if server is not None:
+            server.close()
 
     async def _handle_client(
         self,

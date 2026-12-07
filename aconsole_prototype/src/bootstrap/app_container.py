@@ -27,6 +27,7 @@ from bootstrap.e0_start_support import (
 )
 from bootstrap.gateway_port_protocol import GatewayPort, LoopbackEndpoint
 from bootstrap.settings_lease import SettingsConnection
+from bootstrap.shutdown_protocol import ShutdownOwner
 from bootstrap.wire_core import wire_core
 from presentation.transport.ws_gateway import WsGateway
 
@@ -38,6 +39,9 @@ if TYPE_CHECKING:
 class AppContainer:
     loaded_modules: tuple[str, ...]
     execution: ExecutionServices | None = None
+    e3: ShutdownOwner | None = None
+    e2: ShutdownOwner | None = None
+    e1: ShutdownOwner | None = None
     _runtime: E0Runtime | None = field(default=None, init=False, repr=False, compare=False)
 
     @staticmethod
@@ -88,6 +92,32 @@ class AppContainer:
             raise
         self._runtime = runtime
         return runtime
+
+    @property
+    def shutdown_owners(self) -> tuple[ShutdownOwner | None, ...]:
+        """The live echelons in the order the daemon releases them."""
+        return (self.e3, self.e2, self.e1, self._runtime)
+
+    async def stop_accepting(self) -> None:
+        """Drop readiness and stop admitting new E0 connections."""
+        runtime = self._runtime
+        if runtime is not None:
+            await runtime.stop_accepting()
+
+    async def serve_until_signal(
+        self,
+        config: AppConfig | None = None,
+        *,
+        shutdown_timeout: float | None = None,
+    ) -> int:
+        """Start E0 and serve until SIGINT/SIGTERM, then close in reverse."""
+        from bootstrap.shutdown_lifecycle import serve_until_signal
+
+        return await serve_until_signal(
+            AppConfig() if config is None else config,
+            container=self,
+            shutdown_timeout=shutdown_timeout,
+        )
 
     async def aclose(self) -> None:
         """Release the current E0 runtime. A repeat is a no-op."""

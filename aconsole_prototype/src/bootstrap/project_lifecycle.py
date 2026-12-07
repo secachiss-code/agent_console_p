@@ -115,6 +115,29 @@ class ProjectLifecycle:
         finally:
             self._closing.discard(safe)
 
+    async def close_before(self, deadline: float) -> None:
+        """Release every published E1 before the daemon-wide deadline.
+
+        The daemon has already closed E3 and E2, so this stage closes only the
+        E1 contour and does not call the higher-echelon release hooks again.
+        """
+        del deadline
+        errors: list[BaseException] = []
+        for project_id in self.active_project_ids:
+            self._closing.add(project_id)
+            try:
+                async with self._gates[project_id]:
+                    try:
+                        await self._registry.close(project_id)
+                    finally:
+                        _ = self._active.pop(project_id, None)
+            except BaseException as error:
+                errors.append(error)
+            finally:
+                self._closing.discard(project_id)
+        if errors:
+            raise errors[0]
+
     def get(self, project_id: str) -> ProjectResources | None:
         """Return the published E1 without opening or authorizing anything."""
         return self._registry.get(project_id)

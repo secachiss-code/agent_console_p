@@ -1,0 +1,114 @@
+B05 evidence: finish active resources in reverse order
+
+environment
+python: 3.15.1 (free-threaded build)
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+cwd: aconsole_prototype
+date: 2026-12-07
+base revision: 09b836f
+activation: source ../.venv/bin/activate
+
+artefacts
+src/bootstrap/daemon.py                          git blob 2c1d5cc404b1a3eb82a32cae2b4b17e390eb0a21
+src/bootstrap/shutdown_lifecycle.py              git blob 76b5796e67ebe9d8a053ece621047112c5dd0e46
+src/bootstrap/shutdown_protocol.py               git blob f890fda18f884a7a3cec0daebb924a3fa43fe064
+src/bootstrap/app_container.py                   git blob 58fad8bfda3f15be8ed389cb30b1ed04df6a96de
+src/bootstrap/e0_runtime.py                      git blob 940f018e677f65cdce6657c943c0101ff27e67f6
+src/bootstrap/loopback_gateway.py                git blob 2b1c00e97456e9de1a176573e6f3f92b8f223126
+src/bootstrap/diagnostic_lifecycle.py            git blob c210259518c0e5af857cfd49eb72d50934bc86dc
+src/bootstrap/feature_lifecycle.py               git blob a86e84044cc886b4f24fe9bdcbcef3d15ff5254a
+src/bootstrap/project_lifecycle.py               git blob b1df5159370299874ae12cdf9ef538e79da3e4e6
+src/bootstrap/ingest_lifecycle.py                git blob f0b1e8a092e4065dfd659d0dcdeec0241a9992f1
+tests/acceptance/g10/test_b05.py                git blob b7afb5a3fae26ab3c589ba4a9b0cac96de2fdaa5
+
+implementation
+- bootstrap.daemon.main maps ACONSOLE_SETTINGS_DB, ACONSOLE_HOST,
+  ACONSOLE_PORT, ACONSOLE_RUNTIME_PROFILE, and ACONSOLE_SHUTDOWN_TIMEOUT.
+  The serving path is one asyncio.run(serve_until_signal(...)).
+- serve_until_signal(config, *, container=None, shutdown_timeout=None) -> int
+  starts E0 when needed, installs one SIGINT/SIGTERM handler that only sets an
+  Event, and removes both handlers in finally.
+- A second signal during cleanup cannot start a second cleanup: the same Event
+  is already set and owners are called from one sequential loop.
+- The readiness stage runs before every close hook. E0Runtime.stop_accepting
+  clears ready/accepting and LoopbackGateway closes only the listening socket.
+  Existing WebSocket streams stay open until the later E0 close stage.
+- AppContainer publishes shutdown_owners as E3, E2, E1, E0. E0 is included
+  only after start_e0 published it, so a partial startup receives only the
+  owners that already exist.
+- E3, E2, E1, and E0 receive one absolute monotonic deadline
+  (loop.time() + shutdown_timeout). Each close_before stops its own admission
+  and releases ownership; an expired deadline transfers its tasks to
+  cancel/reap instead of waiting.
+- A failure is caught and stored, then the remaining owners still run. After
+  the loop the coordinator raises ExceptionGroup("daemon shutdown", errors).
+  The public entry converts that group to exit code 1, or 124 when any nested
+  TimeoutError is present, and prints the diagnostic traceback to stderr.
+- DiagnosticLifecycle, FeatureLifecycle, ProjectLifecycle, and IngestLifecycle
+  now expose close_before. E0Runtime exposes stop_accepting and close_before.
+- The actual close order is: stop accepting, E3, E2, E1, E0. The listener is
+  released synchronously so the next owner gets its full deadline, and the
+  same port can be bound again after E0 closes.
+
+independent test
+command: python -m pytest tests/acceptance/g10/test_b05.py -q
+result: 4 passed, 1 expected sqlcipher3 GIL warning, in 3.04s
+
+1. test_sigterm_stops_accepting_then_closes_e3_e2_e1_e0
+   A real E0 listener serves one live WebSocket, two real E1 projects are
+   opened, and a real helper process runs inside a real PTY. SIGTERM records
+   stop_accepting before E3 -> E2 -> E1 -> E0. A second SIGTERM during the E3
+   delay adds no second cleanup. Every owner is called exactly once, the
+   helper is reaped, both writers/read pools are closed, the WebSocket sees
+   EOF, and the old port can be bound again.
+2. test_e2_failure_does_not_skip_e1_e0_and_the_helper_is_reaped
+   E2 stops the helper and then raises. E1 and E0 still close, the order stays
+   stop_accepting/E3/E2/E1/E0, the helper is reaped, and stderr contains the
+   injected failure.
+3. test_expired_deadline_returns_the_diagnostic_timeout_after_reap
+   E3 never returns. The shared 0.2 s deadline cancels it, records a
+   TimeoutError, then still runs E2, E1, and E0. The helper is reaped and the
+   result is 124.
+4. test_partial_startup_closes_only_owners_that_were_created
+   A config without settings_path fails during E0 startup. Only the existing
+   E3/E2/E1 owners are closed; no listener or E0 owner is invented.
+
+regression
+command: python -m pytest tests/acceptance/g10 tests/acceptance/g1/test_b01.py tests/acceptance/g2/test_b02.py tests/acceptance/g3/test_t15.py -q -o addopts=''
+result: 36 passed, 1 expected sqlcipher3 GIL warning, in 8.87s
+command: python -m pytest tests/acceptance -q -o addopts=''
+result: 696 passed, 1 expected sqlcipher3 GIL warning, in 56.90s
+command: python -m pytest tests/acceptance/g8/test_b04.py tests/acceptance/g8/test_i21.py -q
+result: 11 passed
+command: python -m ruff check <changed source and test files>
+result: All checks passed
+command: python -m ruff format --check <changed source and test files>
+result: 11 files already formatted
+command: python -m basedpyright <changed source and test files>
+result: 0 errors, 0 warnings, 0 notes
+command: python scripts/check_granularity.py | grep <changed source modules>
+result: no findings; daemon.py 97 lines, shutdown_lifecycle.py 198 lines,
+        project_lifecycle.py 199 lines
+command: lint-imports
+result: Contracts: 2 kept, 0 broken.
+
+acceptance facts
+- admission is stopped and readiness is false before any E3/E2/E1/E0 close
+  hook runs;
+- the owner order is E3 -> E2 -> E1 -> E0 even when E2 raises;
+- a repeated signal has exactly one cleanup outcome;
+- timeout is bounded by one monotonic deadline and is reported as 124 apart
+  from ordinary shutdown errors (1);
+- the PTY helper is reaped and its project writer/read pool are released;
+- after shutdown the prior listener port can be bound immediately;
+- partial startup closes only owners that had already been created.
+
+handoff
+- B08 can call bootstrap.daemon.main or AppContainer.serve_until_signal and
+  receive a process exit code: 0 graceful, 1 cleanup/startup failure, 124
+  shutdown timeout.
+- G10 can inject real DiagnosticLifecycle, FeatureLifecycle, and
+  ProjectLifecycle instances through AppContainer.e3/e2/e1; each now exposes
+  close_before(deadline).
+- Ingest stops through IngestLifecycle.close_before; approvals must be closed
+  by their owner before Ingest in the composition that supplies those owners.

@@ -7,8 +7,10 @@ counters stay at zero until their own activation cards run.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+import inspect
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
+from typing import TypeGuard
 
 from bootstrap.app_config import AppConfig
 from bootstrap.echelon import Echelon
@@ -33,11 +35,16 @@ class E0Runtime:
     factory_counts: dict[str, int] = field(
         default_factory=lambda: {"e1": 0, "e2": 0, "e3": 0},
     )
+    _accepting: bool = field(default=True, init=False, repr=False)
     _closed: bool = field(default=False, init=False, repr=False)
 
     @property
     def ready(self) -> bool:
-        return not self._closed and not self.settings.closed
+        return self._accepting and not self._closed and not self.settings.closed
+
+    @property
+    def accepting(self) -> bool:
+        return self._accepting and not self._closed
 
     @property
     def closed(self) -> bool:
@@ -113,15 +120,42 @@ class E0Runtime:
             features=self.feature_statuses(),
         )
 
+    async def stop_accepting(self) -> None:
+        """Drop readiness and stop the listener without closing live clients."""
+        if not self._accepting:
+            return
+        self._accepting = False
+        closer = getattr(self.gateway, "stop_accepting", None)
+        if not callable(closer):
+            return
+        result: object = closer()
+        if _is_awaitable(result):
+            _ = await result
+
+    async def close_before(self, deadline: float) -> None:
+        """Release E0 before ``deadline``; the listener is already closed."""
+        del deadline
+        try:
+            await self.stop_accepting()
+        finally:
+            await self.aclose()
+
     async def aclose(self) -> None:
         """Stop accepting connections, then release the settings contour."""
         if self._closed:
             return
         self._closed = True
         try:
-            await self.gateway.aclose()
+            try:
+                await self.stop_accepting()
+            finally:
+                await self.gateway.aclose()
         finally:
             self.settings.close()
+
+
+def _is_awaitable(value: object) -> TypeGuard[Awaitable[object]]:
+    return inspect.isawaitable(value)
 
 
 __all__ = ["E0Runtime"]

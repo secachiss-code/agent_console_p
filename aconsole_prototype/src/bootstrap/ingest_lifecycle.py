@@ -122,6 +122,11 @@ class IngestLifecycle:
             await self._release()
             _ = self._features.mark_stopped(INGEST_FEATURE)
 
+    async def close_before(self, deadline: float) -> None:
+        """Stop Ingest before the daemon-wide shutdown deadline."""
+        del deadline
+        await self.stop()
+
     async def _release(self) -> None:
         server = self._server
         task = self._consumer_task
