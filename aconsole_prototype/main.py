@@ -36,7 +36,7 @@ def main() -> None:
     _ = signal.signal(signal.SIGINT, _handle_stop)
     _ = signal.signal(signal.SIGTERM, _handle_stop)
     try:
-        run_daemon()
+        _ = run_daemon()
     finally:
         _clear("stop")
 

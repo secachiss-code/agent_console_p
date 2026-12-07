@@ -1,0 +1,164 @@
+:root {
+  color-scheme: dark;
+  --bg: #101418;
+  --panel: #171d23;
+  --panel-strong: #1f272f;
+  --line: #2d3944;
+  --text: #e6edf3;
+  --muted: #93a4b3;
+  --accent: #4fb3ff;
+  --ok: #4fce8f;
+  --warn: #f0b429;
+  --error: #ff6b6b;
+  font-family: "Inter", "Segoe UI", system-ui, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+}
+
+.client {
+  display: grid;
+  grid-template-columns: minmax(220px, 280px) 1fr;
+  grid-template-rows: auto 1fr;
+  gap: 1px;
+  height: 100%;
+  background: var(--line);
+}
+
+.client-connection {
+  grid-column: 1 / -1;
+  padding: 0.55rem 1rem;
+  background: var(--panel);
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.client-connection[data-state="ready"] {
+  color: var(--ok);
+}
+
+.client-connection[data-state="error"] {
+  color: var(--error);
+}
+
+.client-connection-detail {
+  grid-column: 1 / -1;
+  padding: 0.6rem 1rem;
+  background: color-mix(in srgb, var(--error) 18%, var(--panel));
+  color: var(--text);
+  font-size: 0.85rem;
+}
+
+.client-sidebar {
+  min-height: 0;
+  overflow: auto;
+  padding: 1rem;
+  background: var(--panel);
+}
+
+.client-sidebar h2 {
+  margin: 0 0 0.75rem;
+  font-size: 0.8rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.client-session-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.client-session-button {
+  width: 100%;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid transparent;
+  border-radius: 0.5rem;
+  background: var(--panel-strong);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.client-session-button:hover,
+.client-session-button:focus-visible {
+  border-color: var(--accent);
+  outline: none;
+}
+
+.client-session[data-active="true"] .client-session-button {
+  border-color: var(--accent);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.client-empty {
+  padding: 0.75rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.client-shell {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  padding: 1rem;
+  background: var(--bg);
+}
+
+.client-shell h1,
+.client-shell h2,
+.client-shell h3 {
+  margin-top: 0;
+}
+
+.panel,
+.plan,
+.diff,
+.terminal,
+.approval {
+  border: 1px solid var(--line);
+  border-radius: 0.6rem;
+  background: var(--panel);
+}
+
+.panel {
+  padding: 1rem;
+}
+
+.plan-node[data-status="accepted"] {
+  border-color: var(--ok);
+}
+
+.plan-node[data-status="blocked"],
+.plan-status[data-status="blocked"] {
+  border-color: var(--warn);
+}
+
+[data-state="error"],
+[data-status="error"] {
+  color: var(--error);
+}

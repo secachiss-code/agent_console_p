@@ -10,12 +10,34 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Mapping
 from http import HTTPStatus
+from pathlib import Path
 from typing import TypeGuard
+from urllib.parse import unquote
 
 import msgspec
 
 MAX_HEADERS = 16 * 1024
 type ParsedRequest = tuple[str, str, dict[str, str]]
+
+_CONTENT_TYPES: dict[str, str] = {
+    ".css": "text/css; charset=utf-8",
+    ".html": "text/html; charset=utf-8",
+    ".ico": "image/x-icon",
+    ".jpeg": "image/jpeg",
+    ".jpg": "image/jpeg",
+    ".js": "text/javascript; charset=utf-8",
+    ".json": "application/json",
+    ".map": "application/json",
+    ".mjs": "text/javascript; charset=utf-8",
+    ".png": "image/png",
+    ".svg": "image/svg+xml",
+    ".ttf": "font/ttf",
+    ".txt": "text/plain; charset=utf-8",
+    ".wasm": "application/wasm",
+    ".webmanifest": "application/manifest+json",
+    ".woff": "font/woff",
+    ".woff2": "font/woff2",
+}
 
 
 def bound_address(server: asyncio.Server) -> tuple[str, int]:
@@ -56,15 +78,46 @@ async def respond(
     writer: asyncio.StreamWriter,
     status: HTTPStatus,
     body: bytes,
+    *,
+    content_type: str = "text/plain; charset=utf-8",
 ) -> None:
     head = (
         f"HTTP/1.1 {status.value} {status.phrase}\r\n"
-        "Content-Type: text/plain; charset=utf-8\r\n"
+        f"Content-Type: {content_type}\r\n"
         f"Content-Length: {len(body)}\r\n"
+        "X-Content-Type-Options: nosniff\r\n"
         "Connection: close\r\n\r\n"
     ).encode("ascii")
     writer.write(head + body)
     await writer.drain()
+
+
+def resolve_static(root: Path, target: str) -> Path | None:
+    """Resolve one URL path inside ``root`` or return ``None`` when absent."""
+    resolved_root = root.resolve()
+    decoded = unquote(target)
+    if "\x00" in decoded or "\\" in decoded:
+        return None
+    relative = decoded.lstrip("/")
+    if relative == "":
+        relative = "index.html"
+    candidate = (resolved_root / relative).resolve()
+    if not candidate.is_relative_to(resolved_root) or not candidate.is_file():
+        return None
+    return candidate
+
+
+def static_document(root: Path, target: str) -> tuple[bytes, str] | None:
+    """Read one static file and return its body and response content type."""
+    path = resolve_static(root, target)
+    if path is None:
+        return None
+    try:
+        body = path.read_bytes()
+    except OSError:
+        return None
+    suffix = path.suffix.lower()
+    return (body, _CONTENT_TYPES.get(suffix, "application/octet-stream"))
 
 
 async def respond_json(writer: asyncio.StreamWriter, value: object) -> None:
@@ -106,6 +159,8 @@ __all__ = [
     "bound_address",
     "first",
     "read_request",
+    "resolve_static",
     "respond",
     "respond_json",
+    "static_document",
 ]

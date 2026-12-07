@@ -76,10 +76,12 @@ def _config_from_env() -> AppConfig | None:
     settings_path = os.environ.get("ACONSOLE_SETTINGS_DB")
     if not settings_path:
         return None
+    client_dir = os.environ.get("ACONSOLE_CLIENT_DIR")
     return AppConfig(
         settings_path=Path(settings_path),
         host=os.environ.get("ACONSOLE_HOST", "127.0.0.1"),
         port=_port_from_env(),
+        client_dir=None if client_dir is None else Path(client_dir),
     )
 
 

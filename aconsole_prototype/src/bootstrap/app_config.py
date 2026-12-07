@@ -28,6 +28,7 @@ class AppConfig:
     allowed_origins: frozenset[str] = LOOPBACK_ORIGINS
     read_password: ReadPassword | None = None
     epoch: str = "e0"
+    client_dir: Path | None = None
 
     def __post_init__(self) -> None:
         if self.host not in _LOOPBACK_HOSTS:
@@ -40,6 +41,16 @@ class AppConfig:
             raise ValueError("E0 epoch must not be empty")
 
     @classmethod
-    def for_settings(cls, path: Path, *, read_password: ReadPassword | None = None) -> AppConfig:
+    def for_settings(
+        cls,
+        path: Path,
+        *,
+        read_password: ReadPassword | None = None,
+        client_dir: Path | None = None,
+    ) -> AppConfig:
         """Build the default loopback configuration for one settings file."""
-        return cls(settings_path=path, read_password=read_password)
+        return cls(
+            settings_path=path,
+            read_password=read_password,
+            client_dir=client_dir,
+        )

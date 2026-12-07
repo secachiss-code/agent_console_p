@@ -14,6 +14,7 @@ import base64
 import hashlib
 from collections.abc import Callable, Mapping
 from http import HTTPStatus
+from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from application.use_cases.read_app_snapshot import Principal
@@ -26,6 +27,7 @@ from bootstrap.loopback_http import (
     read_request,
     respond,
     respond_json,
+    static_document,
 )
 from bootstrap.loopback_websocket import LoopbackWebSocket
 from presentation.transport.ws_gateway import WsGateway
@@ -46,10 +48,13 @@ class LoopbackGateway:
         *,
         health: HealthSource | None = None,
         snapshot: SnapshotSource | None = None,
+        client_dir: Path | None = None,
     ) -> None:
         self._websocket: WsGateway | None = websocket
         self._health: HealthSource = health if health is not None else _default_health
         self._snapshot: SnapshotSource = snapshot if snapshot is not None else _default_snapshot
+        self._client_dir: Path | None = client_dir
+        self._static_root: Path | None = None
         self._server: asyncio.Server | None = None
         self._writers: set[asyncio.StreamWriter] = set()
         self._endpoint: LoopbackEndpoint | None = None
@@ -64,6 +69,8 @@ class LoopbackGateway:
             if self._endpoint is None:
                 raise RuntimeError("E0 listener has no endpoint")
             return self._endpoint
+        client_dir = config.client_dir if config.client_dir is not None else self._client_dir
+        self._static_root = _static_root(client_dir)
         server = await asyncio.start_server(
             self._handle_client,
             config.host,
@@ -127,6 +134,18 @@ class LoopbackGateway:
                 await respond_json(writer, self._snapshot())
             elif parsed.path == "/ws":
                 await self._serve_websocket(reader, writer, headers, parsed.query)
+            elif self._static_root is not None:
+                document = static_document(self._static_root, parsed.path)
+                if document is None:
+                    await respond(writer, HTTPStatus.NOT_FOUND, b"")
+                else:
+                    body, content_type = document
+                    await respond(
+                        writer,
+                        HTTPStatus.OK,
+                        body,
+                        content_type=content_type,
+                    )
             else:
                 await respond(writer, HTTPStatus.NOT_FOUND, b"")
         except ConnectionError, OSError, asyncio.IncompleteReadError:
@@ -180,6 +199,17 @@ class LoopbackGateway:
         )
         principal = Principal(project_id=first(values, "project_id"))
         await self._websocket.serve(socket, principal)
+
+
+def _static_root(client_dir: Path | None) -> Path | None:
+    if client_dir is None:
+        return None
+    root = client_dir.expanduser().resolve()
+    if not root.is_dir():
+        raise ValueError(f"E0 client directory is missing: {root}")
+    if not (root / "index.html").is_file():
+        raise ValueError(f"E0 client directory has no index.html: {root}")
+    return root
 
 
 def _default_health() -> Mapping[str, object]:
