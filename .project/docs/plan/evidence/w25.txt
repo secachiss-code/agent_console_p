@@ -1,0 +1,78 @@
+W25 evidence: scoped approval rules under the approval card
+
+environment
+node: v24.22.0
+npm: 11.19.1
+python: 3.15.1
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+cwd (client): aconsole_prototype/src/presentation/client
+date: 2026-12-07
+base revision: 63be3163ee04a26d6354ea1c275b34a4e6aaa785
+
+artefacts
+src/presentation/client/src/views/approval_rules_view.ts     git blob 7c86969fb1ba7b0a7b127c11bcacce19e457ecf3
+src/presentation/client/tests/g10/W25.test.ts                git blob 34e17e011429aed60c46b68e7a8b9f879774923f
+src/presentation/client/package-lock.json                    git blob f0c5ec9ab7acf3a7b6922dc624181b6c0a60e073
+approval_rules_view.ts sha256                                 5ccfa6ddf9330a09ed9444d1e596cecd24ff5b3202bca385ea40fcc1396b5283
+W25.test.ts sha256                                            34a906550086b82ca4505e09c6e9b8e5848bc5f2dbf7d1bd58075afe7567c9ad
+package-lock.json sha256                                      b5d30563d63838677616b21338abe70519731f25df8d8f8aab3395c91c39d25b
+
+implementation
+- ApprovalRulesView.renderRules(sessionId, rules) is the W25 contract entry
+  point. It validates the session id, copies and normalizes both camelCase and
+  snake_case rules, and paints exactly one session-scoped list.
+- Rows are sorted by scope, then effect (Allow before Deny), then stable rule id.
+  Each row names its effect and full scope, carries the rule id and effect in
+  data attributes, and receives approval-rule--allow / approval-rule--deny
+  classes so the rule kind is visible in styling.
+- Every visible rule owns one real type=button control with tabIndex 0 and an
+  aria-label containing the effect, scope and rule id. Rows themselves are
+  focusable only programmatically (tabIndex -1), so Tab reaches every delete
+  button in visual order.
+- Enter and Space on a focused button prevent the default activation and call
+  the owner exactly once; a repeated keydown is ignored while the same
+  (session, rule) removal is pending. A pointer click uses the same path.
+- The view is wired to W22 through onRemove / presenter / usePresenter. It never
+  removes a row before the owner confirms it. A server refusal or malformed
+  answer leaves the row, its focus and the list untouched; a local handler
+  rejection adds a role=alert diagnostic under the list without stealing focus.
+- Focus is captured from the live document before the DOM is replaced. A row
+  that still exists keeps focus across refresh. If the focused row disappeared,
+  focus moves to the next row in visual order; after the last row it moves to
+  the focusable list heading. FocusRule(null) also targets the heading.
+- package-lock.json was not changed: B10 already pins the reproducible vitest
+  and Playwright tree used by the client tests.
+
+independent test
+command: npm run test -- tests/g10/W25.test.ts
+result: 1 file passed, 6 tests passed
+1. Input: one Allow ("git status") and one Deny ("rm -rf build"), supplied in
+   reverse order. The list paints Allow then Deny, both effects and scopes are
+   visible, both delete buttons have tabIndex 0 and aria-labels naming their
+   effect/scope, and focusing either button reports the matching rule id.
+2. Focused keyboard deletion: focus the Deny button and press Enter. Exactly
+   one approval.removeRule {session_id: A, rule_id: deny} is sent, only Deny is
+   removed, and focus moves to the remaining Allow row. Pressing Space then
+   removes Allow and returns focus to the rules heading.
+3. Sorting boundary: rules with equal scope sort Allow ids before Deny id, and
+   a smaller scope ("alpha") sorts before every "same scope" rule.
+4. Refresh: after a third rule is rendered, the previously focused Deny row is
+   still the active element; focus is not stolen by the rebuild.
+5. Refusal: the fake server rejects with 2003/rule-scope. The Deny row, list
+   order and focused button remain, the backend keeps both rules, and W22's
+   diagnostic carries the exact code/reason/session/rule.
+6. Local handler failure: a throwing handler leaves both rows visible, records
+   lastError, keeps the Deny button focused, and renders a role=alert paragraph
+   with the failure message.
+
+regression
+command: npm run test
+result: 21 files passed, 121 tests passed
+command: npm run typecheck
+result: passed (tsc --noEmit --strict)
+command: npm run build
+result: passed (vite build, 15 modules transformed)
+command (cwd aconsole_prototype): source ../.venv/bin/activate && \
+  python -m pytest tests/acceptance/g3/test_t10.py tests/acceptance/g10 \
+  -o addopts='' -q
+result: 27 passed
