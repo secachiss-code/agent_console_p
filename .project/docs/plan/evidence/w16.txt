@@ -1,0 +1,74 @@
+W16 evidence: PNG attachment validation before publication
+
+environment
+python: 3.15.1
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+cwd: aconsole_prototype
+date: 2026-12-07
+base revision: e2b6faff75e221e7eef3c636a9c41ba54c3dd2ae
+
+artefacts
+src/infrastructure/attachments/__init__.py       git blob cf7e1cd3a2ff4e2426e54636bcb25042e407c24c
+src/infrastructure/attachments/png_validator.py  git blob 92f3cebe542c2a463182a98b7e6b4d28ebedf1d6
+tests/acceptance/g10/test_w16.py                 git blob cc08cc83420d6c00779fa812f22b960675133d5c
+png_validator.py sha256                           23e50b0892407a5b140a49e37f4ec0d51bf9c32f98df4febfaca61e40bccc2a0
+test_w16.py sha256                                915f2fc4ae149ab15c4e3009b4e64cbbcf6c1c94e4c288e0209a33abdf04d3ce
+
+implementation
+- validate_png(source, policy=None) is the W16 entry point. AttachmentPolicy
+  defaults to 8 MiB (8,388,608 bytes) and 32,000,000 pixels; both limits are
+  inclusive. max_bytes/max_pixels, max_size_bytes, byte_limit, size_limit,
+  pixel_limit, and max_image_pixels are accepted, including a mapping policy.
+  PngMeta returns width, height, and the exact published byte count.
+- The signature is checked first. IHDR must be the first chunk, exactly 13
+  bytes, with legal dimensions, bit depth/color type pair, compression, filter,
+  and interlace values. Width * height is checked before IDAT is read.
+- Every chunk gets a streaming CRC. Chunk types must be four ASCII letters with
+  the reserved bit clear; unknown critical chunks are refused. PLTE order,
+  entry count, and indexed-image requirements are checked. IDAT must be
+  consecutive, followed by a zero-length IEND; data after IEND is refused.
+- Chunk lengths are bounded by the remaining byte budget before any payload
+  read, so a declared length cannot force unbounded work. Reads are capped at
+  64 KiB per call. In-memory blobs are read through a memory view; streams are
+  consumed incrementally and one extra byte after IEND is enough to detect an
+  oversized trailing payload.
+- IDAT is inflated only into a byte counter, never into a pixel buffer and
+  without applying filters. The zlib framing must be complete, have no trailing
+  data, and decode to exactly the scanline byte count implied by IHDR for both
+  non-interlaced and Adam7 images. Output is capped to that expected size, so a
+  compression bomb cannot allocate a decoded image.
+- Any refusal is InvalidPngError, an AconsoleError with code INVALID_PARAMS,
+  category VALIDATION, details.kind=invalid_png, and a stable reason. The caller
+  has a PngMeta only after the whole file passed, so nothing is published on a
+  refusal. validate_png_async and validatePng expose the Promise-shaped
+  contract; validate stays as a short alias.
+
+independent test
+command: source ../.venv/bin/activate && python -m pytest tests/acceptance/g10/test_w16.py -q
+result: 15 passed
+1. A minimal 1x1 RGBA PNG is the only admitted file among the valid fixture,
+   an IHDR CRC substitution, and a valid-CRC IHDR above 32 MP.
+2. Exact boundaries are inclusive: a structurally valid PNG padded to exactly
+   8 MiB passes, the same file at 8 MiB + 1 is refused as too_large, a 1-pixel
+   image passes max_pixels=1 exactly, and a 2-pixel image is refused as
+   pixel_limit.
+3. Ten malformed inputs are refused and publish no file: bad signature, two
+   truncation points, CRC flip, invalid zlib, missing IEND, trailing byte,
+   over-limit declared chunk length, invalid IHDR compression, and oversized
+   IHDR. The publication helper writes only after validate_png returns.
+4. A stream is read in chunks no larger than 64 KiB. Fragmented reads still
+   validate, a one-byte truncation is refused, and an over-limit declared IDAT
+   length is refused before its payload is read.
+5. max_size_bytes/max_pixels aliases work and a zero byte limit is refused as
+   invalid_policy.
+
+regression
+command: source ../.venv/bin/activate && ruff check src/infrastructure/attachments tests/acceptance/g10/test_w16.py
+result: passed
+command: source ../.venv/bin/activate && basedpyright src/infrastructure/attachments tests/acceptance/g10/test_w16.py
+result: 0 errors, 0 warnings
+command (cwd aconsole_prototype): source ../.venv/bin/activate && python -m pytest tests/acceptance/g10 -q -rA
+result: 24 passed (B09, B10, W01, W02, W16)
+manual real-file check: the installed 100x100 PNG at
+.venv/lib/python3.15t/site-packages/importlinter/ui/static/logo.png
+(5,796 bytes) is admitted with width=100, height=100.
