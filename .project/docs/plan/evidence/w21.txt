@@ -1,0 +1,89 @@
+W21 evidence: open the selected session from the sidebar
+
+environment
+node: v24.22.0
+npm: 11.19.1
+python: 3.15.1
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+cwd (client): aconsole_prototype/src/presentation/client
+date: 2026-12-07
+base revision: 9d109560f950f2df635d4c2d4c13ac3ac06a2427
+
+artefacts
+src/presentation/client/src/presenters/workspace_presenter.ts  git blob 5b6c788c1d1eabe3f3f8a1b8313f1b912c38a389
+src/presentation/client/tests/g10/W21.test.ts                 git blob 10a8001d4f5f44b1e138eede1d14bdd4051cc453
+workspace_presenter.ts sha256                                   34cf6cb1700da8a56480f890e0cd8d49834bf2beaa3b14ef6309a4a3a0778604
+W21.test.ts sha256                                              b06566b0df03790251ee7055856d191ef1ed6c832d4ee9d99c58d6b7d91416e7
+
+implementation
+- WorkspacePresenter.activate(projectId, sessionId, profileId) is the W21
+  entry point. It validates all three stable ids, increments the selection
+  generation before awaiting the B03 activation port, and records the exact
+  requested workspace. Invalid ids throw before the generation changes or any
+  request leaves the client.
+- The activation result may be a FeatureHandle-shaped object, a snapshot
+  envelope, or an object carrying both. The presenter reads project/session,
+  snapshot, PTY id, pid, feature and client subscription from the accepted
+  answer without inventing a server-side workspace path or process owner.
+- A snapshot is applied through W04 only while both the generation and the
+  requested project/session still match. The snapshot must belong to that
+  project and contain that session. The shell then switches through W18
+  showWorkspace, so the panel selector and terminal subscription follow the
+  same stable project/session key.
+- The confirmed PTY id and pid are bound to the active workspace and published
+  to the terminal/shell binding callback. A stale answer releases only its own
+  client subscription; it cannot rewrite the store, the current terminal, the
+  confirmed PTY binding, or another project's draft. Stopping the PTY process
+  itself remains the B03 lifecycle owner's decision.
+- A successful new activation releases the previous client subscription after
+  the new workspace has been accepted. A refused activation releases its own
+  partial subscription and keeps the previous confirmed project/session, PTY,
+  terminal and draft. A foreign snapshot or mismatched project/session answer
+  is treated as an invalid response and cannot replace the confirmed context.
+- Drafts remain in SessionStore keyed by (projectId, sessionId). The presenter
+  never clears or rewrites them, so two projects that reuse one local session
+  id keep separate text and returning to a workspace restores its draft.
+- Time and extra memory are O(1) for generation checks, snapshot validation of
+  the requested row, PTY binding and subscription release; only the transport
+  and store I/O are additional.
+
+dependency check
+- package.json and package-lock.json were not changed. Existing B10 pins
+  (vitest 5.1.2, @playwright/test 1.65.1) remain the test tree.
+
+independent test
+command: npm run test -- tests/g10/W21.test.ts
+result: 1 file passed, 5 tests passed
+1. Input: two projects A/B with one session each, deliberately reusing the
+   same local session id. The shell is the real W18 ShellView over W04.
+2. Open A: A/s is active, its PTY UUID and pid are bound to the terminal,
+   profile A is confirmed, and draft A is stored under A/s. Open B: B/s
+   becomes active with its own PTY/pid and terminal, the old A subscription
+   and terminal are released, and draft B is separate. Return to A: A's PTY
+   (UUID and pid) is bound again and draft A is restored while draft B stays
+   under B/s.
+3. Stale answers: A is confirmed first. A second A request and a newer B
+   request are both deferred. B answers first and becomes the confirmed
+   UI/terminal/PTY. The older A answer then arrives and is ignored: B stays
+   active, its PTY and subscription stay bound, A's own late subscription is
+   released, and returning to A later restores draft A.
+4. Refusal boundary: after A is confirmed, activation of B fails with a
+   server refusal. A remains the active project/session, its terminal and PTY
+   binding are unchanged, the diagnostic is exposed, and draft A is intact.
+   A foreign project snapshot for B is refused the same way. Empty
+   project/session/profile ids reject before any activation call, pending
+   count, or generation change.
+
+regression
+command: npm run test
+result: 20 files passed, 115 tests passed
+command: npm run typecheck
+result: passed (tsc --noEmit --strict)
+command: npm run build
+result: passed (vite build, 15 modules transformed)
+command (cwd aconsole_prototype): source ../.venv/bin/activate && \
+  python -m pytest tests/acceptance/g10 -q -o addopts=''
+result: 24 passed
+command (cwd aconsole_prototype): source ../.venv/bin/activate && \
+  python -m pytest tests/acceptance/g9/test_b03.py -q -o addopts=''
+result: 6 passed
