@@ -1,0 +1,100 @@
+W14 evidence: index matches and profile report
+
+environment
+node: v24.22.0
+npm: 11.19.1
+python: 3.15.1
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+cwd (client): aconsole_prototype/src/presentation/client
+date: 2026-12-07
+base revision: 21086474b6374cd4c4d2453166a51624349ebdec
+
+artefacts
+src/presentation/client/src/views/index_view.ts   git blob 0e3709e12b7a78d0f7c49f960010b7d3b268e16e
+src/presentation/client/tests/g10/W14.test.ts     git blob 8c8bd1715b9ca237de183b3b618f2273280b7eaa
+src/presentation/client/package-lock.json         git blob f0c5ec9ab7acf3a7b6922dc624181b6c0a60e073
+package-lock.json sha256                          b5d30563d63838677616b21338abe70519731f25df8d8f8aab3395c91c39d25b
+
+implementation
+- renderQuality(results, report, root?) is the W14 contract entry point.
+  renderIndexMatches(results, report, root?) is the card snippet form; both
+  accept an explicit root, a 2-argument result + report pair, or the whole
+  {items, quality} object. IndexView binds the same operation to a panel root.
+  The direct functions render a response that is already current; the gated
+  form is IndexView.showResult/select.
+- Search and diagnostics are two separate sections. The matches section renders
+  one index-match row per I23 hit with its project-relative path, line/symbol
+  id, rank, and content snippet. The diagnostics section flattens findings from
+  the report and every stage into index-diagnostic rows with tool, category,
+  rule, severity, path, line, message, snippet, expected/actual, and fix hint.
+  An empty search produces an explicit "No index matches for this query."
+  block and data-empty=true; it never invents a diagnostic or a 0 count.
+- Profile and stage job statuses are explicit. The report status is read from
+  status/state/job status and otherwise derived from the stages (timeout
+  outranks failed, then passed). Each stage keeps its name, status, exit code,
+  bounded output, and finding count. timed_out is displayed as timeout.
+- The panel keeps a monotonic selection generation and a query key built from
+  project, query text, ref, and request id. select/selectProject returns the
+  token that must accompany the response. showResult refuses before DOM work
+  when the generation is older, the same generation names another query/ref,
+  the response names a foreign project, or its own generation is stale. The
+  previous card remains byte-for-byte intact on refusal. A mixed response is
+  narrowed to the selected project; a response containing only foreign rows is
+  refused as foreign-project.
+- Scoped I24 navigation is preserved on every match and diagnostic: the row
+  and its anchor carry data-project-id, data-path, data-line/line-start,
+  data-line-end, data-href, and a #path:line(l-end) fragment. Absolute,
+  parent-traversing, backslash, and NUL paths never become scoped navigation.
+  IndexView.navigate/openMatch/openDiagnostic expose the same target, and
+  scopedNavigation is the pure builder.
+- Rendering is O(N + B) over search rows and report findings, with O(N) created
+  DOM. Retained state is the selected query token, the accepted image, and the
+  last navigation target.
+
+dependency check
+command: npm ci
+result: added 37 packages, audited 38 packages; package-lock.json unchanged
+- The lockfile blob and sha256 above match B10. The pinned vitest 5.1.2 tree is
+  reproduced without touching the lockfile. The audit report still names the
+  pre-existing high-severity transitive advisory; no dependency changed.
+
+independent test
+command: npm run test -- tests/g10/W14.test.ts
+result: 1 file passed, 7 tests passed
+1. Fixture: two same-project search hits (src/indexer.py:12 and
+   src/search.py:40) plus one failed ruff stage with one finding at
+   src/search.py:40, severity error. Both matches are visible with paths,
+   lines, snippets, symbol ids, and ranks. The one diagnostic is visible with
+   path, line, severity, tool, rule, and message. Search and diagnostics have
+   separate sections and counts, and failed/passed stage statuses are explicit.
+2. The contract entry point renderQuality and the snippet form
+   renderIndexMatches(queryResult.items, queryResult.quality) render the same
+   card, including the whole {items, quality} object form.
+3. A query for project A is selected and rendered, then project B is selected
+   and rendered. The late A response is refused as stale-selection; the B root
+   node, key, project, text, and single match are unchanged and the old
+   src/indexer.py row never appears.
+4. A forged answer with the current generation but another project or query is
+   refused as not-selected and leaves the B card unchanged.
+5. A foreign-only answer against selected B is refused as foreign-project and
+   leaves the panel empty. A mixed A+B answer is narrowed to B: one row,
+   src/search.py only, no A path in the DOM.
+6. An empty search renders no match rows and no match list, one explicit empty
+   block, data-empty=true, and "Matches 0". A subsequent empty search with one
+   finding still shows the diagnostic section separately with
+   src/indexer.py:12.
+7. Shared selectIndexQuery/selectIndexProject/showIndexResult helpers keep the
+   B image after the late A answer. navigate resolves src/search.py:40 to a
+   project-scoped diagnostic target with href #src/search.py:40, while
+   /etc/passwd and ../outside.py return null. scopedNavigation preserves the
+   project, path, line, and generation.
+
+regression
+command: npm run test
+result: 12 files passed, 71 tests passed
+command: npm run typecheck
+result: passed (tsc --noEmit --strict)
+command: npm run build
+result: passed (vite build, 4 modules transformed)
+command (cwd aconsole_prototype): source ../.venv/bin/activate && python -m pytest tests/acceptance/g10 -q -rA
+result: 9 passed (B09, B10, W01, W02)
