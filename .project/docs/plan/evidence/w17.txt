@@ -1,0 +1,74 @@
+W17 evidence: PNG attachment through the daemon receipt
+
+environment
+node: v24.22.0
+npm: 11.19.1
+python: 3.15.1
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+cwd (client): aconsole_prototype/src/presentation/client
+date: 2026-12-07
+base revision: 0a4a9b8501dad2deb60a88ed987ad86cd81e24fe
+
+artefacts
+src/presentation/client/src/views/composer_view.ts  git blob dd62eed5a4f1712c9fc3d38ebb7914f16bf13355
+src/presentation/client/tests/g10/W17.test.ts        git blob 2627b039fa81e688a3d11fc3f013f63ad073fceb
+composer_view.ts sha256                              3ceb9f6c6c77759bcc37836ecfca12b21511be9068c517799b7241590c6635ae
+W17.test.ts sha256                                   34b1a32927de413aab02331ff1acfc947d681f560bd656fa6edc3d3346b364fe
+
+implementation
+- ComposerView.attach(file, sessionId) is the W17 entry point. The original
+  File goes to the injected upload sink (an object with upload(blob, sessionId)
+  or a function) and no attachment id is invented in the browser.
+- The daemon remains the authority: the response is normalized only after the
+  awaited upload. The canonical receipt is
+  {attachment_id, width, height, size_bytes}; width/height and size_bytes are
+  checked again against the 8 MiB / 32 MP policy before a chip is created.
+  AttachmentReceipt also accepts the verified path/string form used by a fake
+  uploader, without treating a local name as a confirmed id.
+- A chip is rendered exactly from that receipt. It carries attachment id,
+  session id, width, height, byte size, content type, and the verified path when
+  present. Text is written with textContent, never innerHTML.
+- Every upload captures the current session id and a monotonic session
+  generation. begin/select/set/switchSession advance that generation and clear
+  the old session chips. A late success, a late error, or a receipt whose own
+  session id/generation does not match is discarded before any DOM work.
+- A server refusal is recorded as ComposerAttachmentError in lastError (reason
+  upload-failed or a typed reason), sends no chip, and does not reject the UI
+  insertion path. The composer text is captured before I/O and restored if any
+  callback changed it. Non-PNG MIME and an oversized local file are refused
+  before I/O; PNG bytes still go to W16 on the server, so bad bytes with a
+  valid image/png MIME are refused by the daemon receipt path.
+- renderAttachment(receipt, root?, sessionId?) is the module-level confirmed
+  response renderer. It accepts either argument order for small callers and
+  deduplicates by attachment id.
+- Text controls and attachment hosts are discovered under the root
+  (textarea/input/contenteditable and composer-attachments/attachment-host),
+  so the view does not depend on one shell markup shape. A missing field/host is
+  created once and the composer text is never rewritten by an attachment.
+
+independent test
+command: npm run test -- tests/g10/W17.test.ts
+result: 1 file passed, 5 tests passed
+1. A deferred upload shows no optimistic chip; after the receipt resolves there
+   is exactly one chip with the daemon id, 640x480, 1234 bytes, image/png, and
+   the composer draft is unchanged in both the view and the text field.
+2. Two files in one session: the good PNG gets a chip, the bad-bytes PNG with
+   MIME image/png is refused by the fake server, no second chip appears, the
+   draft is unchanged, and lastError carries the refusal.
+3. An old-session upload and an old-session failure resolve after switching to
+   a new session. Only the new session chip remains; the late receipt and error
+   do not land in the new session and lastError stays null.
+4. A JPEG is refused before any upload call, with no chip and the same text.
+5. The module renderAttachment entry point renders the confirmed receipt for
+   its own session and shows the verified dimensions.
+
+regression
+command: npm run test
+result: 15 files passed, 89 tests passed
+command: npm run typecheck
+result: passed (tsc --noEmit --strict)
+command: npm run build
+result: passed (vite build, 4 modules transformed)
+command (cwd aconsole_prototype): source ../.venv/bin/activate && \
+  python -m pytest tests/acceptance/g10 -q
+result: 24 passed (B09, B10, W01, W02, W16 plus W17 client coverage)
