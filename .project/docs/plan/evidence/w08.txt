@@ -1,0 +1,74 @@
+W08 evidence: keep terminal focus while showing the approval card
+
+environment
+node: v24.22.0
+npm: 11.19.1
+python: 3.15.1 (free-threaded build)
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+cwd (client): aconsole_prototype/src/presentation/client
+date: 2026-12-07
+base revision: bd8a16736470a6cae3ff11bfa390864c69d2783b
+
+artefacts
+src/presentation/client/src/views/approval_overlay.ts  git blob 585d8a5ad3f5471266c715cf4ded7a017f4b464a
+src/presentation/client/tests/g10/W08.test.ts        git blob f94c154a5834a387231a32316d74e62ca26f09c2
+src/presentation/client/package-lock.json            git blob f0c5ec9ab7acf3a7b6922dc624181b6c0a60e073
+package-lock.json sha256                             b5d30563d63838677616b21338abe70519731f25df8d8f8aab3395c91c39d25b
+
+implementation
+- ApprovalOverlay.showApproval(card, focus) renders the card into a separate
+  overlay root (or a dedicated #approval-overlay / [data-approval-overlay]
+  layer) and never inserts it into the terminal element. It records the xterm
+  geometry as read-only data and never publishes pty.resize.
+- Showing the card does not blur, focus, or otherwise take ownership away from
+  xterm. The terminal keeps keyboard focus while the dialog is visible. When
+  the card is settled, focus is explicitly returned to the supplied FocusHandle
+  with preventScroll.
+- APPROVAL_ARM_DELAY_MS is 500 ms on the injected monotonic clock. The exported
+  allowIsArmed(cardId, armedCardId, elapsedMs, expired) returns true only when
+  the ids match, elapsedMs >= 500, the value is finite, and the card is live.
+  The timer only refreshes disabled state; every click, Enter, Space, and
+  programmatic decision re-checks the same predicate at action time.
+- The Allow button starts disabled and becomes enabled at exactly 500 ms.
+  Deny and release are available immediately and all controls are disabled at
+  the wall-clock deadline.
+- Every rendered action captures the approval id and nonce current at render
+  time. A pointer/mouse/touch gesture records the same identity; a click for a
+  replaced card is refused before any RPC. Replacing a card clears both the arm
+  and expiry timers, and a timed callback checks its captured token before
+  touching the replacement.
+- approval.decide receives the captured approval_id, decision, nonce, and
+  optional remember_for_tab. approval.release receives the captured
+  approval_id and nonce. Module-level showApproval/configureApprovalOverlay are
+  provided for the shell, and the class also accepts camelCase, snake_case, and
+  reference PendingApprovalCard spellings.
+
+independent test
+command: npm run test -- tests/g10/W08.test.ts
+result: 1 file passed, 7 tests passed
+1. The overlay appears in its own layer, xterm stays focused, no blur/focus
+   call is made on show, and the 80x24 geometry is unchanged with no RPC.
+2. Allow is disabled and sends no RPC at 499 ms; at 500 ms it sends exactly one
+   approval.decide with the card id and nonce, then restores terminal focus.
+3. Enter and Space use the same gate: both are refused at 499 ms and Enter
+   sends the decision at 500 ms.
+4. A pointer held across a nonce replacement cannot approve either the old or
+   the replacement card; a fresh gesture on the replacement works only at
+   500 ms and carries the new nonce.
+5. The old 500 ms timer is cleared when a card is replaced at 400 ms; the
+   replacement stays blocked at 100 ms and at 499 ms, then arms at 500 ms.
+6. At the wall-clock deadline all three actions are disabled and send no RPC.
+7. allowIsArmed isolates the 499/500 boundary and rejects id mismatch, expiry,
+   empty ids, and NaN elapsed time.
+
+regression
+command: npm run test
+result: 14 files passed, 84 tests passed
+command: npm run typecheck
+result: passed (tsc --noEmit --strict)
+command: npm run build
+result: passed (vite build, 4 modules transformed)
+command (cwd aconsole_prototype): source ../.venv/bin/activate && \
+  python -m pytest tests/acceptance/g3/test_t07.py \
+  tests/acceptance/g3/test_t10.py tests/acceptance/g10/test_w16.py -q
+result: 22 passed
