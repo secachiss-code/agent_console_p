@@ -1,0 +1,80 @@
+W24 evidence: manual accepted / superseded decision for an exhausted node
+
+environment
+node: v24.22.0
+npm: 11.19.1
+python: 3.15.1
+interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
+cwd (client): aconsole_prototype/src/presentation/client
+date: 2026-12-07
+base revision: 505ba0b4bacd1c43ec17cede80a3a6ab4a7ca1f8
+
+artefacts
+src/presentation/client/src/presenters/plan_recovery_presenter.ts  git blob 812964e3453aba9ec7c9f29fec5557d4bc7b69d6
+src/presentation/client/tests/g10/W24.test.ts                     git blob 9760fe0aad04e0d888b70f863d2027aad2335639
+plan_recovery_presenter.ts sha256                                  7fe37e8b397d776ba235137a02c7069fa143f0f56b61e3a26f400577c12ce00f
+W24.test.ts sha256                                                 6bfcba2cb7e2046a492cc9c845fbb6731cef2e9edb541473ed8b0efb4dc6ce81
+
+implementation
+- PlanRecoveryPresenter.recover(nodeId, choice) is the W24 contract entry
+  point. It normalizes accepted {commitOid, reportRef} and superseded
+  {replacementNodeId} choices, routes them to separate RPC methods, and
+  re-reads the plan snapshot only after a successful command.
+- accepted sends exactly node.acceptCommit with
+  {node_id, commit_oid, report_ref}. superseded sends exactly node.supersede
+  with {node_id, replacement_node_id} plus optional replacement level, paths,
+  and parent key when the caller supplied them. The two commands are never
+  merged or substituted.
+- After success the presenter reads the snapshot through the supplied source,
+  applies the accepted/superseded statuses to W10 PlanView, and exposes
+  statusOf(), attemptsOf(), lastOutcome, and lastSnapshot. A card is offered
+  only when its four-attempt budget is exhausted; an already accepted or
+  superseded card is disabled.
+- A server refusal is recorded as status=rejected with the diagnostic reason.
+  The previous snapshot is not replaced, so the four stored attempts and the
+  blocked card remain visible. Invalid empty OID/report/replacement values are
+  rejected before any RPC.
+- Gestures are tracked per node. A newer gesture on the same card replaces the
+  older generation; when the older command answers late, its response is
+  ignored before any outcome or snapshot is applied. A gesture on another node
+  does not close the newer card, and only the newest gesture updates the
+  global lastOutcome.
+- applyRecovery(nodeId, selectedOutcome, evidence) is kept as the snippet
+  compatible entry point. acceptCommit()/supersede() convenience methods use
+  the same path.
+
+independent test
+command: npm run test -- tests/g10/W24.test.ts
+result: 1 file passed, 5 tests passed
+1. Input: n_a and n_b are blocked with attempts_used=4/max_attempts=4.
+   Both cards offer accepted and superseded; an already accepted card is
+   disabled and reports already-resolved.
+2. Accepted/superseded: recovering n_a sent node.acceptCommit with the exact
+   OID and report; recovering n_b sent node.supersede with the replacement id.
+   The calls differ, the snapshot was read after each success, and the rendered
+   cards show accepted with OID/report and superseded by L1-B1 plus the
+   replaces edge.
+3. Refusal: the fake server refused node.acceptCommit. The outcome was
+   rejected/attempts-remaining, snapshot reads stayed at zero, and n_a stayed
+   blocked with attempts 4/4 before and after a successful n_b supersede.
+4. Boundary: empty commitOid and empty replacementNodeId rejected with
+   TypeError before any RPC or snapshot read; both four-attempt histories
+   remained intact.
+5. Late answer: node.acceptCommit and node.supersede were started for the same
+   card. The supersede answered first and closed the card as superseded; the
+   old accepted answer then arrived late and neither changed lastOutcome/status
+   nor triggered another snapshot read.
+
+regression
+command: npm run test
+result: 17 files passed, 98 tests passed
+command: npm run typecheck
+result: passed (tsc --noEmit --strict)
+command: npm run build
+result: passed (vite build, 4 modules transformed)
+command (cwd aconsole_prototype): source ../.venv/bin/activate && \
+  python -m pytest tests/acceptance/g6/test_h06.py tests/acceptance/g6/test_h07.py -v
+result: 5 passed
+command (cwd aconsole_prototype): source ../.venv/bin/activate && \
+  python -m pytest tests/acceptance/g10 -v
+result: 24 passed
