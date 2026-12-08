@@ -1,0 +1,39 @@
+Collected 588 items to run in parallel
+···......·.······.···············..······.·........·····....··.········· [  9%]
+··············································.························· [ 19%]
+········································································ [ 28%]
+········································································ [ 38%]
+····.....·..........········..............·············...···........... [ 48%]
+......·.......................................··············e··e·e····eFatal Python error: Segmentation fault
+
+<Cannot show all threads while the GIL is disabled>
+Stack (most recent call first):
+  File "/run/host/home/sas/Projects/sp_aconsole_prototype/aconsole_prototype/src/infrastructure/index/rust_symbol_parser.py", line 157 in _visit
+  File "/run/host/home/sas/Projects/sp_aconsole_prototype/aconsole_prototype/src/infrastructure/index/rust_symbol_parser.py", line 144 in collect
+  File "/run/host/home/sas/Projects/sp_aconsole_prototype/aconsole_prototype/src/infrastructure/index/rust_symbol_parser.py", line 93 in parse_rust
+  File "/run/host/home/sas/Projects/sp_aconsole_prototype/aconsole_prototype/tests/acceptance/g7/test_i04.py", line 110 in test_grouped_self_and_glob_are_distinct_references
+  File "/run/host/home/sas/Projects/sp_aconsole_prototype/.venv/lib/python3.15t/site-packages/pytest_run_parallel/plugin.py", line 83 in closure
+  File "/home/sas/.containers/containers/devtools/.local/share/uv/python/cpython-3.15.1+freethreaded-linux-x86_64-gnu/lib/python3.15t/threading.py", line 1160 in run
+  File "/home/sas/.containers/containers/devtools/.local/share/uv/python/cpython-3.15.1+freethreaded-linux-x86_64-gnu/lib/python3.15t/threading.py", line 1218 in _bootstrap_inner
+  File "/home/sas/.containers/containers/devtools/.local/share/uv/python/cpython-3.15.1+freethreaded-linux-x86_64-gnu/lib/python3.15t/threading.py", line 1180 in _bootstrap
+
+Current thread's C stack trace (most recent call first):
+  Binary file "python", at _Py_DumpStack+0x30 [0x1326fa0]
+  Binary file "python" [0x13c0b3b]
+  Binary file "python" [0x13c0a88]
+  Binary file "/lib/x86_64-linux-gnu/libc.so.6", at +0x3fd70 [0x74fdcb137d70]
+  Binary file "python" [0x18ca3dd]
+  Binary file "python" [0x18ca2dc]
+  Binary file "python" [0x180268d]
+  Binary file "python", at _PyFunction_Vectorcall+0x361 [0x181ff27]
+  Binary file "python" [0x181f94f]
+  Binary file "python" [0x196e63e]
+  Binary file "python" [0x188b868]
+  Binary file "python", at _PyFunction_Vectorcall+0x361 [0x181ff27]
+  Binary file "python" [0x181f94f]
+  Binary file "python" [0x192dc47]
+  Binary file "python" [0x192db99]
+  Binary file "/lib/x86_64-linux-gnu/libc.so.6", at +0x928bb [0x74fdcb18a8bb]
+  Binary file "/lib/x86_64-linux-gnu/libc.so.6", at +0x110538 [0x74fdcb208538]
+
+Extension modules: hypothesis._native.internal, hypothesis._native.internal.cathetus, hypothesis._native.internal.floats, hypothesis._native, msgspec._core, sqlcipher3._sqlite3, tree_sitter_c_sharp._binding, tree_sitter_rust._binding, tree_sitter_typescript._binding, sqlalchemy.util._collections_cy, sqlalchemy.util._immutabledict_cy, sqlalchemy.sql._util_cy, sqlalchemy.sql._cache_key_cy, sqlalchemy.engine._processors_cy, sqlalchemy.engine._util_cy, sqlalchemy.engine._row_cy, sqlalchemy.engine._result_cy, markupsafe._speedups (total: 18)

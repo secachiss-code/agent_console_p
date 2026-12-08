@@ -42,6 +42,9 @@ dist/
 dist-ssr/
 .vite/
 *.tsbuildinfo
+test-results/
+playwright-report/
+blob-report/
 
 # Logs and temporary files
 *.log

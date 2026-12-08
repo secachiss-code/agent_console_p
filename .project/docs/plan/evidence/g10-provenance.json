@@ -1,0 +1,125 @@
+{
+  "artifacts": {
+    "build_id": "8850c3224386c64ef11de22b6d0696929628d802e48edcb6130012a23447efcd",
+    "presentation_sha256": "a080384a9bd82f9105adb6410a34b5705a3fa1b5c8a55164d03f0203a8b0bf95",
+    "sha256sums": "/run/host/home/sas/Projects/sp_aconsole_prototype/aconsole_prototype/pack/SHA256SUMS",
+    "version": "0.2.0",
+    "wheel": "aconsole-0.2.0-py3-none-any.whl",
+    "wheel_sha256": "c3bd0ab1613bf559cf39cff8d8780a062ff635434a2bb507f158ed1a791495ec"
+  },
+  "browser": {
+    "build_id": "8850c3224386c64ef11de22b6d0696929628d802e48edcb6130012a23447efcd",
+    "connection": "Ready",
+    "errors": [],
+    "panels": [
+      "terminal",
+      "plan",
+      "diff",
+      "concepts",
+      "tokens",
+      "index"
+    ],
+    "sessions": 1
+  },
+  "candidate": {
+    "build_id": "8850c3224386c64ef11de22b6d0696929628d802e48edcb6130012a23447efcd",
+    "cwd": "/run/host/home/sas/Projects/sp_aconsole_prototype/aconsole_prototype",
+    "git_head": "b0bf5c8deb670d074e179d93644651bc9b16d325",
+    "git_tree": "c644f0cb972fc7cf7821255cb33658a2e08c3131"
+  },
+  "daemon": {
+    "build_id": "8850c3224386c64ef11de22b6d0696929628d802e48edcb6130012a23447efcd",
+    "entrypoint": "aconsoled",
+    "exit_code": 0,
+    "health": "ok",
+    "http_assets": 2,
+    "port_released": true,
+    "ready": true
+  },
+  "environment": {
+    "build_gil_disabled": 1,
+    "interpreter": "/run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python",
+    "node": "v24.22.0",
+    "npm": "11.19.1",
+    "parent_gil_enabled": true,
+    "platform": "7.0.0-38-generic",
+    "playwright": "Version 1.65.1",
+    "python": "3.15.1"
+  },
+  "gate": "G10",
+  "installed": {
+    "packages": {
+      "application": "/tmp/pytest-of-sas/pytest-16/test_g10_release_smoke0/runtime/venv/lib/python3.15t/site-packages/application/__init__.py",
+      "bootstrap": "/tmp/pytest-of-sas/pytest-16/test_g10_release_smoke0/runtime/venv/lib/python3.15t/site-packages/bootstrap/__init__.py",
+      "contracts": "/tmp/pytest-of-sas/pytest-16/test_g10_release_smoke0/runtime/venv/lib/python3.15t/site-packages/contracts/__init__.py",
+      "core": "/tmp/pytest-of-sas/pytest-16/test_g10_release_smoke0/runtime/venv/lib/python3.15t/site-packages/core/__init__.py",
+      "domain": "/tmp/pytest-of-sas/pytest-16/test_g10_release_smoke0/runtime/venv/lib/python3.15t/site-packages/domain/__init__.py",
+      "infrastructure": "/tmp/pytest-of-sas/pytest-16/test_g10_release_smoke0/runtime/venv/lib/python3.15t/site-packages/infrastructure/__init__.py",
+      "presentation": "/tmp/pytest-of-sas/pytest-16/test_g10_release_smoke0/runtime/venv/lib/python3.15t/site-packages/presentation/__init__.py"
+    },
+    "version": "0.2.0"
+  },
+  "journey": {
+    "approval": {
+      "approval_id": "apr_g10_smoke",
+      "decision": "allow",
+      "published": 1,
+      "status": "approved"
+    },
+    "checkpoint_diff": {
+      "checkpoint_oid": "6b22c4e1457a3c2b5aebf8689656a5c52d69744b",
+      "checkpoint_ref": "refs/aconsole/checkpoints/01a256b32e22722a8327c62d9e0b7bae",
+      "diff_bytes": 131,
+      "diff_path": "reports/checkpoint.diff"
+    },
+    "gate_blast": {
+      "applied_status": "done",
+      "attempt_status": "passed",
+      "exit_code": 0,
+      "job_id": "job_1",
+      "receipt_id": "rcp_01a256b32e1a70ff8380a7974e5eafd8",
+      "status": "passed",
+      "verified_oid": "8bea67cc7769488e860ba26a112b827d011810a7"
+    },
+    "plan": {
+      "attempts_used": 1,
+      "baseline_nodes": 2,
+      "claim_fence": 1,
+      "contract_sha256": "5728ecc9a2aba669f80d1bdec98392cc32b8ebaf5c6c7e4ea248ebb4a862d97a",
+      "fence": 1,
+      "l2_seq": 1,
+      "l2_step": "spec",
+      "node_id": "nod_01a256b32e09732d9d417d3c81e08f22",
+      "phase": "frozen",
+      "plan_id": "pln_g10_smoke"
+    },
+    "project": {
+      "id": "prj_g10_smoke",
+      "root": "/tmp/pytest-of-sas/pytest-16/test_g10_release_smoke0/journey/project"
+    },
+    "pty": {
+      "bytes": 36,
+      "exit_code": 0,
+      "marker": "ACONSOLE_G10_PTY",
+      "reaped": true,
+      "stream": "\u041f\u0440\u0438\u0432\u0435\u0442"
+    },
+    "reconnect": {
+      "catchup_latest_seq": 9,
+      "first_snapshot_seq": 7,
+      "resync_required": true,
+      "second_snapshot_seq": 9,
+      "snapshots": [
+        7,
+        9
+      ]
+    },
+    "session": {
+      "id": "ses_01a256b32d0871e7ab91cca8695049be",
+      "status": "active"
+    },
+    "stop": {
+      "resources_released": true
+    }
+  }
+}

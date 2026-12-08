@@ -483,6 +483,8 @@ export class ShellView {
     this.terminalValue = factory(entry.host, copyWorkspace(workspace));
     this.terminalWorkspaceValue = copyWorkspace(workspace);
     this.terminalGenerationValue += 1;
+    entry.host.hidden = false;
+    entry.host.dataset.active = "true";
   }
 
   private disposeTerminal(): void {
