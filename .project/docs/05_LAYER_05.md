@@ -12,7 +12,7 @@
 
 **Добавить ревизию индекса.** Целевой файл `aconsole_prototype/src/infrastructure/persistence/migrations/state/versions/0005_index.py`. Использовать существующий `state.upgrade.upgrade(path, "0004")` и сохранить контрольные строки `concept_documents` и `concept_revisions`. Готовность D08 определяется журналом. [D08](plan/G2.md#d08) · [D09](plan/G2.md#d09) · [Вход state upgrade](../../aconsole_prototype/src/infrastructure/persistence/migrations/state/upgrade.py)
 
-**Граница владения.** D09 создаёт только схему в state.db одного проекта. I01 строит инвентарь, I06 заменяет строки по относительному POSIX `path` в одной транзакции writer, I23 читает FTS через scoped reader проекта. Code edges и KB edges используют разные наборы FK. FTS хранит `content_snippet` с `unicode61`. I06 удаляет FTS по точному path и вставляет новую запись тем же commit, что symbols/edges. Индекс телеметрии создаёт D10. [Досье Gate 2](<../version 0.2.x/Gate 2 Checklist.md#L368>) · [I06](06_LAYERS_06-12.md#i06) · [I23](06_LAYERS_06-12.md#i23)
+**Граница владения.** D09 создаёт только схему в state.db одного проекта. I01 строит инвентарь, I06 заменяет строки по относительному POSIX `path` в одной транзакции writer, I23 читает FTS через scoped reader проекта. Code edges и KB edges используют разные наборы FK. FTS хранит `content_snippet` с `unicode61`. I06 удаляет FTS по точному path и вставляет новую запись тем же commit, что symbols/edges. Индекс телеметрии создаёт D10. [Досье Gate 2](<../version 0.2.x/Gate 2 Checklist.md#L368>) · [I06](plan/G7.md#i06) · [I23](plan/G7.md#i23)
 
 **Код ревизии.** Перенести в целевой файл, сохранить типы, имена и порядок. Savepoint нужен для отката DDL самой ревизии при ошибке, поскольку текущий state env использует режим SQLite без явно включённого transactional DDL. Alembic отдельно записывает номер ревизии.
 
@@ -316,7 +316,7 @@ Factory не публикует байты до start. `PtySession.start()` по
 python -m pytest tests/acceptance/g9/test_p06.py -q
 ```
 
-Передать P13 контракт factory, P07 raw подписку с UUID, B03 stop с ожиданием, T13/T14 scoped lookup. В отчёте сохранить PID до и после disconnect и exit code при stop. [P07](06_LAYERS_06-12.md#p07) · [P13](07_LAYERS_13-19.md#p13) · [B03](07_LAYERS_13-19.md#b03) · [T13](07_LAYERS_13-19.md#t13)
+Передать P13 контракт factory, P07 raw подписку с UUID, B03 stop с ожиданием, T13/T14 scoped lookup. В отчёте сохранить PID до и после disconnect и exit code при stop. [P07](plan/G9.md#p07) · [P13](plan/G9.md#p13) · [B03](plan/G9.md#b03) · [T13](plan/G3.md#t13)
 
 ## S09
 
