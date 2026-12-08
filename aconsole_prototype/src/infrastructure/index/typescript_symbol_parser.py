@@ -42,6 +42,7 @@ from infrastructure.index.python_symbol_parser import (
     ParseResult,
     Symbol,
 )
+from infrastructure.index.tree_sitter_gate import parse_lock
 
 _SYNTAX_ERROR_KIND = "typescript_syntax_error"
 
@@ -154,27 +155,28 @@ def parse_typescript(
     raw specifier and no local path is guessed.
     """
     language = _TSX_LANGUAGE if PurePosixPath(path).suffix == ".tsx" else _LANGUAGE
-    tree = Parser(language).parse(source)
-    root = tree.root_node
-    if root.has_error:
-        return ParseResult(
-            path=path,
-            symbols=(),
-            imports=(),
-            diagnostics=(_syntax_diagnostic(path, source, root),),
-        )
+    with parse_lock:
+        tree = Parser(language).parse(source)
+        root = tree.root_node
+        if root.has_error:
+            return ParseResult(
+                path=path,
+                symbols=(),
+                imports=(),
+                diagnostics=(_syntax_diagnostic(path, source, root),),
+            )
 
-    collector = _Collector(path, source)
-    result = collector.collect(root)
-    if inventory is None:
-        return result
-    config = _coerce_config(tsconfig)
-    known = frozenset(inventory)
-    imports = tuple(
-        replace(ref, resolved_path=_resolve_specifier(path, ref.specifier, known, config))
-        for ref in result.imports
-    )
-    return replace(result, imports=imports)
+        collector = _Collector(path, source)
+        result = collector.collect(root)
+        if inventory is None:
+            return result
+        config = _coerce_config(tsconfig)
+        known = frozenset(inventory)
+        imports = tuple(
+            replace(ref, resolved_path=_resolve_specifier(path, ref.specifier, known, config))
+            for ref in result.imports
+        )
+        return replace(result, imports=imports)
 
 
 def resolve_local_imports(

@@ -33,6 +33,7 @@ from infrastructure.index.python_symbol_parser import (
     ParseResult,
     Symbol,
 )
+from infrastructure.index.tree_sitter_gate import parse_lock
 
 _SYNTAX_ERROR_KIND = "csharp_syntax_error"
 
@@ -68,37 +69,38 @@ def parse_csharp(
     file that declares it. When it is absent, using references keep their
     target text and leave ``resolved_path`` empty.
     """
-    tree = Parser(_LANGUAGE).parse(source)
-    root = tree.root_node
-    if root.has_error:
+    with parse_lock:
+        tree = Parser(_LANGUAGE).parse(source)
+        root = tree.root_node
+        if root.has_error:
+            return ParseResult(
+                path=path,
+                symbols=(),
+                imports=(),
+                diagnostics=(_syntax_diagnostic(path, source, root),),
+            )
+
+        symbols: list[Symbol] = []
+        imports: list[ImportRef] = []
+        namespaces: list[str] = []
+        _visit_compilation_unit(
+            root,
+            path,
+            source,
+            (),
+            (),
+            symbols,
+            imports,
+            namespaces,
+            local_namespaces or {},
+        )
         return ParseResult(
             path=path,
-            symbols=(),
-            imports=(),
-            diagnostics=(_syntax_diagnostic(path, source, root),),
+            symbols=tuple(symbols),
+            imports=tuple(imports),
+            diagnostics=(),
+            namespaces=tuple(namespaces),
         )
-
-    symbols: list[Symbol] = []
-    imports: list[ImportRef] = []
-    namespaces: list[str] = []
-    _visit_compilation_unit(
-        root,
-        path,
-        source,
-        (),
-        (),
-        symbols,
-        imports,
-        namespaces,
-        local_namespaces or {},
-    )
-    return ParseResult(
-        path=path,
-        symbols=tuple(symbols),
-        imports=tuple(imports),
-        diagnostics=(),
-        namespaces=tuple(namespaces),
-    )
 
 
 def namespace_index(results: Iterable[ParseResult]) -> dict[str, str]:

@@ -37,6 +37,7 @@ from infrastructure.index.python_symbol_parser import (
     ParseResult,
     Symbol,
 )
+from infrastructure.index.tree_sitter_gate import parse_lock
 
 _SYNTAX_ERROR_KIND = "rust_syntax_error"
 
@@ -80,17 +81,18 @@ class _ModuleTarget:
 
 def parse_rust(path: str, source: bytes) -> ParseResult:
     """Parse ``source`` as the Rust file at project-relative ``path``."""
-    tree = Parser(_LANGUAGE).parse(source)
-    root = tree.root_node
-    if root.has_error:
-        return ParseResult(
-            path=path,
-            symbols=(),
-            imports=(),
-            diagnostics=(_syntax_diagnostic(path, source, root),),
-        )
-    collector = _Collector(path, source)
-    return collector.collect(root)
+    with parse_lock:
+        tree = Parser(_LANGUAGE).parse(source)
+        root = tree.root_node
+        if root.has_error:
+            return ParseResult(
+                path=path,
+                symbols=(),
+                imports=(),
+                diagnostics=(_syntax_diagnostic(path, source, root),),
+            )
+        collector = _Collector(path, source)
+        return collector.collect(root)
 
 
 def resolve_local_imports(records: Mapping[str, ParseResult]) -> dict[str, ParseResult]:
