@@ -50,6 +50,10 @@ DIAMOND_EDGES = (
 )
 
 
+# Connections supplied by pytest fixtures belong to the setup thread.
+pytestmark = pytest.mark.thread_unsafe
+
+
 @pytest.fixture
 def connection(tmp_path: Path) -> Iterator[sqlite3.Connection]:
     database = tmp_path / "state.db"

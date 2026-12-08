@@ -70,6 +70,10 @@ class _LeakyIndex:
         return (self._foreign_first, *self._own)
 
 
+# Connections supplied by pytest fixtures belong to the setup thread.
+pytestmark = pytest.mark.thread_unsafe
+
+
 @pytest.fixture
 def projects(
     tmp_path: Path,

@@ -28,6 +28,10 @@ OLD_SOURCE = "from .leaf import greet\n\ndef legacy():\n    return greet()  # le
 NEW_SOURCE = "def fresh():\n    return 2  # freshword\n"
 
 
+# Connections supplied by pytest fixtures belong to the setup thread.
+pytestmark = pytest.mark.thread_unsafe
+
+
 @pytest.fixture
 def connection(tmp_path: Path) -> Iterator[sqlite3.Connection]:
     database = tmp_path / "state.db"

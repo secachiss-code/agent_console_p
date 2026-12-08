@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections import deque
+from collections.abc import Callable
 
 from presentation.transport.ws_gateway_dto import OutboundFrame
 
@@ -133,9 +134,11 @@ class BoundedFrameQueues:
             return self._pty.popleft()
         return None
 
-    async def next(self) -> OutboundFrame | None:
+    async def next(self, notify_gap: Callable[[], None] | None = None) -> OutboundFrame | None:
         """Wait for the next frame or ``None`` after the connection closes."""
         while True:
+            if notify_gap is not None and self.resync_required and not self._closed:
+                notify_gap()
             frame = self.next_nowait()
             if frame is not None or self._closed:
                 return frame

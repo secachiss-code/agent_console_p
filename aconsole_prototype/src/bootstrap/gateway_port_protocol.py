@@ -22,11 +22,12 @@ class LoopbackEndpoint:
 
     @property
     def base_url(self) -> str:
-        return f"http://{self.host}:{self.port}"
+        host = f"[{self.host}]" if ":" in self.host else self.host
+        return f"http://{host}:{self.port}"
 
     @property
     def websocket_url(self) -> str:
-        return f"ws://{self.host}:{self.port}/ws"
+        return self.base_url.replace("http://", "ws://", 1) + "/ws"
 
     def __iter__(self) -> Iterator[str | int]:
         yield self.host

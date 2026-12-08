@@ -158,7 +158,9 @@ def inspect_effective(
 ) -> None:
     mounts = _unique_destinations(actual.mounts)
     if mounts.keys() != expected.mounts.keys():
-        _fail("Effective mount set differs from target policy")
+        missing = sorted(expected.mounts.keys() - mounts.keys())
+        unexpected = sorted(mounts.keys() - expected.mounts.keys())
+        _fail(f"Effective mount set differs from target policy ({missing=}, {unexpected=})")
     for destination, permit in expected.mounts.items():
         found = mounts[destination]
         if (

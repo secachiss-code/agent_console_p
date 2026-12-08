@@ -461,6 +461,14 @@ async def _protocol_gate(root: Path) -> dict[str, object]:
             first_sessions = _array(first_snapshot["sessions"])
             assert _object(first_sessions[0])["project_id"] == _PROJECT_A
 
+            await asyncio.sleep(0)
+            assert gateway.publish_resync("idle_history_gap", project_id=_PROJECT_A) == 1
+            idle_resync = await alpha.next_document()
+            assert idle_resync["method"] == "events.resync"
+            idle_params = _object(idle_resync["params"])
+            assert idle_params["reason"] == "idle_history_gap"
+            assert idle_params["dropped_pty_frames"] == 0
+
             calls_before = len(handler.calls)
             await alpha.send_text(b'{"jsonrpc":"2.0","id":')
             broken = await alpha.next_document()

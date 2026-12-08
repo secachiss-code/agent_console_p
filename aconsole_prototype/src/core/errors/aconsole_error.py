@@ -12,8 +12,9 @@ def _empty_details() -> dict[str, object]:
     return {}
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True)
 class AconsoleError(Exception):
+    """Application error whose traceback can be maintained by the interpreter."""
     code: ErrorCode
     category: ErrorCategory
     message: str

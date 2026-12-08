@@ -35,6 +35,8 @@ def test_close_removes_the_writer_callback(tmp_path: Path) -> None:
     asyncio.run(_close_drops_writer(tmp_path))
 
 
+# The EBADF assertion needs the process descriptor number to stay unused.
+@pytest.mark.thread_unsafe
 def test_failed_write_closes_the_master(tmp_path: Path) -> None:
     asyncio.run(_write_error_closes(tmp_path))
 

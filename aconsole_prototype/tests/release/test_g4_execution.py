@@ -783,10 +783,15 @@ def _runtime_digest(backend: Path, mounts: Sequence[MountSpec]) -> str:
 
 
 def _host_usr() -> Path:
+    mountinfo = Path("/proc/self/mountinfo").read_text(encoding="utf-8")
+    destinations = tuple(Path(line.split()[4]) for line in mountinfo.splitlines())
     for candidate in (Path("/usr"), Path("/run/host/usr")):
-        if (candidate / "bin" / "python3").is_file():
+        if not (candidate / "bin" / "python3").is_file():
+            continue
+        # Bubblewrap carries nested mounts into recursive binds.
+        if not any(path != candidate and path.is_relative_to(candidate) for path in destinations):
             return candidate
-    pytest.fail("no trusted /usr with /usr/bin/python3 is available")
+    pytest.fail("no trusted /usr with /usr/bin/python3 and no nested mounts is available")
 
 
 def _bwrap() -> Path:

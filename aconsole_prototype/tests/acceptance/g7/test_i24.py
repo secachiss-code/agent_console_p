@@ -64,6 +64,9 @@ def tree(tmp_path: Path) -> Path:
     (root / "src" / "pkg").mkdir(parents=True)
     (root / "docs").mkdir()
     _ = (root / MODULE).write_text(MODULE_SOURCE, encoding="utf-8")
+    _ = (root / "src/pkg/unicode.py").write_text(UNICODE_SOURCE, encoding="utf-8")
+    long_line = "x" * 9000 + "\n"
+    _ = (root / "src/pkg/long.py").write_text(f"skip\n{long_line}selected\n", encoding="utf-8")
     _ = (root / "docs" / "notes.md").write_text("not source\n", encoding="utf-8")
     return root
 
@@ -161,6 +164,7 @@ def test_an_empty_declared_scope_admits_nothing(tree: Path) -> None:
     assert spy.calls == []
 
 
+@pytest.mark.thread_unsafe
 def test_a_symlink_to_a_file_outside_the_root_is_refused_before_read(
     tmp_path: Path,
     tree: Path,
@@ -178,6 +182,7 @@ def test_a_symlink_to_a_file_outside_the_root_is_refused_before_read(
     assert spy.calls == []
 
 
+@pytest.mark.thread_unsafe
 def test_a_symlinked_directory_outside_the_root_is_refused_before_read(
     tmp_path: Path,
     tree: Path,
@@ -196,6 +201,7 @@ def test_a_symlinked_directory_outside_the_root_is_refused_before_read(
     assert spy.calls == []
 
 
+@pytest.mark.thread_unsafe
 def test_a_symlink_inside_the_root_but_outside_the_scope_is_refused(
     tree: Path,
 ) -> None:
@@ -227,7 +233,6 @@ def test_the_byte_cap_never_splits_a_multibyte_character(
     expected: str,
 ) -> None:
     path = "src/pkg/unicode.py"
-    _ = (tree / path).write_text(UNICODE_SOURCE, encoding="utf-8")
     use_case, _ = _use_case(tree)
 
     slice_ = use_case.read(_principal(tree), path, 2, 2, cap)
@@ -242,7 +247,6 @@ def test_the_byte_cap_never_splits_a_multibyte_character(
 
 def test_a_cyrillic_cap_stops_before_an_incomplete_code_point(tree: Path) -> None:
     path = "src/pkg/unicode.py"
-    _ = (tree / path).write_text(UNICODE_SOURCE, encoding="utf-8")
     use_case, _ = _use_case(tree)
 
     slice_ = use_case.read(_principal(tree), path, 3, 3, 7)
@@ -254,8 +258,6 @@ def test_a_cyrillic_cap_stops_before_an_incomplete_code_point(tree: Path) -> Non
 
 def test_chunk_boundaries_do_not_change_line_selection_or_the_cap(tree: Path) -> None:
     path = "src/pkg/long.py"
-    long_line = "x" * 9000 + "\n"
-    _ = (tree / path).write_text(f"skip\n{long_line}selected\n", encoding="utf-8")
     use_case, _ = _use_case(tree)
 
     after_long_line = use_case.read(_principal(tree), path, 3, 3, 64)

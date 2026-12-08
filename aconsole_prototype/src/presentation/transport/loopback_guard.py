@@ -92,7 +92,7 @@ class LoopbackGuard:
 def _tokens_confirm(presented: str, expected: str) -> bool:
     if presented == "" or expected == "":
         return False
-    return hmac.compare_digest(presented, expected)
+    return hmac.compare_digest(presented.encode(), expected.encode())
 
 
 def _reject(

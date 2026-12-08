@@ -36,7 +36,7 @@ import pytest
 
 _APP = Path(__file__).resolve().parents[3]
 _REPO = _APP.parent
-_VERSION = "0.2.0"
+_VERSION = "0.2.1"
 _WHEEL = f"aconsole-{_VERSION}-py3-none-any.whl"
 _PACKAGES = (
     "application",
@@ -395,7 +395,7 @@ def _assert_installed(
 ) -> None:
     python = directory / "bin" / "python"
     completed = _run(
-        [str(python), "-c", _PROBE % (list(_PACKAGES),)],
+        [str(python), "-I", "-c", _PROBE % (list(_PACKAGES),)],
         cwd=work,
         env=_runtime_env(directory, runtime / "home"),
     )
