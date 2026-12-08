@@ -2,9 +2,9 @@
 
 Единая карта. Что означает этот каталог — в [DESCRIPTION.md](DESCRIPTION.md). Устройство приложения — в [../aconsole_prototype/INDEX.md](../aconsole_prototype/INDEX.md). Как агенту работать с проектом — в [PROJECT.md](PROJECT.md): окружение, команды, правила и критерий готовности.
 
-## Реализация 0.2.0
+## Реализация 0.2.x
 
-[Архитектура, аудит, DAG-H и тест-дизайн](docs/00_INDEX.md) · [Дашборд](docs/plan/DASHBOARD.md) · [Предупреждения](docs/WARNING.md).
+[Архитектура, аудит, DAG-H и тест-дизайн](docs/00_INDEX.md) · [Дашборд](docs/plan/DASHBOARD.md) · [Предупреждения](docs/WARNING.md) · [История изменений](CHANGELOG.md).
 
 ## Как работать агенту
 
