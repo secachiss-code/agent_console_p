@@ -12,9 +12,9 @@ from __future__ import annotations
 from collections.abc import Set
 from typing import Protocol
 
+from application.interfaces.outbound.research_provider_dto import ProviderOutcome
 from application.use_cases.submit_research_dto import JobRef, RedactedRequest
 from domain.entities.job import Job
-from infrastructure.research.api_research_provider_dto import ProviderOutcome
 
 
 class Principal(Protocol):

@@ -19,6 +19,7 @@ import hashlib
 from collections.abc import Callable
 from typing import final
 
+from application.context.secret_redactor import RedactedExport, redact_export
 from application.use_cases.submit_research_dto import (
     JobRef,
     RedactedRequest,
@@ -40,7 +41,6 @@ from application.use_cases.submit_research_validation import (
 )
 from core.tools.json_serializer import JsonSerializer
 from core.tools.json_text_parser import JsonValue
-from infrastructure.research.secret_redactor import RedactedExport, redact_export
 
 _DIGEST_VERSION = "research.submit.v1"
 type Redactor = Callable[[tuple[str, ...], tuple[str, ...]], RedactedExport]

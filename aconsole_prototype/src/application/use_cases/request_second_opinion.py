@@ -18,6 +18,8 @@ from collections.abc import Callable
 from time import monotonic
 from typing import final
 
+from application.context.secret_redactor import RedactedExport, redact_export
+from application.interfaces.outbound.research_provider_dto import ProviderOutcome
 from application.use_cases.request_second_opinion_payload import job_ref, review_digest
 from application.use_cases.request_second_opinion_protocol import (
     DiffSource,
@@ -34,8 +36,6 @@ from application.use_cases.request_second_opinion_validation import (
 from application.use_cases.submit_research_dto import JobRef, RedactedRequest
 from domain.entities.job import Job
 from domain.enums.domain_enums import JobKind, JobStatus
-from infrastructure.research.api_research_provider_dto import ProviderOutcome
-from infrastructure.research.secret_redactor import RedactedExport, redact_export
 
 _DEFAULT_TIMEOUT = 30.0
 type Redactor = Callable[[tuple[str, ...], tuple[str, ...]], RedactedExport]

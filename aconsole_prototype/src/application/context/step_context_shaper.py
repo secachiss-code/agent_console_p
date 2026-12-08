@@ -32,6 +32,11 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import NoReturn, Protocol, cast, final
 
+from application.context.ast_compressor import (
+    InvalidPythonModule,
+    ParsedPythonModule,
+    compress,
+)
 from application.context.delivered_prefix_registry import DeliveredPrefixRegistry
 from application.context.interface_hash import Signature, hashes
 from application.context.prompt_cache_stabilizer import (
@@ -54,11 +59,6 @@ from core.errors.aconsole_error import AconsoleError
 from core.errors.error_category import ErrorCategory
 from core.errors.error_code import ErrorCode
 from domain.policies.scope_policy import ScopePolicy
-from infrastructure.ast.ast_compressor import (
-    InvalidPythonModule,
-    ParsedPythonModule,
-    compress,
-)
 
 __all__ = [
     "BlastInput",

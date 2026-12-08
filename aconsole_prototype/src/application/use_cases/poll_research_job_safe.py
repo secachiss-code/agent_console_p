@@ -9,6 +9,7 @@ through the poll response.
 
 from __future__ import annotations
 
+from application.context.secret_redactor import redact_export
 from application.use_cases.poll_research_job_dto import (
     ResearchJobView,
     ResearchState,
@@ -19,7 +20,6 @@ from core.tools.json_text_parser import JsonTextParser, JsonValue
 from domain.entities.job import Job
 from domain.entities.job_outcome import JobOutcome
 from domain.enums.domain_enums import JobOutcomeKind, JobStatus
-from infrastructure.research.secret_redactor import redact_export
 
 _MAX_TEXT_CHARS = 2_048
 _MAX_PARSE_CHARS = 65_536

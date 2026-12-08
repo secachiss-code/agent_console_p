@@ -19,9 +19,10 @@ from __future__ import annotations
 
 import hashlib
 import sqlite3
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from typing import NoReturn, TypeGuard, cast, final
 
+from application.interfaces.outbound.step_receipt_dto import StepReceipt as StepReceipt
 from core.errors.aconsole_error import AconsoleError
 from core.errors.error_category import ErrorCategory
 from core.errors.error_code import ErrorCode
@@ -72,26 +73,6 @@ _INSERT_BLOCK = " ".join(
         "created_at_epoch_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, '', ?)",
     )
 )
-
-
-@dataclass(frozen=True, slots=True)
-class StepReceipt:
-    """The committed block pointer returned for one request id."""
-
-    attempt_id: str
-    request_id: str
-    seq: int
-    step: L2StepCursor
-    block_id: str
-    block_hash: str
-    receipt_hash: str | None
-    cursor: L2StepCursor | None
-    replayed: bool = False
-
-    @property
-    def created(self) -> bool:
-        """True only for the first commit of this request id."""
-        return not self.replayed
 
 
 def read_attempt(

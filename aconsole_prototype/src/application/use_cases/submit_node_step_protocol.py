@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from typing import Protocol
 
+from application.interfaces.outbound.step_receipt_dto import StepReceipt
 from application.use_cases.claim_node import Principal
 from application.use_cases.heartbeat_node_protocol import Clock
 from application.use_cases.submit_node_step_dto import StepSubmission
-from infrastructure.persistence.attempt_repository import StepReceipt
 
 
 class SubmitNodeStepUnitOfWork(Protocol):
