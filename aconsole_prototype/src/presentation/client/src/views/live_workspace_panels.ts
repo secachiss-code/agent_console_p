@@ -7,11 +7,35 @@ import type { ShellViewOptions, WorkspaceKey, WorkspacePanelId } from "./shell_v
 import { UsageView, type UsageTotals } from "./token_view";
 
 interface Choice { readonly id: string; readonly title: string }
+interface IndexStatus {
+  readonly state: "idle" | "indexing" | "ready" | "failed";
+  readonly files: number;
+  readonly symbols: number;
+  readonly parsed: number;
+  readonly skipped: readonly string[];
+  readonly updated_at_epoch_ms: number | null;
+  readonly duration_ms: number | null;
+  readonly error: string | null;
+}
 interface PanelResult {
   readonly choices?: readonly Choice[];
   readonly selected?: string | null;
   readonly empty?: string;
+  readonly status?: IndexStatus;
   readonly data: unknown;
+}
+
+const INDEX_POLL_MS = 1000;
+
+/** One line about the project index: progress, counters, or the failure. */
+export function describeIndex(status: IndexStatus): string {
+  if (status.state === "failed") return `Indexing failed: ${status.error ?? "unknown error"}`;
+  if (status.state === "indexing") return "Indexing the project…";
+  if (status.state === "idle") return "The project has not been indexed yet.";
+  const when = status.updated_at_epoch_ms === null ? ""
+    : ` · updated ${new Date(status.updated_at_epoch_ms).toLocaleTimeString()}`;
+  const skipped = status.skipped.length ? ` · ${status.skipped.length} files with syntax errors` : "";
+  return `Indexed ${status.files.toLocaleString()} files · ${status.symbols.toLocaleString()} symbols${when}${skipped}`;
 }
 
 const labels = { plan: "Plan", diff: "Comparison", concepts: "Concept", tokens: "Scope" } as const;
@@ -39,6 +63,8 @@ class LivePanel {
   private readonly select: HTMLSelectElement | null;
   private selection: string | null = null;
   private revision = 0;
+  private readonly indexLine: HTMLElement | null = null;
+  private poll: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
     host: HTMLElement,
@@ -65,7 +91,13 @@ class LivePanel {
       input.placeholder = "Search code";
       input.setAttribute("aria-label", "Search code");
       button.textContent = "Search";
-      toolbar.append(input);
+      const reindex = doc.createElement("button");
+      reindex.type = "button";
+      reindex.textContent = "Reindex";
+      reindex.addEventListener("click", () => { void this.load(null); });
+      this.indexLine = doc.createElement("p");
+      this.indexLine.className = "index-progress";
+      toolbar.append(input, reindex);
     } else {
       button.textContent = "Refresh";
       const label = doc.createElement("label");
@@ -81,11 +113,14 @@ class LivePanel {
       event.preventDefault();
       void this.load(input?.value.trim() ?? this.selection);
     });
-    host.append(toolbar, this.status, this.content);
-    if (panel !== "index") void this.load(null);
+    host.append(toolbar, ...(this.indexLine ? [this.indexLine] : []), this.status, this.content);
+    void this.load(null);
   }
 
-  dispose(): void { this.revision += 1; }
+  dispose(): void {
+    this.revision += 1;
+    if (this.poll !== null) clearTimeout(this.poll);
+  }
 
   private async load(selection: string | null): Promise<void> {
     const revision = ++this.revision;
@@ -95,10 +130,13 @@ class LivePanel {
         session_id: this.scope.sessionId, panel: this.panel, selection,
       }) as PanelResult;
       if (revision !== this.revision) return;
+      if (result.status && this.indexLine) this.showIndex(result.status, selection);
       this.selection = result.selected ?? selection;
       this.updateChoices(result.choices ?? []);
       this.content.replaceChildren();
-      this.status.textContent = this.render(result.data) ? "" : result.empty ?? empty[this.panel];
+      const statusOnly = this.panel === "index" && !selection;
+      this.status.textContent = this.render(result.data) || statusOnly
+        ? "" : result.empty ?? empty[this.panel];
     } catch (error) {
       if (revision === this.revision) {
         this.content.replaceChildren();
@@ -106,6 +144,13 @@ class LivePanel {
           ? String(error.message) : String(error);
       }
     }
+  }
+
+  private showIndex(status: IndexStatus, selection: string | null): void {
+    if (this.indexLine) this.indexLine.textContent = describeIndex(status);
+    if (this.poll !== null) clearTimeout(this.poll);
+    this.poll = status.state === "indexing"
+      ? setTimeout(() => { void this.load(selection); }, INDEX_POLL_MS) : null;
   }
 
   private updateChoices(choices: readonly Choice[]): void {

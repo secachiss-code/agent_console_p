@@ -294,6 +294,8 @@ select {
 .workspace-toolbar label { display: flex; align-items: center; gap: 0.5rem; }
 .workspace-status { margin: 0 0.85rem 0.85rem; color: var(--muted); }
 .workspace-status:empty { display: none; }
+.index-progress { margin: 0 0.85rem 0.6rem; color: var(--muted); font-size: 0.9em; }
+.index-progress:empty { display: none; }
 .shell-panel .diff-text,
 .shell-panel .index-snippet {
   display: block;

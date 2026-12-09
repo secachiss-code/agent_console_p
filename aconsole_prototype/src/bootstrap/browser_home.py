@@ -173,10 +173,7 @@ class BrowserHome:
             await self._terminals.close_before(deadline)
         finally:
             if self._workspace is not None:
-                try:
-                    await self._workspace.features.close_before(deadline)
-                finally:
-                    await self._workspace.projects.close_before(deadline)
+                await self._workspace.close_before(deadline)
 
 
 def _path(text: str, *, directory: bool) -> Path:

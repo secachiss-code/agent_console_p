@@ -17,6 +17,7 @@ from bootstrap.feature_lifecycle import FeatureLifecycle
 from bootstrap.project_lifecycle import ProjectLifecycle
 from bootstrap.settings_lease import SettingsLease
 from bootstrap.workspace_panels import read_panel
+from bootstrap.workspace_services import WorkspaceServices
 from contracts import command_dto as dto
 from contracts.snapshot_dto import NodeSnapshot, SessionSnapshot, SnapshotEnvelope
 from core.errors.aconsole_error import AconsoleError
@@ -82,12 +83,21 @@ class BrowserWorkspace:
         self.projects = ProjectLifecycle(registry)
         self.features = FeatureLifecycle({})
         self._create: CreateSession | None = None
+        self.services = WorkspaceServices(project_id, self._roots, settings)
 
     def is_open(self) -> bool:
         return self.projects.is_active(self.project_id)
 
+    async def close_before(self, deadline: float) -> None:
+        try:
+            await self.services.close()
+            await self.features.close_before(deadline)
+        finally:
+            await self.projects.close_before(deadline)
+
     async def snapshot(self, principal: Principal, _params: object) -> SnapshotEnvelope:
-        _ = await self.projects.activate(self.project_id, principal)
+        resources = await self.projects.activate(self.project_id, principal)
+        _ = self.services.indexer(resources).refresh()
         return await capture(self._stream, self)
 
     async def read_snapshot(self) -> tuple[tuple[SessionSnapshot, ...], tuple[NodeSnapshot, ...]]:
@@ -135,7 +145,7 @@ class BrowserWorkspace:
             raise _invalid("Invalid workspace panel request.")
         resources = await self.projects.activate(self.project_id, principal)
         _ = _require_session(resources, raw.session_id)
-        return await read_panel(resources, principal, raw)
+        return await read_panel(resources, principal, raw, self.services)
 
     async def remove_rule(self, principal: Principal, raw: object) -> dict[str, object]:
         if not isinstance(raw, dto.RemoveApprovalRuleParams):

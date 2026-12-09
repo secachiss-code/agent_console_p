@@ -1,15 +1,17 @@
 """Compose the selected workspace's read-only browser panels."""
 
+import asyncio
 from dataclasses import asdict
 
 from application.use_cases.read_app_snapshot import Principal
-from application.use_cases.search_code_index import SearchCodeIndex
+from bootstrap.workspace_services import WorkspaceServices
 from contracts.command_dto import WorkspacePanelParams
 from core.errors.aconsole_error import AconsoleError
 from core.errors.error_category import ErrorCategory
 from core.errors.error_code import ErrorCode
 from infrastructure.git.workspace_git_reads import search_tracked, workspace_diff
-from infrastructure.persistence.code_index_store import ProjectCodeIndex
+from infrastructure.index.project_indexer_dto import IndexState
+from infrastructure.persistence.code_index_reads import line_hits
 from infrastructure.persistence.concept_revision_store import SqliteConceptRevisionStore
 from infrastructure.persistence.project_db_registry import ProjectResources
 from infrastructure.persistence.token_usage_telemetry import SqliteTokenUsageTelemetry
@@ -17,13 +19,14 @@ from infrastructure.persistence.workspace_panel_reads import concepts, plans
 
 
 async def read_panel(
-    resources: ProjectResources, principal: Principal, request: WorkspacePanelParams,
+    resources: ProjectResources, _principal: Principal, request: WorkspacePanelParams,
+    services: WorkspaceServices,
 ) -> dict[str, object]:
     panel, selection = request.panel, request.selection
     if selection is not None and (len(selection) > 256 or any(c in selection for c in "\0\r\n")):
         raise _invalid("The selection must be a single line of at most 256 characters.")
     project = resources.project_id
-    root = resources.state_db_path.parent
+    root = services.root()
     if panel == "plan":
         with resources.reads.connection() as connection:
             return plans(connection, project, selection)
@@ -35,10 +38,13 @@ async def read_panel(
         if dimension not in ("session", "project"):
             raise _invalid("Unknown token usage scope.")
         session = request.session_id if dimension == "session" else None
+        _ = await services.sync_usage(resources, session)
         totals = await (
             usage.session_totals(project, session) if session else usage.usage_totals(project)
         )
-        data = {**asdict(totals), "session_id": session} if totals.event_count else None
+        cost = totals.cost_usd_est or None
+        data = ({**asdict(totals), "session_id": session, "cost_usd_est": cost}
+                if totals.event_count else None)
         return {"choices": ({"id": "session", "title": "This session"},
                             {"id": "project", "title": "Entire project"}),
                 "selected": dimension, "data": data,
@@ -46,16 +52,19 @@ async def read_panel(
     if panel == "concepts":
         return await _concept(resources, selection)
     if panel == "index":
+        indexer = services.indexer(resources)
         if selection is None or not selection.strip():
-            return {"data": ()}
+            _ = indexer.refresh()
+            await asyncio.sleep(0)
+            return {"data": (), "status": asdict(indexer.status)}
         query = selection.strip()
-        expression = '"' + query.replace('"', '""') + '"'
+        if indexer.status.state is IndexState.IDLE:
+            _ = indexer.refresh()
         with resources.reads.connection() as connection:
-            index = SearchCodeIndex(ProjectCodeIndex(connection, project))
-            hits = index.search(principal, expression, 100)
-        if hits:
-            return {"data": hits}
-        return {"data": await search_tracked(root, project, query)}
+            hits = line_hits(connection, project, query)
+        if not hits:
+            hits = await search_tracked(root, project, query)
+        return {"data": hits, "status": asdict(indexer.status)}
     raise _invalid("Unknown workspace panel.")
 
 
