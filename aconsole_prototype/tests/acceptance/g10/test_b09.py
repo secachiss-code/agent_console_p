@@ -21,7 +21,7 @@ def test_browser_test_commands_are_declared_in_the_manifest() -> None:
     manifest = msgspec.json.decode((_CLIENT / "package.json").read_bytes(), type=_Manifest)
     assert manifest.name == "aconsole-presentation"
     assert manifest.private is True
-    assert manifest.version == "0.2.1"
+    assert manifest.version == "0.2.2"
     assert manifest.type == "module"
     assert manifest.scripts == {
         "dev": "vite",
