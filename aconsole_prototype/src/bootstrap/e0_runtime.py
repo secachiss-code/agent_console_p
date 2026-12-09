@@ -14,6 +14,7 @@ from typing import TypeGuard
 
 from bootstrap.app_config import AppConfig
 from bootstrap.echelon import Echelon
+from bootstrap.free_threading import runtime_status
 from bootstrap.gateway_port_protocol import GatewayPort, LoopbackEndpoint
 from bootstrap.settings_lease import SettingsConnection, SettingsLease
 from contracts.snapshot_dto import AppSnapshot, FeatureSnapshot, SnapshotEnvelope
@@ -104,6 +105,7 @@ class E0Runtime:
             },
             "factories": {**self.factory_counts, "e1": int(project_open)},
             "features": self.feature_statuses(),
+            "runtime": runtime_status(),
         }
 
     def feature_statuses(self) -> dict[str, FeatureSnapshot]:

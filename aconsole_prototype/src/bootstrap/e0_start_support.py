@@ -15,6 +15,7 @@ import sqlcipher3
 
 from bootstrap.app_config import AppConfig
 from bootstrap.e0_runtime import E0Runtime
+from bootstrap.free_threading import start_note
 from bootstrap.gateway_port_protocol import GatewayPort, LoopbackEndpoint
 from bootstrap.loopback_gateway import LoopbackGateway
 from bootstrap.settings_lease import SettingsLease
@@ -159,7 +160,7 @@ def _is_address(value: object) -> TypeGuard[tuple[str, int]]:
 def report_started(container: DaemonHost) -> None:
     runtime: object = getattr(container, "runtime", None)
     if isinstance(runtime, E0Runtime):
-        print(f"aconsoled listening at {runtime.base_url}", flush=True)
+        print(f"aconsoled listening at {runtime.base_url} ({start_note()})", flush=True)
     else:
         print(f"aconsoled e0 modules={len(container.loaded_modules)}", flush=True)
 

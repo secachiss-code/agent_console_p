@@ -20,7 +20,7 @@ export ACONSOLE_SETTINGS_DB="${ACONSOLE_SETTINGS_DB:-$repo_dir/data/settings.db}
 export ACONSOLE_CLIENT_DIR="${ACONSOLE_CLIENT_DIR:-$app_dir/pack/presentation}"
 export ACONSOLE_PORT="${ACONSOLE_PORT:-8765}"
 export ACONSOLE_LOCAL_AGENTS="${ACONSOLE_LOCAL_AGENTS:-1}"
-export PYTHON_GIL="${PYTHON_GIL:-1}"
+export PYTHON_GIL="${PYTHON_GIL:-0}"
 
 if (( $# == 1 )); then
   if [[ ! -d $1 ]]; then
