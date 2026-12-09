@@ -12,25 +12,37 @@ from contracts.snapshot_dto import NodeSnapshot, SessionSnapshot
 from domain.entities.work_session import WorkSession
 from infrastructure.persistence.project_db_registry import STATE_DB_NAME
 from infrastructure.persistence.project_registry_store import ProjectRegistryQuery
+from infrastructure.persistence.project_state_location import (
+    project_state_path,
+    state_dir_for,
+)
 from infrastructure.persistence.session_create_support import session_snapshot
 from infrastructure.persistence.session_repository import row_to_session_fields
 from infrastructure.persistence.session_sql import SESSION_COLUMNS
 from infrastructure.persistence.sqlite_read_pool import SqliteReadPool
 
 
-def register_root(settings: ProjectRegistryQuery, requested: Path) -> str:
+def register_root(
+    settings: ProjectRegistryQuery, requested: Path, settings_path: Path | None = None,
+) -> str:
+    """Register ``requested``; its state database goes next to ``settings_path``."""
     root = requested.expanduser().resolve(strict=True)
     if not root.is_dir():
         raise ValueError("ACONSOLE_PROJECT_ROOT must name a directory")
     project_id = "prj_" + sha256(bytes(root)).hexdigest()[:24]
     now = time_ns() // 1_000_000
+    state_dir = state_dir_for(settings_path)
+    state = (
+        root / STATE_DB_NAME if state_dir is None else project_state_path(state_dir, project_id)
+    )
     with closing(settings.execute(
         """INSERT INTO projects_registry
         (project_id, display_name, root_path, state_db_path, is_active,
         last_opened_at_epoch_ms, created_at_epoch_ms) VALUES (?, ?, ?, ?, 1, ?, ?)
         ON CONFLICT(root_path) DO UPDATE SET
+        state_db_path = excluded.state_db_path,
         last_opened_at_epoch_ms = excluded.last_opened_at_epoch_ms RETURNING project_id""",
-        (project_id, root.name or str(root), str(root), str(root / STATE_DB_NAME), now, now),
+        (project_id, root.name or str(root), str(root), str(state), now, now),
     )) as cursor:
         row: object = cursor.fetchone()  # pyright: ignore[reportAny]
     if not _is_row(row) or len(row) != 1 or not isinstance(row[0], str):

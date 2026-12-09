@@ -36,6 +36,10 @@ from infrastructure.persistence.project_db_registry import (
     state_path_resolver,
 )
 from infrastructure.persistence.project_registry_store import ProjectRegistryStore
+from infrastructure.persistence.project_state_location import (
+    data_state_resolver,
+    state_dir_for,
+)
 from infrastructure.persistence.session_create_uow import SqliteSessionCreateUnitOfWork
 from infrastructure.persistence.session_repository import load_session
 from infrastructure.persistence.terminal_profile_store import save_profile
@@ -67,8 +71,12 @@ class BrowserWorkspace:
         self._profiles = AgentProfileStore(settings.connection)
         self._ring = EventRing(1024, 2**20)
         self._stream = ProjectStream(project_id, config.epoch, self._ring)
+        resolver = state_path_resolver(self._roots, _ProjectAccess(project_id, ""))
+        state_dir = state_dir_for(config.settings_path)
+        if state_dir is not None:
+            resolver = data_state_resolver(resolver, state_dir)
         registry = ProjectDbRegistry(
-            state_path_resolver(self._roots, _ProjectAccess(project_id, "")),
+            resolver,
             Path(os.environ.get("XDG_RUNTIME_DIR") or "/dev/shm"),
         )
         self.projects = ProjectLifecycle(registry)

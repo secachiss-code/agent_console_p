@@ -86,7 +86,7 @@ class BrowserHome:
                     self._select(root)
 
     def _select(self, root: Path) -> None:
-        project_id = register_root(self._settings.connection, root)
+        project_id = register_root(self._settings.connection, root, self._config.settings_path)
         self._workspace = BrowserWorkspace(project_id, self._config, self._settings, self._socket)
         self._access.project_id = project_id
         self._access.project_root = str(root)
@@ -116,7 +116,7 @@ class BrowserHome:
             if self._workspace is not None:
                 raise _invalid("A project is already open.")
             with self._settings.connection as settings:
-                project_id = register_root(settings, root)
+                project_id = register_root(settings, root, self._config.settings_path)
                 workspace = BrowserWorkspace(project_id, self._config, self._settings, self._socket)
                 try:
                     _ = await workspace.projects.activate(project_id, Principal(project_id))
