@@ -52,7 +52,7 @@ class BrowserTerminals:
         self._local = local
         self._manager = PtyManager()
         self._sessions: dict[str, BrowserTerminal] = {}
-        self._limits = BrowserTerminalLimits()
+        self._limits = BrowserTerminalLimits(settings)
         self._gateway: WsGateway | None = None
         self._launch_lock = asyncio.Lock()
         self._closed = False

@@ -11,6 +11,7 @@ from typing import final
 import msgspec
 
 from contracts.cli_limits_dto import CliQuotaWindow
+from infrastructure.agents.usage_log_locator import daemon_path
 from infrastructure.pty.local_pty_launch import LocalPtyLaunch
 
 
@@ -21,6 +22,7 @@ class ClaudeQuotaCapture:
         runtime = host_root / "run" / "user" / str(os.getuid()) if on_host else None
         self._directory = TemporaryDirectory(prefix="aconsole-claude-", dir=runtime)
         self._file = Path(self._directory.name) / "limits.json"
+        self._on_host = on_host
         target = Path("/") / self._file.relative_to(host_root) if on_host else self._file
         script = Path(__file__).with_name("claude_quota_statusline.py").read_text(encoding="utf-8")
         command = shlex.join(("/usr/bin/python3", "-I", "-c", script, str(target)))
@@ -33,6 +35,16 @@ class ClaudeQuotaCapture:
                 return msgspec.json.decode(stream.read(4096), type=tuple[CliQuotaWindow, ...])
         except (OSError, msgspec.DecodeError):
             return ()
+
+    def transcript(self) -> str | None:
+        """Return the transcript path reported by the statusline, in the daemon's view."""
+        try:
+            raw = msgspec.json.decode(self._file.with_name("session.json").read_bytes(),
+                                      type=dict[str, str | None])
+        except (OSError, msgspec.DecodeError):
+            return None
+        path = raw.get("transcript_path")
+        return str(daemon_path(path, on_host=self._on_host)) if path else None
 
     def close(self) -> None:
         self._directory.cleanup()

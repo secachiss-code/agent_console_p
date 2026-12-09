@@ -9,8 +9,10 @@ from pathlib import Path
 from time import time
 
 from bootstrap.browser_terminal_entry import BrowserTerminal
+from bootstrap.settings_lease import SettingsLease
 from contracts.cli_limits_dto import CliLimitStatus, CliQuotaWindow, RunningCliLimits
 from infrastructure.agents.codex_account_limits import fetch_codex_limits
+from infrastructure.persistence.usage_source_store import save_sources
 
 
 @dataclass(slots=True)
@@ -20,14 +22,27 @@ class _CodexRead:
 
 
 class BrowserTerminalLimits:
-    def __init__(self) -> None:
+    def __init__(self, settings: SettingsLease) -> None:
         self._codex: dict[Path, _CodexRead] = {}
+        self._settings: SettingsLease = settings
 
     def list(
         self, project: str, terminals: Iterable[tuple[str, BrowserTerminal]],
     ) -> tuple[RunningCliLimits, ...]:
-        return tuple(self._entry(session_id, terminal) for session_id, terminal in terminals
-                     if terminal.project_id == project and terminal.running)
+        running = [(session_id, terminal) for session_id, terminal in terminals
+                   if terminal.project_id == project and terminal.running]
+        self._remember_usage(project, running)
+        return tuple(self._entry(session_id, terminal) for session_id, terminal in running)
+
+    def _remember_usage(self, project: str, running: list[tuple[str, BrowserTerminal]]) -> None:
+        """Persist newly found provider logs so the Tokens panel can read them later."""
+        claimed = frozenset(source.path for _, terminal in running for source in terminal.usage)
+        for session_id, terminal in running:
+            known = terminal.usage
+            sources = terminal.usage_sources(session_id, claimed)
+            if sources != known:
+                with self._settings.connection as settings:
+                    _ = save_sources(settings, project, session_id, sources)
 
     def _entry(self, session_id: str, terminal: BrowserTerminal) -> RunningCliLimits:
         status = CliLimitStatus.UNSUPPORTED

@@ -1,4 +1,4 @@
-"""Session-local Claude status command. Persist only the quota fields from stdin."""
+"""Session-local Claude status command. Persist quota windows and the transcript path."""
 
 import json
 import os
@@ -34,13 +34,20 @@ def main() -> None:
         windows.append({"label": label, "used_percent": used,
                         "resets_at": reset if type(reset) is int else None})
     output = Path(sys.argv[1])
+    _write(output, windows)
+    if _object(data) and isinstance(data.get("transcript_path"), str):
+        _write(output.with_name("session.json"), {"transcript_path": data.get("transcript_path"),
+                                                  "session_id": data.get("session_id")})
+    print(" · ".join(f"{w['label']}: {w['used_percent']:g}% used" for w in windows))
+
+
+def _write(output: Path, value: object) -> None:
     with NamedTemporaryFile(mode="w", dir=output.parent, delete=False, encoding="utf-8") as stream:
-        json.dump(windows, stream)
+        json.dump(value, stream)
     try:
         os.replace(stream.name, output)
     finally:
         Path(stream.name).unlink(missing_ok=True)
-    print(" · ".join(f"{w['label']}: {w['used_percent']:g}% used" for w in windows))
 
 
 if __name__ == "__main__":

@@ -1,11 +1,16 @@
 """State retained for one CLI process owned by the browser runtime."""
 
-from dataclasses import dataclass
+import time
+from dataclasses import dataclass, field
 from uuid import UUID
 
 from infrastructure.agents.claude_quota_capture import ClaudeQuotaCapture
+from infrastructure.agents.usage_log_dto import UsageLogKind, UsageLogSource
+from infrastructure.agents.usage_log_locator import codex_rollout
 from infrastructure.pty.local_pty_launch import LocalPtyLaunch
 from infrastructure.pty.pty_session import PtySession
+
+_CODEX_LOOKUP_S = 10.0
 
 
 @dataclass(slots=True)
@@ -16,6 +21,9 @@ class BrowserTerminal:
     session: PtySession
     launch: LocalPtyLaunch | None
     claude: ClaudeQuotaCapture | None = None
+    started_at: float = field(default_factory=time.time)
+    usage: tuple[UsageLogSource, ...] = ()
+    _looked_up_at: float = 0.0
 
     def status(self) -> dict[str, object]:
         child = self.session.child
@@ -25,6 +33,24 @@ class BrowserTerminal:
     @property
     def running(self) -> bool:
         return self.session.master_fd is not None
+
+    def usage_sources(self, session_id: str, claimed: frozenset[str]) -> tuple[UsageLogSource, ...]:
+        """Return the provider logs of this process, looking them up when still unknown."""
+        if self.claude is not None:
+            path = self.claude.transcript()
+            if path is not None:
+                source = UsageLogSource(kind=UsageLogKind.CLAUDE_TRANSCRIPT, path=path,
+                                        session_id=session_id)
+                if source not in self.usage:
+                    self.usage = (*self.usage, source)
+        elif (self.launch is not None and self.launch.executable.stem.lower() == "codex"
+              and not self.usage and time.time() - self._looked_up_at >= _CODEX_LOOKUP_S):
+            self._looked_up_at = time.time()
+            path = codex_rollout(self.launch, self.started_at, claimed)
+            if path is not None:
+                self.usage = (UsageLogSource(kind=UsageLogKind.CODEX_ROLLOUT, path=path,
+                                             session_id=session_id),)
+        return self.usage
 
     async def close_capture_on_exit(self) -> None:
         if self.claude is not None:
