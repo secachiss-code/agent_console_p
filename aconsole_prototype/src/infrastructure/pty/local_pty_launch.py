@@ -12,6 +12,13 @@ _HOST_ROOT = Path("/run/host")
 _HOST_SPAWN = Path("/usr/bin/host-spawn")
 
 
+def local_path(path: Path) -> Path:
+    """Map a container-side /run/host path back to the host when running on the host."""
+    if path.is_relative_to(_HOST_ROOT) and not _HOST_ROOT.is_dir():
+        return Path("/") / path.relative_to(_HOST_ROOT)
+    return path
+
+
 @dataclass(frozen=True, slots=True)
 class LocalPtyLaunch:
     cwd: Path

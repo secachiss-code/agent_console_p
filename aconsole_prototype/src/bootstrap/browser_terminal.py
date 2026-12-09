@@ -26,7 +26,7 @@ from infrastructure.persistence.terminal_profile_store import (
     save_profile,
     session_profile,
 )
-from infrastructure.pty.local_pty_launch import LocalPtyLaunch
+from infrastructure.pty.local_pty_launch import LocalPtyLaunch, local_path
 from infrastructure.pty.pty_error import PtyError
 from infrastructure.pty.pty_manager import PtyManager
 from infrastructure.pty.pty_session import PtySession
@@ -86,6 +86,8 @@ class BrowserTerminals:
                 settings, principal.project_id, raw.session_id,
             )
             executable = profile_executable(settings, profile) if profile else None
+            if executable is not None and self._execution is None:
+                executable = local_path(executable)
             if executable is None or not executable.is_absolute() or not (
                 executable.is_file() and os.access(executable, os.X_OK)
             ):
