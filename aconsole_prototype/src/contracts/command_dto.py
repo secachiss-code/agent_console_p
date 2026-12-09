@@ -126,6 +126,7 @@ class ApprovalDecideParams(msgspec.Struct, frozen=True, kw_only=True):
 
 class StreamSubscribeParams(msgspec.Struct, frozen=True, kw_only=True):
     tab_id: str
+    session_id: str = ""
 
 
 class ApprovalReleaseParams(msgspec.Struct, frozen=True, kw_only=True):
@@ -135,6 +136,7 @@ class ApprovalReleaseParams(msgspec.Struct, frozen=True, kw_only=True):
 
 class PtyCreateParams(msgspec.Struct, frozen=True, kw_only=True):
     session_id: str
+    profile_id: str | None = None
     cols: int = 80
     rows: int = 24
 
@@ -154,3 +156,42 @@ class PtySubscribeParams(msgspec.Struct, frozen=True, kw_only=True):
 class PtyStopParams(msgspec.Struct, frozen=True, kw_only=True):
     session_id: str
     pty_id: str
+
+
+class CreateSessionParams(msgspec.Struct, frozen=True, kw_only=True):
+    project_id: str
+    request_id: str
+    title: str
+    profile_id: str
+
+
+class RemoveApprovalRuleParams(msgspec.Struct, frozen=True, kw_only=True):
+    project_id: str | None = None
+    session_id: str
+    rule_id: str
+
+
+class ActivateFeatureParams(msgspec.Struct, frozen=True, kw_only=True):
+    project_id: str
+    session_id: str
+    feature: str = "pty"
+    profile_id: str | None = None
+
+
+class OpenWorkspaceParams(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):
+    root: str
+
+
+class RegisterProfileParams(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):
+    name: str
+    executable: str
+
+
+class PtyStatusParams(msgspec.Struct, frozen=True, kw_only=True):
+    session_id: str
+
+
+class WorkspacePanelParams(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):
+    session_id: str
+    panel: str
+    selection: str | None = None

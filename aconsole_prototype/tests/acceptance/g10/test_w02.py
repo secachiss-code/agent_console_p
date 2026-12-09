@@ -19,10 +19,18 @@ from gen_ts_contracts import main as generate_contracts
 
 _NEW_METHODS = (
     "approval.release",
+    "session.create",
+    "approval.removeRule",
+    "feature.activate",
+    "workspace.open",
+    "profile.register",
     "pty.create",
     "pty.resize",
     "pty.subscribe",
     "pty.stop",
+    "pty.status",
+    "workspace.readPanel",
+    "pty.runningLimits",
 )
 _UI = Path(__file__).resolve().parents[3] / "src" / "presentation" / "client" / "src" / "contracts"
 _CATALOG_ENTRY = re.compile(r'^  "([^"]+)",$', re.MULTILINE)

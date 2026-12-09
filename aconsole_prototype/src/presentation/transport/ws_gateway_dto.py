@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
+from uuid import UUID
 
 
 class FrameKind(StrEnum):
@@ -48,3 +49,16 @@ class ConnectionStats:
     dropped_pty_frames: int
     resync_required: bool
     closed: bool
+
+
+@dataclass(frozen=True, slots=True)
+class StreamSubscription:
+    """Server-approved session id to attach to this connection."""
+
+    session_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class PtySubscription:
+    pty_id: UUID
+    history: bytes

@@ -18,6 +18,7 @@ from bootstrap.e0_runtime import E0Runtime
 from bootstrap.gateway_port_protocol import GatewayPort, LoopbackEndpoint
 from bootstrap.loopback_gateway import LoopbackGateway
 from bootstrap.settings_lease import SettingsLease
+from bootstrap.shutdown_protocol import DaemonHost
 from presentation.transport.ws_gateway import WsGateway
 
 
@@ -43,11 +44,33 @@ def open_settings(source: object, config: AppConfig) -> SettingsLease:
 
 def coerce_gateway(gateway: object, config: AppConfig) -> GatewayPort:
     if gateway is None:
-        return LoopbackGateway(WsGateway(allowed_origins=config.allowed_origins))
+        return _browser_only_gateway(config)
     if isinstance(gateway, WsGateway):
         return LoopbackGateway(gateway)
     if not _is_gateway_port(gateway):
         raise TypeError("E0 gateway must expose start() and aclose()")
+    return gateway
+
+
+def _browser_only_gateway(config: AppConfig) -> GatewayPort:
+    from bootstrap.browser_access import BrowserAccess
+    from bootstrap.browser_gateway import browser_gateway, catchup
+    from contracts.command_dto import AppSnapshotParams, CatchupParams
+    from contracts.snapshot_dto import AppSnapshot, SnapshotEnvelope
+    from presentation.transport.event_ring import EventRing
+    from presentation.transport.rpc_router import RpcRouter
+
+    ring = EventRing(1024, 2**20)
+    router = RpcRouter()
+    router.register(
+        "app.snapshot",
+        AppSnapshotParams,
+        lambda _principal, _params: SnapshotEnvelope(
+            epoch=config.epoch, snapshot=AppSnapshot(seq=0, sessions=(), nodes=()),
+        ),
+    )
+    router.register("events.catchup", CatchupParams, lambda _p, p: catchup(ring, config.epoch, p))
+    gateway, _socket = browser_gateway(config, router, BrowserAccess("local"))
     return gateway
 
 
@@ -131,6 +154,14 @@ def _is_address(value: object) -> TypeGuard[tuple[str, int]]:
         and isinstance(value[0], str)
         and isinstance(value[1], int)
     )
+
+
+def report_started(container: DaemonHost) -> None:
+    runtime: object = getattr(container, "runtime", None)
+    if isinstance(runtime, E0Runtime):
+        print(f"aconsoled listening at {runtime.base_url}", flush=True)
+    else:
+        print(f"aconsoled e0 modules={len(container.loaded_modules)}", flush=True)
 
 
 __all__ = [

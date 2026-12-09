@@ -80,13 +80,14 @@ async def respond(
     body: bytes,
     *,
     content_type: str = "text/plain; charset=utf-8",
+    cookie: str | None = None,
 ) -> None:
+    extra_headers = f"Cache-Control: no-store\r\nSet-Cookie: {cookie}\r\n" if cookie else ""
     head = (
         f"HTTP/1.1 {status.value} {status.phrase}\r\n"
         f"Content-Type: {content_type}\r\n"
         f"Content-Length: {len(body)}\r\n"
-        "X-Content-Type-Options: nosniff\r\n"
-        "Connection: close\r\n\r\n"
+        f"X-Content-Type-Options: nosniff\r\nConnection: close\r\n{extra_headers}\r\n"
     ).encode("ascii")
     writer.write(head + body)
     await writer.drain()
@@ -120,21 +121,16 @@ def static_document(root: Path, target: str) -> tuple[bytes, str] | None:
     return (body, _CONTENT_TYPES.get(suffix, "application/octet-stream"))
 
 
-async def respond_json(writer: asyncio.StreamWriter, value: object) -> None:
+async def respond_json(
+    writer: asyncio.StreamWriter, value: object, *, cookie: str | None = None,
+) -> None:
     try:
         body = msgspec.json.encode(value)
         status = HTTPStatus.OK
     except TypeError, ValueError:
         body = b"{}"
         status = HTTPStatus.INTERNAL_SERVER_ERROR
-    head = (
-        f"HTTP/1.1 {status.value} {status.phrase}\r\n"
-        "Content-Type: application/json\r\n"
-        f"Content-Length: {len(body)}\r\n"
-        "Connection: close\r\n\r\n"
-    ).encode("ascii")
-    writer.write(head + body)
-    await writer.drain()
+    await respond(writer, status, body, content_type="application/json", cookie=cookie)
 
 
 def first(values: Mapping[str, list[str]], name: str) -> str:

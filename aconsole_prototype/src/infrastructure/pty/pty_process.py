@@ -7,6 +7,7 @@ import pty
 from collections.abc import Buffer, Callable
 from typing import Protocol
 
+from infrastructure.pty.local_pty_launch import LocalPtyLaunch
 from infrastructure.pty.pty_error import PtyError
 from infrastructure.pty.pty_launch_dto import IsolatedPtyLaunch
 from infrastructure.pty.terminal_ring_buffer import TerminalRingBuffer
@@ -26,19 +27,23 @@ class _Reader(Protocol):
     def close(self) -> None: ...
 
 
-async def open_isolated_master(
-    spec: IsolatedPtyLaunch, *, open_pair: Callable[[], tuple[int, int]] | None = None,
+async def open_master(
+    spec: IsolatedPtyLaunch | LocalPtyLaunch, *,
+    open_pair: Callable[[], tuple[int, int]] | None = None,
 ) -> tuple[int, asyncio.subprocess.Process]:
-    if spec.target.kind != "agent":
+    if isinstance(spec, IsolatedPtyLaunch) and spec.target.kind != "agent":
         raise PtyError("PTY requires an agent target")
     opener = pty.openpty if open_pair is None else open_pair
     master, slave = opener()
     try:
         os.set_blocking(master, False)
-        process = await spec.launcher.launch(
-            spec.target, spec.argv,
-            stdio=ChildStdio(slave, slave, slave), deadline=spec.deadline,
-        )
+        if isinstance(spec, LocalPtyLaunch):
+            process = await spec.launch(slave)
+        else:
+            process = await spec.launcher.launch(
+                spec.target, spec.argv,
+                stdio=ChildStdio(slave, slave, slave), deadline=spec.deadline,
+            )
     except BaseException:
         close_fd(master)
         raise

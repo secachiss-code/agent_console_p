@@ -4,4 +4,5 @@ export * from "./snapshot";
 export * from "./command";
 export * from "./stream";
 export * from "./mcp";
+export * from "./cli_limits";
 export * from "./catalog";

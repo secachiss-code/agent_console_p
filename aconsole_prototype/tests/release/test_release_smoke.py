@@ -120,7 +120,7 @@ _APP = Path(__file__).resolve().parents[2]
 _REPO = _APP.parent
 _PACK = _APP / "pack"
 _CLIENT = _APP / "src" / "presentation" / "client"
-_VERSION = "0.2.0"
+_VERSION = "0.2.1"
 _WHEEL = f"aconsole-{_VERSION}-py3-none-any.whl"
 _PACKAGES = (
     "application",
@@ -492,6 +492,12 @@ def _assert_wheel(wheel: Path) -> None:
         assert "bootstrap/daemon.py" in names
         assert not any(name.startswith("presentation/client/") for name in names)
         text = archive.read(f"{dist_info}/METADATA").decode("utf-8")
+        names = archive.namelist()
+        migrations = "infrastructure/persistence/migrations/"
+        assert any(name.startswith(migrations + "settings/versions/0001_") for name in names)
+        assert any(name.startswith(migrations + "state/versions/0010_") for name in names)
+        assert "Requires-Dist: alembic\n" in text
+        assert "Requires-Dist: sqlalchemy\n" in text
         assert "Name: aconsole" in text
         assert f"Version: {_VERSION}" in text
         entry_points = archive.read(f"{dist_info}/entry_points.txt").decode("utf-8")
@@ -613,23 +619,47 @@ def _installed_browser(
 ) -> dict[str, object]:
     bundle = runtime / "bundle"
     port = _free_port()
-    harness = runtime / "harness.py"
-    _write_installed_harness(harness, bundle, port)
+    settings = runtime / "browser-settings.db"
+    project = _git_repo(runtime / "browser-project")
+    _ = (project / "tracked.txt").write_text("workspace needle\n", encoding="utf-8")
+    _seed_browser_panels(project)
+    env = _daemon_env(directory, runtime / "home", settings, port, bundle)
+    agent_bins = runtime / "available-agents"
+    agent_bins.mkdir()
+    agent = agent_bins / "codex"
+    _ = agent.write_text(
+        """#!/bin/sh
+if [ "$1" = app-server ]; then
+    IFS= read -r initialize || exit 1
+    printf '%s\\n' '{"id":1,"result":{"serverInfo":{"name":"smoke"}}}'
+    IFS= read -r initialized && IFS= read -r request || exit 1
+    case "$request" in *account/rateLimits/read*) ;; *) exit 1 ;; esac
+    primary='"primary":{"usedPercent":23.5,"windowDurationMins":300}'
+    secondary='"secondary":{"usedPercent":40,"windowDurationMins":10080}'
+    printf '%s%s,%s%s\\n' '{"id":2,"result":{"rateLimits":{' "$primary" "$secondary" '}}}'
+    exit 0
+fi
+[ -t 0 ] && [ -t 1 ] || exit 1
+printf "PTY ready in %s\\n" "$PWD"
+while IFS= read -r line; do printf "PTY reply: %s\\n" "$line"; done
+""",
+        encoding="utf-8",
+    )
+    agent.chmod(0o700)
+    (agent_bins / "gemini").symlink_to("/usr/bin/true")
+    env["ACONSOLE_LOCAL_AGENTS"] = "1"
+    env["ACONSOLE_AGENT_SEARCH_PATH"] = str(agent_bins)
+    _ = env.pop("ACONSOLE_PROJECT_ROOT", None)
     server = subprocess.Popen(
-        [str(directory / "bin" / "python"), str(harness)],
+        [str(directory / "bin" / "aconsoled")],
         cwd=runtime / "work",
-        env=_runtime_env(directory, runtime / "home"),
+        env=env,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
     )
     try:
-        assert server.stdout is not None
-        ready = cast("str", server.stdout.readline()).strip()
-        if ready != f"READY {port}":
-            code = server.poll()
-            stderr = "" if server.stderr is None else server.stderr.read()
-            raise AssertionError(f"installed browser harness failed: {ready!r} {code} {stderr}")
+        assert _wait_health(server, port).ready
         script = _browser_script()
         completed = _run(
             [shutil.which("node") or "node", str(script)],
@@ -638,8 +668,8 @@ def _installed_browser(
                 **os.environ,
                 "PLAYWRIGHT_PATH": str(_CLIENT / "node_modules" / "playwright"),
                 "SMOKE_URL": f"http://127.0.0.1:{port}/",
-                "SMOKE_WS": f"ws://127.0.0.1:{port}/ws",
-                "SMOKE_BUILD": metadata.build_id,
+                "SMOKE_SCREENSHOTS": os.environ.get("G10_BROWSER_SCREENSHOTS", ""),
+                "SMOKE_PROJECT": str(project),
             },
         )
         assert completed.returncode == 0, (completed.stdout, completed.stderr)
@@ -667,77 +697,36 @@ def _installed_browser(
         assert code == 0, (code, stderr)
 
 
-def _write_installed_harness(path: Path, bundle: Path, port: int) -> None:
-    body = f"""
-import asyncio
-import signal
-
-from application.use_cases.read_app_snapshot import Principal
-from bootstrap.app_config import AppConfig
-from bootstrap.loopback_gateway import LoopbackGateway
-from contracts.snapshot_dto import AppSnapshot, SessionSnapshot, SnapshotEnvelope
-from presentation.transport.rpc_router import RpcRouter
-from presentation.transport.ws_gateway import WsGateway
-
-BUNDLE = {str(bundle)!r}
-PORT = {port}
-PROJECT = "_PROJECT"
-
-router = RpcRouter()
-
-async def snapshot(principal, params):
-    del principal, params
-    return SnapshotEnvelope(
-        epoch="g10",
-        snapshot=AppSnapshot(
-            seq=5,
-            sessions=(SessionSnapshot(
-                session_id="_SESSION",
-                project_id=PROJECT,
-                title="Smoke session",
-                status="active",
-            ),),
-            nodes=(),
-        ),
-    )
-
-async def catchup(principal, params):
-    del principal, params
-    return {{"epoch": "g10", "latest_seq": 5, "events": []}}
-
-router.register("app.snapshot", None, snapshot)
-router.register("events.catchup", None, catchup)
-gateway = LoopbackGateway(
-    WsGateway(
-        router,
-        allowed_origins=frozenset({{
-            f"http://127.0.0.1:{{PORT}}",
-            f"http://localhost:{{PORT}}",
-            "http://127.0.0.1",
-            "http://localhost",
-        }}),
-        hello_epoch="g10",
-    ),
-    client_dir=__import__("pathlib").Path(BUNDLE),
-)
-
-bundle_path = __import__("pathlib").Path(BUNDLE)
-
-async def main() -> int:
-    stop = asyncio.Event()
-    endpoint = await gateway.start(AppConfig(host="127.0.0.1", port=PORT, client_dir=bundle_path))
-    for sig in (signal.SIGINT, signal.SIGTERM):
-        asyncio.get_running_loop().add_signal_handler(sig, stop.set)
-    print(f"READY {{endpoint.port}}", flush=True)
-    await stop.wait()
-    await gateway.aclose()
-    return 0
-
-raise SystemExit(asyncio.run(main()))
-"""
-    body = body.replace('PROJECT = "_PROJECT"', f'PROJECT = "{_PROJECT}"')
-    body = body.replace('session_id="_SESSION"', f'session_id="{_SESSION}"')
-    _ = path.write_text(body, encoding="utf-8")
+def _seed_browser_panels(project: Path) -> None:
+    state = project / "state.db"
+    upgrade(state)
+    project_id = "prj_" + hashlib.sha256(bytes(project.resolve())).hexdigest()[:24]
+    db = sqlite3.connect(state)
+    try:
+        _ = db.execute("""INSERT INTO plan_topologies
+            (plan_id, project_id, title, phase, created_at_epoch_ms, updated_at_epoch_ms)
+            VALUES ('browser-plan', ?, 'Browser plan', 'draft', 1, 1)""", (project_id,))
+        _ = db.execute("""INSERT INTO plan_nodes
+            (node_id, plan_id, node_key, level, title, status,
+             created_at_epoch_ms, updated_at_epoch_ms)
+            VALUES ('browser-node', 'browser-plan', 'L0-1', 0, 'Review browser workspace',
+                    'pending', 1, 1)""")
+        _ = db.execute("""INSERT INTO concept_documents
+            (slug, project_id, title, status, created_at_epoch_ms, updated_at_epoch_ms)
+            VALUES ('browser-concept', ?, 'Browser concept', 'draft', 1, 1)""", (project_id,))
+        _ = db.execute("""INSERT INTO concept_revisions
+            (revision_id, concept_slug, revision_num, research_mode, summary,
+             markdown_content, author_role, created_at_epoch_ms)
+            VALUES ('browser-revision', 'browser-concept', 1, 'manual', 'Summary',
+                    'Persisted browser concept body', 'human', 1)""")
+        _ = db.execute("""INSERT INTO token_usage_events
+            (event_id, event_fingerprint, project_id, tab_id, agent_kind, model_name,
+             source, fresh_input_tokens, recorded_at_epoch_ms)
+            VALUES ('browser-event', 'browser-fingerprint', ?, 'tab', 'codex', 'model',
+                    'hook', 1234, 1)""", (project_id,))
+        db.commit()
+    finally:
+        db.close()
 
 
 def _browser_script() -> Path:
@@ -749,20 +738,55 @@ const { chromium } = require(process.env.PLAYWRIGHT_PATH);
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   const errors = [];
   page.on("pageerror", (error) => errors.push(String(error)));
-  await page.addInitScript(([ws, build]) => {
-    window.__ACONSOLE_BOOTSTRAP__ = {
-      wsUrl: ws,
-      projectId: "prj_g10_smoke",
-      autoReconnect: false,
-      requestTimeoutMs: 5000,
-      helloTimeoutMs: 5000,
-    };
-    window.__G10_BUILD__ = build;
-  }, [process.env.SMOKE_WS, process.env.SMOKE_BUILD]);
   await page.goto(process.env.SMOKE_URL);
   await page.waitForSelector('[data-role="connection"][data-state="ready"]', { timeout: 10000 });
+  const screenshots = process.env.SMOKE_SCREENSHOTS;
+  const folder = page.getByLabel("Project folder");
+  await folder.fill("not-an-absolute-path");
+  await page.getByRole("button", { name: "Open project", exact: true }).click();
+  await page.getByRole("alert").filter({ hasText: "existing absolute path" }).waitFor();
+  await folder.fill(process.env.SMOKE_PROJECT);
+  if (screenshots) {
+    await page.screenshot({ path: screenshots + "/setup-project.png" });
+    await page.setViewportSize({ width: 700, height: 800 });
+    await page.screenshot({ path: screenshots + "/setup-project-narrow.png" });
+    await page.setViewportSize({ width: 1280, height: 800 });
+  }
+  await page.getByRole("button", { name: "Open project", exact: true }).click();
+  const installed = page.getByRole("button", { name: "Codex", exact: true });
+  await page.getByRole("button", { name: "Gemini CLI", exact: true }).waitFor();
+  await page.waitForSelector('[data-role="connection"][data-state="ready"]');
+  if (screenshots) await page.screenshot({ path: screenshots + "/setup-profile.png" });
+  await installed.click();
+  await page.getByLabel("Session title").waitFor();
+  await page.waitForSelector('[data-role="connection"][data-state="ready"]');
+  const project = await page.evaluate(async () => {
+    const response = await fetch("/bootstrap");
+    return (await response.json()).projectId;
+  });
+  const rejectSocket = (projectId) => new Promise((resolve) => {
+    const url = location.origin.replace(/^http/, "ws") + "/ws?project_id=" +
+      encodeURIComponent(projectId);
+    const socket = new WebSocket(url);
+    socket.onopen = () => { socket.close(); resolve(false); };
+    socket.onclose = () => resolve(true);
+  });
+  const unauthenticated = await browser.newPage();
+  await unauthenticated.goto(process.env.SMOKE_URL + "build.json");
+  if (!(await unauthenticated.evaluate(rejectSocket, project))) {
+    throw new Error("anonymous connection to the selected project was not refused");
+  }
+  await unauthenticated.close();
+  if (!(await page.evaluate(rejectSocket, project + "-foreign"))) {
+    throw new Error("authenticated connection to a different project was not refused");
+  }
   const connectionText = await page.locator('[data-role="connection"]').textContent();
   const connection = connectionText.replace("Connection: ", "");
+  await page.getByLabel("Session title").fill("Smoke session");
+  await page.getByRole("button", { name: "Create session", exact: true }).click();
+  await page.getByRole("button", { name: "Smoke session", exact: true }).waitFor();
+  await page.reload();
+  await page.getByRole("button", { name: "Smoke session", exact: true }).waitFor();
   const sessions = await page.locator('[data-role="session-list"] button').count();
   await page.getByRole("button", { name: "Smoke session", exact: true }).click();
   await page.waitForSelector('[data-view="shell"]');
@@ -772,6 +796,41 @@ const { chromium } = require(process.env.PLAYWRIGHT_PATH);
   if (initialTerminalHidden) {
     throw new Error("terminal panel stayed hidden after opening the workspace");
   }
+  const start = page.getByRole("button", { name: "Start agent", exact: true });
+  const stop = page.getByRole("button", { name: "Stop agent", exact: true });
+  const limits = page.getByRole("region", { name: "CLI limits" });
+  await limits.getByText("No running CLI agents").waitFor();
+  const output = (text) => page.locator(".xterm-rows").getByText(text, { exact: false });
+  await start.click();
+  await output("PTY ready in").waitFor();
+  await output("browser-project").waitFor();
+  await page.locator(".xterm-helper-textarea").focus();
+  await page.keyboard.type("hello agent");
+  await page.keyboard.press("Enter");
+  await output("PTY reply: hello agent").waitFor();
+  await limits.getByText("76.5% left").waitFor();
+  await limits.getByText("60% left").waitFor();
+  const sidebar = page.getByRole("complementary", { name: "Sessions" });
+  const card = await sidebar.boundingBox();
+  const footer = await limits.boundingBox();
+  if (!card || !footer || Math.abs(card.y + card.height - footer.y - footer.height) > 2) {
+    throw new Error("CLI limits are not anchored to the bottom of the sidebar");
+  }
+  if (screenshots) {
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.screenshot({ path: screenshots + "/terminal-running.png" });
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.screenshot({ path: screenshots + "/terminal-running-light.png" });
+    await page.setViewportSize({ width: 700, height: 800 });
+    await page.screenshot({ path: screenshots + "/terminal-running-narrow.png" });
+    await page.setViewportSize({ width: 1280, height: 800 });
+  }
+  await page.reload();
+  await page.getByRole("button", { name: "Smoke session", exact: true }).click();
+  await output("PTY reply: hello agent").waitFor();
+  await stop.click();
+  await page.getByRole("status").filter({ hasText: "Agent exited" }).waitFor();
+  await limits.getByText("No running CLI agents").waitFor();
   const panels = [];
   for (const id of ["terminal", "plan", "diff", "concepts", "tokens", "index"]) {
     const button = page.locator(`button.shell-tab[data-panel="${id}"]`);
@@ -783,6 +842,27 @@ const { chromium } = require(process.env.PLAYWRIGHT_PATH);
     if (await host.evaluate((node) => node.hidden)) {
       throw new Error(`panel ${id} stayed hidden`);
     }
+    if (id === "plan") {
+      await host.getByText("Review browser workspace", {exact:true}).click();
+      await host.locator('.plan-node[data-focus="true"]').waitFor();
+    } else if (id === "diff") {
+      await host.getByText("workspace needle", {exact:false}).waitFor();
+    } else if (id === "concepts") {
+      await host.getByText("Persisted browser concept body", {exact:true}).waitFor();
+    } else if (id === "tokens") {
+      await host.getByText("No token usage has been recorded for this session.").waitFor();
+      await host.getByLabel("Scope").selectOption("project");
+      await host.locator('.usage-view[data-dimension="project"]').waitFor();
+    } else if (id === "index") {
+      await host.getByRole("searchbox", {name: "Search code"}).fill("workspace needle");
+      await host.getByRole("button", {name: "Search", exact:true}).click();
+      const match = host.locator('.index-hit[data-path="tracked.txt"]');
+      await match.locator("summary").click();
+      await match.getByText("workspace needle").waitFor();
+    }
+    if (screenshots && id !== "terminal") {
+      await page.screenshot({path: screenshots + "/panel-" + id + ".png"});
+    }
     panels.push(id);
     if (id !== "terminal") {
       await button.click();
@@ -791,7 +871,16 @@ const { chromium } = require(process.env.PLAYWRIGHT_PATH);
       }
     }
   }
-  const buildId = await page.evaluate(() => window.__G10_BUILD__);
+  const build = await page.request.get(process.env.SMOKE_URL + "build.json");
+  const buildId = (await build.json()).build_id;
+  if (screenshots) {
+    await page.screenshot({ path: screenshots + "/workspace-light.png" });
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.screenshot({ path: screenshots + "/workspace-dark.png" });
+    await page.setViewportSize({ width: 700, height: 800 });
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.screenshot({ path: screenshots + "/workspace-narrow.png" });
+  }
   await browser.close();
   process.stdout.write(JSON.stringify({ connection, sessions, panels, errors, build_id: buildId }));
 })().catch((error) => {

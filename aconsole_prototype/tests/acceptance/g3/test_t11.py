@@ -46,7 +46,9 @@ _NODE = "nod_t11"
 _PLAN = "pln_t11"
 _OID_A = "a" * 40
 _OID_B = "b" * 40
-_PTY_METHODS = ("pty.create", "pty.resize", "pty.subscribe", "pty.stop")
+_PTY_METHODS = (
+    "pty.create", "pty.resize", "pty.subscribe", "pty.stop", "pty.status", "pty.runningLimits",
+)
 
 _SNAPSHOTS: tuple[tuple[str, dict[str, object]], ...] = (
     ("app.snapshot", {"project_id": _PROJECT}),
@@ -362,9 +364,17 @@ def test_release_and_full_live_validation_include_prior_pty_bindings() -> None:
 async def _full_live() -> None:
     spies = _spies()
     release = _Spy("result:approval.release")
-    bindings = CommandBindings({**spies, "approval.release": release})
+    extras = {
+        method: _Spy(f"result:{method}")
+        for method in (
+            "session.create", "approval.removeRule", "feature.activate",
+            "workspace.open", "profile.register",
+        )
+    }
+    bindings = CommandBindings({**spies, **extras, "approval.release": release})
     router = RpcRouter()
     pty_spies = {name: _Spy(f"result:{name}") for name in _PTY_METHODS}
+    router.register("workspace.readPanel", None, _Spy("result:workspace.readPanel"))
     for name, spy in pty_spies.items():
         router.register(name, None, spy)
 

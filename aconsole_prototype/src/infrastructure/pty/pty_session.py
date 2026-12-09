@@ -12,12 +12,13 @@ import struct
 import termios
 from collections.abc import Buffer, Callable
 
+from infrastructure.pty.local_pty_launch import LocalPtyLaunch
 from infrastructure.pty.pty_error import PtyError
 from infrastructure.pty.pty_launch_dto import IsolatedPtyLaunch
 from infrastructure.pty.pty_process import (
     close_fd,
     detach_master,
-    open_isolated_master,
+    open_master,
     read_master,
     transmit,
 )
@@ -30,14 +31,14 @@ _INPUT_LIMIT = 65536
 class PtySession:
     def __init__(
         self,
-        launch: IsolatedPtyLaunch,
+        launch: IsolatedPtyLaunch | LocalPtyLaunch,
         on_output: Callable[[bytes], None],
         *,
         input_limit: int = _INPUT_LIMIT,
     ) -> None:
         self.on_output: Callable[[bytes], None] = on_output
         self._input_limit: int = input_limit
-        self._spec: IsolatedPtyLaunch = launch
+        self._spec: IsolatedPtyLaunch | LocalPtyLaunch = launch
         self._starting: bool = False
         self.ring: TerminalRingBuffer = TerminalRingBuffer()
         self._master_fd: int | None = None
@@ -79,7 +80,7 @@ class PtySession:
             self._write = write
         self._starting = True
         try:
-            master_fd, proc = await open_isolated_master(self._spec, open_pair=open_pair)
+            master_fd, proc = await open_master(self._spec, open_pair=open_pair)
         finally:
             self._starting = False
         if self._released:

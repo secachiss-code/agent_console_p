@@ -1,13 +1,4 @@
-"""SQLite adapter for the D16 token usage port.
-
-One project writer owns the write connection. ``insert_if_absent`` submits a
-single statement with ``ON CONFLICT(event_fingerprint) DO NOTHING`` so the
-writer's ``BEGIN IMMEDIATE`` / ``COMMIT`` boundary makes the row and its
-fingerprint atomic. ``find_by_fingerprint`` and ``usage_totals`` use the
-project read pool and therefore see only committed rows. A failed insert is
-rolled back by the writer and leaves no fingerprint behind, so the next
-delivery is accepted.
-"""
+"""Write token usage idempotently and read committed counters through the project pool."""
 
 from __future__ import annotations
 
@@ -26,6 +17,7 @@ from infrastructure.persistence.token_usage_sql import (
     INSERT_EVENT,
     PROJECT_SUMMARY,
     SELECT_BY_FINGERPRINT,
+    SESSION_SUMMARY,
 )
 
 
@@ -76,6 +68,9 @@ class SqliteTokenUsageTelemetry:
     async def usage_totals(self, project_id: str) -> UsageTotals:
         return await asyncio.to_thread(self._totals, project_id)
 
+    async def session_totals(self, project_id: str, session_id: str) -> UsageTotals:
+        return await asyncio.to_thread(self._totals, project_id, session_id)
+
     def _find(self, fingerprint: str) -> TokenUsageEvent | None:
         with self._reads.connection() as connection:
             cursor = connection.execute(SELECT_BY_FINGERPRINT, (fingerprint,))
@@ -110,9 +105,11 @@ class SqliteTokenUsageTelemetry:
             provider_id=_text(raw[8]),
         )
 
-    def _totals(self, project_id: str) -> UsageTotals:
+    def _totals(self, project_id: str, session_id: str | None = None) -> UsageTotals:
+        sql = PROJECT_SUMMARY if session_id is None else SESSION_SUMMARY
+        params = (project_id,) if session_id is None else (project_id, session_id)
         with self._reads.connection() as connection:
-            cursor = connection.execute(PROJECT_SUMMARY, (project_id,))
+            cursor = connection.execute(sql, params)
             try:
                 raw: object = cursor.fetchone()  # pyright: ignore[reportAny]
             finally:

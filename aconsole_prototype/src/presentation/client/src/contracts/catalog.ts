@@ -26,10 +26,18 @@ export const liveRpcMethods = [
   "approval.decide",
   "stream.subscribe",
   "approval.release",
+  "session.create",
+  "approval.removeRule",
+  "feature.activate",
+  "workspace.open",
+  "profile.register",
   "pty.create",
   "pty.resize",
   "pty.subscribe",
   "pty.stop",
+  "pty.status",
+  "workspace.readPanel",
+  "pty.runningLimits",
 ] as const;
 
 export type LiveRpcMethod = (typeof liveRpcMethods)[number];

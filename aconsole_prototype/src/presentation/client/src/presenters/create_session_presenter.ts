@@ -20,6 +20,7 @@
  * sidebar untouched.
  */
 
+import type { CreateSessionParams } from "../contracts/command";
 import type { SnapshotEnvelope } from "../contracts/snapshot";
 import type { SessionRow } from "../store/session_store";
 
@@ -30,12 +31,7 @@ export const CREATE_SESSION_METHOD = "session.create" as const;
 export const SESSION_CREATE_METHOD = CREATE_SESSION_METHOD;
 
 /** The only fields H23 accepts from the browser. */
-export interface CreateSessionParams {
-  readonly project_id: string;
-  readonly request_id: string;
-  readonly title: string;
-  readonly profile_id: string;
-}
+export type { CreateSessionParams };
 
 /**
  * One form submission.
@@ -60,8 +56,8 @@ export interface CreateSessionInput {
 /** The smallest W03 surface this presenter needs. */
 export interface CreateSessionRpc {
   request(
-    method: string,
-    params: Readonly<Record<string, unknown>>,
+    method: typeof CREATE_SESSION_METHOD,
+    params: CreateSessionParams,
   ): Promise<unknown>;
 }
 
@@ -568,7 +564,7 @@ export class CreateSessionPresenter {
     try {
       response = await this.rpc.request(
         CREATE_SESSION_METHOD,
-        params as unknown as Readonly<Record<string, unknown>>,
+        params,
       );
     } catch (error) {
       this.refuse(input, error, responseError(error));

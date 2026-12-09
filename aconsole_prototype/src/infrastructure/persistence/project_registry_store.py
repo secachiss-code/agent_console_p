@@ -36,6 +36,9 @@ class _Query(Protocol):
     ) -> sqlite3.Cursor: ...
 
 
+ProjectRegistryQuery = _Query
+
+
 class _VerifiedAccess(Protocol):
     """Projects an already-checked caller is allowed to read."""
 
@@ -55,8 +58,8 @@ class _ProjectRoot:
 class ProjectRegistryStore:
     """Lookup of a saved project root by ``project_id``."""
 
-    def __init__(self, connection: _Query) -> None:
-        self._connection: _Query = connection
+    def __init__(self, connection: ProjectRegistryQuery) -> None:
+        self._connection: ProjectRegistryQuery = connection
 
     def find(self, access: _VerifiedAccess, project_id: str) -> _ProjectRoot:
         """Return the stored root when ``access`` includes ``project_id``."""
@@ -71,7 +74,7 @@ class ProjectRegistryStore:
         return _read(self._connection, project_id)
 
 
-def _read(connection: _Query, project_id: str) -> _ProjectRoot:
+def _read(connection: ProjectRegistryQuery, project_id: str) -> _ProjectRoot:
     cursor = connection.execute(_LOOKUP, (project_id,))
     try:
         raw: object = cursor.fetchone()  # pyright: ignore[reportAny]

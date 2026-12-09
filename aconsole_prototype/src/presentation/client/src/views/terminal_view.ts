@@ -51,7 +51,7 @@ export function handleOutput(
   return true;
 }
 
-function parseUuid(value: string): Uint8Array | null {
+export function parseUuid(value: string): Uint8Array | null {
   if (!UUID_PATTERN.test(value)) {
     return null;
   }
@@ -80,6 +80,18 @@ export class TerminalView {
   write(data: string | Uint8Array): void {
     this.terminal.write(data);
   }
+
+  onData(listener: (data: string) => void): { dispose(): void } {
+    return this.terminal.onData(listener);
+  }
+
+  focus(): void { this.terminal.focus(); }
+
+  resize(cols: number, rows: number): void { this.terminal.resize(cols, rows); }
+
+  reset(): void { this.terminal.reset(); }
+
+  dispose(): void { this.terminal.dispose(); }
 
   handleOutput(frame: ArrayBuffer, activePtyId: string): boolean {
     return handleOutput(frame, activePtyId, this.terminal);

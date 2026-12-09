@@ -18,6 +18,7 @@ _ALLOWED: Final[frozenset[str]] = frozenset(
         "commit-tree",
         "diff",
         "for-each-ref",
+        "grep",
         "hash-object",
         "ls-tree",
         "read-tree",

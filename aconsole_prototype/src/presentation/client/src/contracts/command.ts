@@ -123,6 +123,7 @@ export interface ApprovalDecideParams {
 
 export interface StreamSubscribeParams {
   readonly tab_id: string;
+  readonly session_id?: string;
 }
 
 export interface ApprovalReleaseParams {
@@ -132,6 +133,7 @@ export interface ApprovalReleaseParams {
 
 export interface PtyCreateParams {
   readonly session_id: string;
+  readonly profile_id?: string | null;
   readonly cols?: number;
   readonly rows?: number;
 }
@@ -151,4 +153,43 @@ export interface PtySubscribeParams {
 export interface PtyStopParams {
   readonly session_id: string;
   readonly pty_id: string;
+}
+
+export interface CreateSessionParams {
+  readonly project_id: string;
+  readonly request_id: string;
+  readonly title: string;
+  readonly profile_id: string;
+}
+
+export interface RemoveApprovalRuleParams {
+  readonly project_id?: string | null;
+  readonly session_id: string;
+  readonly rule_id: string;
+}
+
+export interface ActivateFeatureParams {
+  readonly project_id: string;
+  readonly session_id: string;
+  readonly feature?: string;
+  readonly profile_id?: string | null;
+}
+
+export interface OpenWorkspaceParams {
+  readonly root: string;
+}
+
+export interface RegisterProfileParams {
+  readonly name: string;
+  readonly executable: string;
+}
+
+export interface PtyStatusParams {
+  readonly session_id: string;
+}
+
+export interface WorkspacePanelParams {
+  readonly session_id: string;
+  readonly panel: string;
+  readonly selection?: string | null;
 }

@@ -21,6 +21,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 from bootstrap.app_config import AppConfig
+from bootstrap.e0_start_support import report_started
 from bootstrap.shutdown_protocol import DaemonHost, ShutdownOwner
 
 DEFAULT_SHUTDOWN_TIMEOUT = 10.0
@@ -54,7 +55,7 @@ async def serve_until_signal(
             _report_failure("startup", error)
             await _close_partial(app, timeout)
             return EXIT_SHUTDOWN_ERROR
-        _report_started(app)
+        report_started(app)
         if not stop.is_set():
             _ = await stop.wait()
         deadline = asyncio.get_running_loop().time() + timeout
@@ -177,10 +178,6 @@ def _has_timeout(error: Exception) -> bool:
 def _report_failure(stage: str, error: BaseException) -> None:
     print(f"aconsoled {stage} failed: {type(error).__name__}: {error}", file=sys.stderr)
     traceback.print_exception(error, file=sys.stderr)
-
-
-def _report_started(container: DaemonHost) -> None:
-    print(f"aconsoled e0 modules={len(container.loaded_modules)}")
 
 
 @dataclass(frozen=True, slots=True)

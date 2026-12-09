@@ -29,6 +29,8 @@ class AppConfig:
     read_password: ReadPassword | None = None
     epoch: str = "e0"
     client_dir: Path | None = None
+    project_root: Path | None = None
+    local_agents: bool = False
 
     def __post_init__(self) -> None:
         if self.host not in _LOOPBACK_HOSTS:

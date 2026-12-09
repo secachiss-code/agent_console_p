@@ -75,8 +75,19 @@ class AppContainer:
         app_config = coerce_config(config)
         modules = self.loaded_modules if self.loaded_modules else wire_core()
         settings = open_settings(config, app_config)
-        transport = coerce_gateway(gateway, app_config)
+        transport: GatewayPort | None = None
+        project_open = None
         try:
+            if gateway is None and (
+                app_config.client_dir is not None or app_config.project_root is not None
+            ):
+                from bootstrap.browser_home import BrowserHome
+
+                home = BrowserHome(app_config, settings, self.execution)
+                self.e1 = home
+                gateway = home.gateway
+                project_open = home.is_open
+            transport = coerce_gateway(gateway, app_config)
             endpoint = await start_gateway(transport, app_config)
             runtime = E0Runtime(
                 loaded_modules=modules,
@@ -84,6 +95,7 @@ class AppContainer:
                 settings=settings,
                 gateway=transport,
                 config=app_config,
+                project_open=project_open,
             )
             attach_state(transport, runtime)
         except BaseException:
@@ -123,8 +135,21 @@ class AppContainer:
         """Release the current E0 runtime. A repeat is a no-op."""
         runtime = self._runtime
         self._runtime = None
-        if runtime is not None:
-            await runtime.aclose()
+        owners = (self.e3, self.e2, self.e1, runtime)
+        self.e1 = self.e2 = self.e3 = None
+        if runtime is None or runtime.closed:
+            return
+        await runtime.stop_accepting()
+        errors: list[Exception] = []
+        for owner in owners:
+            if owner is None:
+                continue
+            try:
+                await owner.close_before(float("inf"))
+            except Exception as error:
+                errors.append(error)
+        if errors:
+            raise ExceptionGroup("daemon shutdown", errors)
 
     async def __aenter__(self) -> AppContainer:
         return self

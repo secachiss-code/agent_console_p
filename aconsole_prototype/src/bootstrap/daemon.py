@@ -9,10 +9,12 @@ from __future__ import annotations
 
 import asyncio
 import os
+import sys
 from pathlib import Path
 
 from bootstrap.app_config import AppConfig
 from bootstrap.app_container import AppContainer
+from bootstrap.browser_gateway import event_epoch
 from bootstrap.shutdown_lifecycle import (
     DEFAULT_SHUTDOWN_TIMEOUT,
     EXIT_OK,
@@ -34,15 +36,14 @@ __all__ = [
 
 def main() -> int:
     """Build the process configuration and run one daemon event loop."""
-    container = _boot_container()
     config = _config_from_env()
     if config is None:
-        _report_started(container)
-        return EXIT_OK
+        print("aconsoled: set ACONSOLE_SETTINGS_DB to the settings database path", file=sys.stderr)
+        return 2
     return asyncio.run(
         serve_until_signal(
             config,
-            container=container,
+            container=_boot_container(),
             shutdown_timeout=_shutdown_timeout_from_env(),
         )
     )
@@ -77,11 +78,15 @@ def _config_from_env() -> AppConfig | None:
     if not settings_path:
         return None
     client_dir = os.environ.get("ACONSOLE_CLIENT_DIR")
+    project_root = os.environ.get("ACONSOLE_PROJECT_ROOT")
     return AppConfig(
         settings_path=Path(settings_path),
         host=os.environ.get("ACONSOLE_HOST", "127.0.0.1"),
         port=_port_from_env(),
         client_dir=None if client_dir is None else Path(client_dir),
+        project_root=Path(project_root) if project_root else None,
+        epoch=event_epoch(),
+        local_agents=os.environ.get("ACONSOLE_LOCAL_AGENTS") == "1",
     )
 
 
@@ -93,7 +98,3 @@ def _port_from_env() -> int:
 def _shutdown_timeout_from_env() -> float:
     raw = os.environ.get("ACONSOLE_SHUTDOWN_TIMEOUT")
     return DEFAULT_SHUTDOWN_TIMEOUT if raw is None else float(raw)
-
-
-def _report_started(container: DaemonHost) -> None:
-    print(f"aconsoled e0 modules={len(container.loaded_modules)}")

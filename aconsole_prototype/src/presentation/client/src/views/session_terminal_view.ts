@@ -1,0 +1,243 @@
+import "@xterm/xterm/css/xterm.css";
+import type { WsClient } from "../transport/ws_client";
+import { parseUuid, TerminalView } from "./terminal_view";
+
+interface TerminalStatus {
+  readonly pty_id: string | null;
+  readonly profile_id: string | null;
+  readonly running: boolean;
+  readonly exit_code: number | null;
+}
+
+function readStatus(raw: unknown): TerminalStatus {
+  if (typeof raw !== "object" || raw === null ||
+    !("running" in raw) || typeof raw.running !== "boolean" ||
+    !("pty_id" in raw) || (raw.pty_id !== null && typeof raw.pty_id !== "string") ||
+    !("profile_id" in raw) || (raw.profile_id !== null && typeof raw.profile_id !== "string") ||
+    !("exit_code" in raw) || (raw.exit_code !== null && typeof raw.exit_code !== "number")) {
+    throw new Error("Invalid response from the terminal service");
+  }
+  return { running: raw.running, pty_id: raw.pty_id, profile_id: raw.profile_id, exit_code: raw.exit_code };
+}
+
+function errorMessage(error: unknown): string {
+  return error !== null && typeof error === "object" &&
+    "message" in error && typeof error.message === "string"
+    ? error.message : String(error);
+}
+
+export class SessionTerminalView {
+  private readonly terminal: TerminalView;
+  private readonly status: HTMLElement;
+  private readonly start: HTMLButtonElement;
+  private readonly stop: HTMLButtonElement;
+  private readonly select: HTMLSelectElement;
+  private readonly unsubscribe: () => void;
+  private readonly onState: () => void;
+  private readonly input: { dispose(): void };
+  private readonly timer: ReturnType<typeof setInterval>;
+  private readonly resizeObserver: ResizeObserver;
+  private geometry: { cols: number; rows: number } = { cols: 80, rows: 24 };
+  private active: string | null = null;
+  private running = false;
+  private busy = false;
+  private disposed = false;
+
+  constructor(
+    host: HTMLElement,
+    private readonly client: WsClient,
+    private readonly session: string,
+    profiles: readonly string[],
+  ) {
+    const doc = host.ownerDocument;
+    const toolbar = doc.createElement("div");
+    toolbar.className = "terminal-toolbar";
+    const agentLabel = doc.createElement("label");
+    agentLabel.textContent = "Agent";
+    this.select = doc.createElement("select");
+    for (const name of profiles) {
+      const option = doc.createElement("option");
+      option.value = name;
+      option.textContent = name;
+      this.select.append(option);
+    }
+    this.select.addEventListener("change", () => { this.select.dataset.userChanged = "true"; });
+    agentLabel.append(this.select);
+    this.start = doc.createElement("button");
+    this.start.textContent = "Start agent";
+    this.start.type = "button";
+    this.stop = doc.createElement("button");
+    this.stop.textContent = "Stop agent";
+    this.stop.type = "button";
+    this.status = doc.createElement("span");
+    this.status.setAttribute("role", "status");
+    this.status.textContent = profiles.length ? "Agent stopped." : "Add an agent profile first.";
+    toolbar.append(agentLabel, this.start, this.stop, this.status);
+    const screen = doc.createElement("div");
+    screen.className = "session-terminal";
+    host.append(toolbar, screen);
+    this.terminal = new TerminalView(screen);
+    this.unsubscribe = client.onBinary((frame) => {
+      if (this.active !== null) this.terminal.handleOutput(frame, this.active);
+    });
+    this.input = this.terminal.onData((text) => this.send(text));
+
+    this.start.addEventListener("click", () => {
+      void this.perform(async () => {
+        const result = readStatus(await client.request("pty.create", {
+          session_id: session, profile_id: this.select.value, ...this.geometry,
+        }));
+        await this.attach(result);
+        if (!this.disposed) this.terminal.focus();
+      });
+    });
+    this.stop.addEventListener("click", () => {
+      const id = this.active;
+      if (id === null) return;
+      void this.perform(async () => {
+        const result = readStatus(await client.request("pty.stop", {
+          session_id: session, pty_id: id,
+        }));
+        this.showStopped(result);
+      });
+    });
+    this.onState = client.onState((state) => {
+      if (state !== "open") {
+        this.active = null;
+        this.running = false;
+        this.updateButtons();
+      } else {
+        void this.refresh();
+      }
+    });
+    this.resizeObserver = new ResizeObserver(() => {
+      if (screen.clientWidth === 0 || screen.clientHeight === 0) return;
+      const style = doc.defaultView?.getComputedStyle(screen);
+      const insetX = parseFloat(style?.paddingLeft ?? "0") + parseFloat(style?.paddingRight ?? "0");
+      const insetY = parseFloat(style?.paddingTop ?? "0") + parseFloat(style?.paddingBottom ?? "0");
+      const drawn = screen.querySelector<HTMLElement>(".xterm-screen");
+      const width = (drawn?.offsetWidth || this.geometry.cols * 9) / this.geometry.cols;
+      const height = (drawn?.offsetHeight || this.geometry.rows * 19) / this.geometry.rows;
+      const cols = Math.max(2, Math.floor((screen.clientWidth - insetX - 12) / width));
+      const rows = Math.max(2, Math.floor((screen.clientHeight - insetY) / height));
+      if (cols === this.geometry.cols && rows === this.geometry.rows) return;
+      this.geometry = { cols, rows };
+      this.terminal.resize(cols, rows);
+      this.resizePty();
+    });
+    this.resizeObserver.observe(screen);
+    this.timer = setInterval(() => { void this.refresh(); }, 1500);
+    this.updateButtons();
+    void this.refresh();
+  }
+
+  write(data: string | Uint8Array): void { this.terminal.write(data); }
+
+  dispose(): void {
+    this.disposed = true;
+    clearInterval(this.timer);
+    this.resizeObserver.disconnect();
+    this.input.dispose();
+    this.unsubscribe();
+    this.onState();
+    this.terminal.dispose();
+  }
+
+  private async refresh(): Promise<void> {
+    if (this.disposed || this.busy || this.client.state !== "open") return;
+    this.busy = true;
+    this.updateButtons();
+    try {
+      const result = readStatus(await this.client.request("pty.status", { session_id: this.session }));
+      if (this.disposed) return;
+      if (result.profile_id && this.select.querySelectorAll("option").length) {
+        const matches = Array.from(this.select.options).some((option) => option.value === result.profile_id);
+        if (matches && (result.running || !this.select.dataset.userChanged)) {
+          this.select.value = result.profile_id;
+        }
+      }
+      if (result.pty_id !== this.active) {
+        await this.attach(result);
+      } else if (!result.running && this.active !== null) {
+        this.showStopped(result);
+      }
+    } catch (error) {
+      if (!this.disposed) this.status.textContent = errorMessage(error);
+    } finally {
+      this.busy = false;
+      this.updateButtons();
+    }
+  }
+
+  private async attach(result: TerminalStatus): Promise<void> {
+    if (this.disposed || result.pty_id === null) return;
+    this.active = result.pty_id;
+    this.terminal.reset();
+    try {
+      await this.client.request("pty.subscribe", { session_id: this.session, pty_id: this.active });
+    } catch (error) {
+      this.active = null;
+      throw error;
+    }
+    if (!this.disposed) {
+      this.running = result.running;
+      if (this.running) {
+        this.status.textContent = `${result.profile_id ?? "Agent"} running.`;
+        this.resizePty();
+      } else {
+        this.showStopped(result);
+      }
+    }
+  }
+
+  private showStopped(result: TerminalStatus): void {
+    if (this.disposed) return;
+    this.running = false;
+    this.status.textContent = result.exit_code === null
+      ? "Agent stopped." : `Agent exited (code ${result.exit_code}).`;
+  }
+
+  private async perform(action: () => Promise<void>): Promise<void> {
+    if (this.busy || this.disposed) return;
+    this.busy = true;
+    this.updateButtons();
+    try {
+      await action();
+    } catch (error) {
+      if (!this.disposed) this.status.textContent = errorMessage(error);
+    } finally {
+      this.busy = false;
+      this.updateButtons();
+    }
+  }
+
+  private updateButtons(): void {
+    if (this.disposed) return;
+    const connected = this.client.state === "open";
+    this.start.disabled = !connected || this.busy || this.running || !this.select.value;
+    this.stop.disabled = !connected || this.busy || !this.running || this.active === null;
+    this.select.disabled = this.busy || this.running;
+  }
+
+  private resizePty(): void {
+    if (this.running && this.active !== null) {
+      void this.client.request("pty.resize", {
+        session_id: this.session, pty_id: this.active, ...this.geometry,
+      }).catch(() => {});
+    }
+  }
+
+  private send(text: string): void {
+    const id = !this.running || this.active === null ? null : parseUuid(this.active);
+    if (id === null) return;
+    const payload = new TextEncoder().encode(text);
+    for (let offset = 0; offset < payload.length; offset += 32768) {
+      const chunk = payload.subarray(offset, offset + 32768);
+      const frame = new Uint8Array(17 + chunk.length);
+      frame[0] = 0x02;
+      frame.set(id, 1);
+      frame.set(chunk, 17);
+      if (!this.client.sendBinary(frame.buffer)) break;
+    }
+  }
+}

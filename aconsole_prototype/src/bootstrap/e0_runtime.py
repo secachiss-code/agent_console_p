@@ -31,6 +31,7 @@ class E0Runtime:
     gateway: GatewayPort
     config: AppConfig
     feature_source: FeatureSource | None = None
+    project_open: Callable[[], bool] | None = None
     opened_echelons: tuple[Echelon, ...] = (Echelon.E0,)
     factory_counts: dict[str, int] = field(
         default_factory=lambda: {"e1": 0, "e2": 0, "e3": 0},
@@ -79,8 +80,9 @@ class E0Runtime:
         return self.settings.connection
 
     def health(self) -> dict[str, object]:
-        """Return the project-free health document served by E0."""
+        """Report readiness and the currently published project contour."""
         ready = self.ready
+        project_open = self.project_open is not None and self.project_open()
         return {
             "status": "ok" if ready else "closed",
             "ready": ready,
@@ -96,11 +98,11 @@ class E0Runtime:
             },
             "echelons": {
                 "e0": ready,
-                "e1": False,
+                "e1": project_open,
                 "e2": False,
                 "e3": False,
             },
-            "factories": dict(self.factory_counts),
+            "factories": {**self.factory_counts, "e1": int(project_open)},
             "features": self.feature_statuses(),
         }
 

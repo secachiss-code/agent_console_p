@@ -1,10 +1,15 @@
+import { CreateSessionPresenter } from "./presenters/create_session_presenter";
 import { SessionStore, type SessionRecord } from "./store/session_store";
 import {
   WsClient,
   type WsClientOptions,
   type WsClientState,
 } from "./transport/ws_client";
+import { SessionTerminalView } from "./views/session_terminal_view";
+import { AgentLimitsSidebar } from "./views/agent_limits_sidebar";
+import { liveWorkspacePanels } from "./views/live_workspace_panels";
 import { ShellView } from "./views/shell_view";
+import { showAgentChoices, showSetupForm, type DetectedAgent } from "./views/workspace_setup_view";
 
 /** The visible state of the browser's connection to the E0 daemon. */
 export type ClientConnectionState = "connecting" | "ready" | "error" | "disposed";
@@ -28,6 +33,10 @@ export interface ClientBootstrap {
   readonly accessToken?: string;
   readonly access_token?: string;
   readonly projectId?: string;
+  readonly profiles?: readonly string[];
+  readonly agents?: readonly DetectedAgent[];
+  readonly projectRoot?: string;
+  readonly setup?: boolean;
   readonly project_id?: string;
   readonly project?: string | Readonly<Record<string, unknown>>;
   readonly endpoint?: string | Readonly<Record<string, unknown>>;
@@ -121,6 +130,8 @@ export class ClientApplication {
 
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
+  private readonly agentLimits: AgentLimitsSidebar | null;
+
   constructor(
     private readonly root: HTMLElement,
     bootstrap: ClientBootstrap,
@@ -137,6 +148,12 @@ export class ClientApplication {
     this.view = new ClientView(root);
     this.shellValue = new ShellView(this.view.shellHost, {
       store: this.storeValue,
+      panels: bootstrap.setup === true ? liveWorkspacePanels(() => this.clientValue) : undefined,
+      createTerminal: bootstrap.setup === true
+        ? (host, workspace) => new SessionTerminalView(
+            host, this.clientValue, workspace.sessionId, bootstrap.profiles ?? [],
+          )
+        : undefined,
     });
 
     const clientOptions: WsClientOptions = {
@@ -145,6 +162,10 @@ export class ClientApplication {
       helloTimeoutMs: normalized.helloTimeoutMs,
     };
     this.clientValue = new WsClient(normalized.url, clientOptions);
+    this.agentLimits = bootstrap.setup === true && bootstrap.projectRoot
+      ? new AgentLimitsSidebar(this.view.limitsHost, this.clientValue, (id) =>
+          this.storeValue.list(this.projectId).find((session) => session.sessionId === id)?.title)
+      : null;
 
     this.unsubscribeStore = this.storeValue.subscribe((): void => {
       this.renderSessions();
@@ -157,6 +178,64 @@ export class ClientApplication {
     this.view.setSelectHandler((projectId, sessionId): void => {
       this.openWorkspace(projectId, sessionId);
     });
+    if (Array.isArray(bootstrap.profiles)) {
+      const presenter = new CreateSessionPresenter({
+        rpc: { request: (method, params) => this.clientValue.request(method, params) },
+        store: this.storeValue,
+        selectSession: (projectId, sessionId) => this.openWorkspace(projectId, sessionId),
+      });
+      this.view.setCreateHandler(
+        bootstrap.profiles,
+        async (title, profileId) => {
+          const session = await presenter.submit(this.projectId, title, profileId);
+          if (session === null) {
+            throw new Error(messageOf(presenter.error ?? "Could not create session"));
+          }
+        },
+      );
+    }
+    if (bootstrap.setup === true) {
+      this.view.showProject(bootstrap.projectRoot ?? null);
+      if (this.projectId === "local") {
+        showSetupForm(this.view.shellHost, {
+          title: "Open a project",
+          instruction: "Enter the absolute path to an existing folder on this machine.",
+          fields: [{ label: "Project folder", placeholder: "/home/user/projects/my-project" }],
+          button: "Open project",
+          submit: async ([rootPath = ""]) => {
+            await this.clientValue.request("workspace.open", { root: rootPath });
+            window.location.reload();
+          },
+        });
+      } else {
+        const saveProfile = async (name: string, executable: string) => {
+          await this.clientValue.request("profile.register", { name, executable });
+          window.location.reload();
+        };
+        const customProfile = () => showSetupForm(this.view.shellHost, {
+          title: "Add an agent profile",
+          instruction: "Use the absolute path to an executable installed on this machine.",
+          fields: [
+            { label: "Profile name" },
+            { label: "Agent executable", placeholder: "/usr/local/bin/agent" },
+          ],
+          button: "Save profile",
+          submit: ([name = "", executable = ""]) => saveProfile(name, executable),
+        });
+        const existing = new Set(bootstrap.profiles ?? []);
+        const showProfile = () => showAgentChoices(
+          this.view.shellHost, bootstrap.agents ?? [], existing,
+          (agent) => saveProfile(agent.name, agent.executable),
+          customProfile,
+        );
+        this.view.setProfileHandler(showProfile);
+        if ((bootstrap.profiles ?? []).length === 0) {
+          showProfile();
+        } else {
+          this.view.showEmptyWorkspace();
+        }
+      }
+    }
     this.stateValue = "connecting";
     this.view.setConnection("connecting", null);
     this.renderSessions();
@@ -215,6 +294,7 @@ export class ClientApplication {
     this.unsubscribeStore();
     this.unsubscribeClient();
     this.shellValue.dispose();
+    this.agentLimits?.dispose();
     this.clientValue.dispose();
     this.view.dispose();
     this.stateValue = "disposed";
@@ -319,6 +399,8 @@ export class ClientApplication {
       return;
     }
     try {
+      this.view.shellHost.querySelector(".workspace-setup")?.remove();
+      this.view.shellHost.querySelector(".workspace-empty")?.remove();
       this.shellValue.showWorkspace({ projectId, sessionId });
     } catch (error) {
       this.setConnection("error", messageOf(error));
@@ -357,6 +439,7 @@ export function boot(
 }
 
 class ClientView {
+  readonly limitsHost: HTMLElement;
   private readonly status: HTMLElement;
 
   private readonly detail: HTMLElement;
@@ -366,6 +449,10 @@ class ClientView {
   readonly shellHost: HTMLElement;
 
   private readonly documentValue: Document;
+
+  private readonly createHost: HTMLElement;
+
+  private readonly sidebar: HTMLElement;
 
   private selectHandler:
     | ((projectId: string, sessionId: string) => void)
@@ -396,6 +483,8 @@ class ClientView {
     this.detail.hidden = true;
 
     const sidebar = this.createElement("aside");
+    this.sidebar = this.createElement("div");
+    this.sidebar.className = "client-sidebar-content";
     sidebar.className = "client-sidebar";
     sidebar.dataset.role = "sidebar";
     sidebar.setAttribute("aria-label", "Sessions");
@@ -407,7 +496,12 @@ class ClientView {
     this.list.className = "client-session-list";
     this.list.dataset.role = "session-list";
 
-    sidebar.append(heading, this.list);
+    this.createHost = this.createElement("div");
+    this.createHost.dataset.role = "create-session";
+    this.limitsHost = this.createElement("section");
+    this.limitsHost.className = "client-sidebar-limits";
+    this.sidebar.append(heading, this.createHost, this.list);
+    sidebar.append(this.sidebar, this.limitsHost);
 
     this.shellHost = this.createElement("div");
     this.shellHost.className = "client-shell";
@@ -421,6 +515,75 @@ class ClientView {
     handler: (projectId: string, sessionId: string) => void,
   ): void {
     this.selectHandler = handler;
+  }
+
+  showProject(projectRoot: string | null): void {
+    if (projectRoot === null) return;
+    const root = this.createElement("p");
+    root.className = "client-project-path";
+    root.textContent = projectRoot;
+    this.sidebar.prepend(root);
+  }
+
+  setProfileHandler(show: () => void): void {
+    const button = this.createElement("button");
+    button.type = "button";
+    button.className = "client-session-button";
+    button.textContent = "Add agent profile";
+    button.addEventListener("click", show);
+    this.sidebar.append(button);
+  }
+
+  showEmptyWorkspace(): void {
+    const prompt = this.createElement("p");
+    prompt.className = "workspace-empty";
+    prompt.textContent = "Create a session or select one from the sidebar.";
+    this.shellHost.append(prompt);
+  }
+
+  setCreateHandler(
+    profiles: readonly string[],
+    create: (title: string, profileId: string) => Promise<void>,
+  ): void {
+    if (profiles.length === 0) {
+      this.createHost.textContent = "Register an agent profile to create a session.";
+      return;
+    }
+    const form = this.createElement("form");
+    const titleLabel = this.createElement("label");
+    titleLabel.textContent = "Session title";
+    const title = this.createElement("input");
+    title.required = true;
+    titleLabel.append(title);
+    const profileLabel = this.createElement("label");
+    profileLabel.textContent = "Agent profile";
+    const profile = this.createElement("select");
+    profileLabel.append(profile);
+    for (const id of profiles) {
+      const option = this.createElement("option");
+      option.value = id;
+      option.textContent = id;
+      profile.append(option);
+    }
+    const submit = this.createElement("button");
+    submit.type = "submit";
+    submit.textContent = "Create session";
+    const error = this.createElement("div");
+    error.setAttribute("role", "alert");
+    form.append(titleLabel, profileLabel, submit, error);
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      if (submit.disabled || this.status.dataset.state !== "ready") {
+        return;
+      }
+      error.textContent = "";
+      submit.disabled = true;
+      void create(title.value, profile.value).then(
+        () => { title.value = ""; },
+        (cause: unknown) => { error.textContent = messageOf(cause); },
+      ).finally(() => { submit.disabled = false; });
+    });
+    this.createHost.append(form);
   }
 
   setConnection(state: ClientConnectionState, error: string | null): void {
@@ -776,11 +939,58 @@ function windowBootstrap(): ClientBootstrap | null {
   return asRecord(candidate) as ClientBootstrap | null;
 }
 
+function asProfiles(value: unknown): readonly string[] {
+  return Array.isArray(value) ? value.filter((id): id is string => typeof id === "string") : [];
+}
+
+function asDetectedAgents(value: unknown): readonly DetectedAgent[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((entry: unknown) => {
+    const row = asRecord(entry);
+    const name = row?.["name"];
+    const executable = row?.["executable"];
+    return typeof name === "string" && typeof executable === "string"
+      ? [{ name, executable }] : [];
+  });
+}
+
+async function bootPage(root: HTMLElement): Promise<void> {
+  const supplied = windowBootstrap();
+  if (supplied !== null) {
+    boot(root, supplied);
+    return;
+  }
+  try {
+    const response = await fetch("/bootstrap", { credentials: "same-origin" });
+    if (!response.ok) {
+      throw new Error(`daemon bootstrap returned HTTP ${response.status}`);
+    }
+    const value: unknown = await response.json();
+    const bootstrap = asRecord(value);
+    if (bootstrap === null || typeof bootstrap["wsUrl"] !== "string") {
+      throw new Error("daemon bootstrap is invalid");
+    }
+    const wsUrl = new URL(bootstrap["wsUrl"], location.href);
+    if (wsUrl.origin !== location.origin) {
+      throw new Error("daemon WebSocket URL is outside this origin");
+    }
+    await startClient(root, {
+      ...bootstrap,
+      wsUrl: wsUrl.href,
+      agents: asDetectedAgents(bootstrap["agents"]),
+      profiles: typeof bootstrap["projectId"] === "string" && bootstrap["projectId"] !== "local"
+        ? asProfiles(bootstrap["profiles"]) : undefined,
+    });
+  } catch (error) {
+    root.textContent = `AConsole could not start: ${messageOf(error)}`;
+  }
+}
+
 const app =
   typeof document === "undefined" ||
   typeof document.querySelector !== "function"
     ? null
     : document.querySelector("#app");
 if (app !== null) {
-  boot(app as HTMLElement);
+  void bootPage(app as HTMLElement);
 }

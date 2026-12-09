@@ -2,6 +2,11 @@ import { liveRpcMethods, type LiveRpcMethod } from "../contracts/catalog";
 import type {
   AcceptCommitParams,
   AcquireWriterParams,
+  OpenWorkspaceParams,
+  RegisterProfileParams,
+  ActivateFeatureParams,
+  CreateSessionParams,
+  RemoveApprovalRuleParams,
   AppSnapshotParams,
   ApprovalDecideParams,
   ApprovalReleaseParams,
@@ -19,6 +24,7 @@ import type {
   PtyCreateParams,
   PtyResizeParams,
   PtyStopParams,
+  PtyStatusParams,
   PtySubscribeParams,
   RegisterAdditionParams,
   ReleaseWriterParams,
@@ -38,6 +44,11 @@ type JsonValue =
 export type RpcParams = Readonly<Record<string, JsonValue>>;
 
 interface MethodParams {
+  readonly "session.create": CreateSessionParams;
+  readonly "workspace.open": OpenWorkspaceParams;
+  readonly "profile.register": RegisterProfileParams;
+  readonly "approval.removeRule": RemoveApprovalRuleParams;
+  readonly "feature.activate": ActivateFeatureParams;
   readonly "app.snapshot": AppSnapshotParams;
   readonly "events.catchup": CatchupParams;
   readonly "session.acquireWriter": AcquireWriterParams;
@@ -62,6 +73,7 @@ interface MethodParams {
   readonly "stream.subscribe": StreamSubscribeParams;
   readonly "approval.release": ApprovalReleaseParams;
   readonly "pty.create": PtyCreateParams;
+  readonly "pty.status": PtyStatusParams;
   readonly "pty.resize": PtyResizeParams;
   readonly "pty.subscribe": PtySubscribeParams;
   readonly "pty.stop": PtyStopParams;
@@ -189,6 +201,8 @@ export class WsClient {
 
   private socket: WebSocket | null = null;
 
+  private readonly binaryListeners = new Set<(frame: ArrayBuffer) => void>();
+
   private nextRequestId = 1;
 
   private socketGeneration = 0;
@@ -251,6 +265,18 @@ export class WsClient {
     return () => {
       this.stateListeners.delete(listener);
     };
+  }
+
+  onBinary(listener: (frame: ArrayBuffer) => void): () => void {
+    this.binaryListeners.add(listener);
+    return () => { this.binaryListeners.delete(listener); };
+  }
+
+  sendBinary(frame: ArrayBuffer): boolean {
+    const socket = this.socket;
+    if (socket === null || socket.readyState !== SOCKET_OPEN) return false;
+    socket.send(frame);
+    return true;
   }
 
   /** The handshake of the current socket, when it has already arrived. */
@@ -440,11 +466,16 @@ export class WsClient {
     if (socket !== null && socket.readyState !== SOCKET_CLOSED) {
       socket.close();
     }
+    this.binaryListeners.clear();
     this.setState("disposed");
   }
 
   private handleMessage(event: MessageEvent, generation: number): void {
     if (generation !== this.socketGeneration) {
+      return;
+    }
+    if (event.data instanceof ArrayBuffer) {
+      for (const listener of this.binaryListeners) listener(event.data);
       return;
     }
     if (typeof event.data !== "string") {

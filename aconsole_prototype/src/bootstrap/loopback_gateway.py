@@ -10,30 +10,24 @@ connection it still owns.
 from __future__ import annotations
 
 import asyncio
-import base64
-import hashlib
 from collections.abc import Callable, Mapping
 from http import HTTPStatus
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import urlsplit
 
-from application.use_cases.read_app_snapshot import Principal
 from bootstrap.app_config import AppConfig
+from bootstrap.browser_access import BrowserAccess
 from bootstrap.gateway_port_protocol import LoopbackEndpoint
 from bootstrap.loopback_http import (
     MAX_HEADERS,
     bound_address,
-    first,
     read_request,
     respond,
     respond_json,
     static_document,
 )
-from bootstrap.loopback_websocket import LoopbackWebSocket
+from bootstrap.loopback_ws_handshake import accept_websocket
 from presentation.transport.ws_gateway import WsGateway
-
-_WEBSOCKET = "websocket"
-_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 
 type HealthSource = Callable[[], Mapping[str, object]]
 type SnapshotSource = Callable[[], object]
@@ -49,7 +43,9 @@ class LoopbackGateway:
         health: HealthSource | None = None,
         snapshot: SnapshotSource | None = None,
         client_dir: Path | None = None,
+        browser_access: BrowserAccess | None = None,
     ) -> None:
+        self._browser_access: BrowserAccess | None = browser_access
         self._websocket: WsGateway | None = websocket
         self._health: HealthSource = health if health is not None else _default_health
         self._snapshot: SnapshotSource = snapshot if snapshot is not None else _default_snapshot
@@ -79,6 +75,8 @@ class LoopbackGateway:
         )
         self._server = server
         self._endpoint = LoopbackEndpoint(*bound_address(server))
+        if self._browser_access is not None:
+            self._browser_access.bind(self._endpoint.port)
         return self._endpoint
 
     def set_state(self, health: HealthSource, snapshot: SnapshotSource) -> None:
@@ -130,10 +128,20 @@ class LoopbackGateway:
                 await respond(writer, HTTPStatus.METHOD_NOT_ALLOWED, b"")
             elif parsed.path == "/health":
                 await respond_json(writer, self._health())
+            elif parsed.path == "/bootstrap" and self._browser_access is not None:
+                document = self._browser_access.bootstrap(headers)
+                if document is None:
+                    await respond(writer, HTTPStatus.FORBIDDEN, b"")
+                else:
+                    await respond_json(
+                        writer, document, cookie=self._browser_access.cookie_header(),
+                    )
             elif parsed.path == "/snapshot":
                 await respond_json(writer, self._snapshot())
             elif parsed.path == "/ws":
-                await self._serve_websocket(reader, writer, headers, parsed.query)
+                await accept_websocket(
+                    self._websocket, self._browser_access, reader, writer, headers, parsed.query,
+                )
             elif self._static_root is not None:
                 document = static_document(self._static_root, parsed.path)
                 if document is None:
@@ -161,44 +169,6 @@ class LoopbackGateway:
             except ConnectionError, OSError:
                 pass
 
-    async def _serve_websocket(
-        self,
-        reader: asyncio.StreamReader,
-        writer: asyncio.StreamWriter,
-        headers: Mapping[str, str],
-        query: str,
-    ) -> None:
-        if self._websocket is None:
-            await respond(writer, HTTPStatus.NOT_IMPLEMENTED, b"")
-            return
-        if headers.get("upgrade", "").lower() != _WEBSOCKET:
-            await respond(writer, HTTPStatus.BAD_REQUEST, b"")
-            return
-        key = headers.get("sec-websocket-key", "")
-        if key == "":
-            await respond(writer, HTTPStatus.BAD_REQUEST, b"")
-            return
-        accept = base64.b64encode(
-            hashlib.sha1(f"{key}{_GUID}".encode()).digest(),
-        ).decode("ascii")
-        writer.write(
-            (
-                "HTTP/1.1 101 Switching Protocols\r\n"
-                "Upgrade: websocket\r\n"
-                "Connection: Upgrade\r\n"
-                f"Sec-WebSocket-Accept: {accept}\r\n\r\n"
-            ).encode("ascii"),
-        )
-        await writer.drain()
-        values = parse_qs(query)
-        socket = LoopbackWebSocket(
-            reader,
-            writer,
-            origin=headers.get("origin", ""),
-            token=headers.get("x-aconsole-token") or first(values, "token"),
-        )
-        principal = Principal(project_id=first(values, "project_id"))
-        await self._websocket.serve(socket, principal)
 
 
 def _static_root(client_dir: Path | None) -> Path | None:

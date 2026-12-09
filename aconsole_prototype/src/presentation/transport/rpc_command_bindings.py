@@ -69,6 +69,16 @@ COMMAND_ROUTES: tuple[CommandRoute, ...] = (
                  args.field_args("tab_id")),
 )
 EXTRA_COMMAND_ROUTES: tuple[CommandRoute, ...] = (
+    CommandRoute("workspace.open", dto.OpenWorkspaceParams, "open_workspace",
+                 args.field_args("root")),
+    CommandRoute("profile.register", dto.RegisterProfileParams, "register_profile",
+                 args.field_args("name", "executable")),
+    CommandRoute("session.create", dto.CreateSessionParams, "create_session",
+                 args.field_args("request_id", "title", "profile_id")),
+    CommandRoute("approval.removeRule", dto.RemoveApprovalRuleParams, "remove_rule",
+                 args.field_args("session_id", "rule_id")),
+    CommandRoute("feature.activate", dto.ActivateFeatureParams, "activate_feature",
+                 args.field_args("session_id", "feature")),
     CommandRoute("approval.release", dto.ApprovalReleaseParams, "approval_release",
                  args.field_args("approval_id", "nonce"),
                  ("release_approval",), ("release", "execute")),
