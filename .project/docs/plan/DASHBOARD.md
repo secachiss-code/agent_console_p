@@ -1,9 +1,9 @@
-# Дашборд AConsole 0.2.0
+# Дашборд AConsole 0.2.x
 
 Снимок генерируется из vertices.tsv и журнала progress.jsonl.
 Базовый CI ядра уже прошёл. В дашборде учитываются работы по релизному плану.
 
-Готово **1 / 167** карточек, **1 / 11** ворот.
+Готово **167 / 167** карточек, **10 / 11** ворот.
 
 Сумма оценок правок **1815 мин**. Нижняя оценка критического пути **315 мин** без ожидания, тестов и внешних прогонов.
 
@@ -12,194 +12,194 @@
 | Ворота | Завершено L1 | Статус | Непройденные группы |
 |---|---:|---|---|
 | [G0](../04_TEST_DESIGN.md#g0) | 1/1 | done | — |
-| [G1](../04_TEST_DESIGN.md#g1) | 0/2 | waiting | — |
-| [G2](../04_TEST_DESIGN.md#g2) | 0/25 | waiting | — |
-| [G3](../04_TEST_DESIGN.md#g3) | 0/15 | waiting | — |
-| [G4](../04_TEST_DESIGN.md#g4) | 0/10 | waiting | — |
-| [G5](../04_TEST_DESIGN.md#g5) | 0/11 | waiting | — |
-| [G6](../04_TEST_DESIGN.md#g6) | 0/31 | waiting | — |
-| [G7](../04_TEST_DESIGN.md#g7) | 0/14 | waiting | — |
-| [G8](../04_TEST_DESIGN.md#g8) | 0/12 | waiting | — |
-| [G9](../04_TEST_DESIGN.md#g9) | 0/16 | waiting | — |
-| [G10](../04_TEST_DESIGN.md#g10) | 0/30 | waiting | G1, G2, G3, G4, G5, G6, G7, G8, G9 |
+| [G1](../04_TEST_DESIGN.md#g1) | 2/2 | done | — |
+| [G2](../04_TEST_DESIGN.md#g2) | 25/25 | done | — |
+| [G3](../04_TEST_DESIGN.md#g3) | 15/15 | done | — |
+| [G4](../04_TEST_DESIGN.md#g4) | 10/10 | done | — |
+| [G5](../04_TEST_DESIGN.md#g5) | 11/11 | done | — |
+| [G6](../04_TEST_DESIGN.md#g6) | 31/31 | done | — |
+| [G7](../04_TEST_DESIGN.md#g7) | 14/14 | done | — |
+| [G8](../04_TEST_DESIGN.md#g8) | 12/12 | done | — |
+| [G9](../04_TEST_DESIGN.md#g9) | 16/16 | done | — |
+| [G10](../04_TEST_DESIGN.md#g10) | 30/30 | failed | — |
 
 | Слой | Вершина | Задача | Статус | Ждёт | Последнее доказательство |
 |---:|---|---|---|---|---|
 | 0 | [A01](G0.md#a01) | Отклонить ребро с неизвестной вершиной | done | — | 2026-11-28T11:39:58Z grok-4.7 python -m pytest tests/acceptance/g0/test_a01.py -q passed inside bash scripts/ci.sh exit 0 |
-| 0 | [A06](G6.md#a06) | Добавить объявленные пути артефактов в контракт | ready | — | — |
-| 0 | [B07](G1.md#b07) | Объявить зависимости персистентного контура | ready | — | — |
-| 0 | [B09](G10.md#b09) | Объявить команды тестов браузерного клиента | ready | — | — |
-| 0 | [D01](G2.md#d01) | Загрузить ключ settings из keyring | ready | — | — |
-| 0 | [D04](G2.md#d04) | Настроить project connection | ready | — | — |
-| 0 | [D14](G2.md#d14) | Открыть ограниченный кэш в tmpfs | ready | — | — |
-| 0 | [K03](G5.md#k03) | Очистить авторизованный экспорт контекста | ready | — | — |
-| 0 | [P01](G9.md#p01) | Закодировать бинарный заголовок PTY | ready | — | — |
-| 0 | [P02](G9.md#p02) | Сохранить последние 2 МиБ истории | ready | — | — |
-| 0 | [S01](G4.md#s01) | Выразить политику трёх сред | ready | — | — |
-| 0 | [S03](G4.md#s03) | Запускать Git с доверенной конфигурацией | ready | — | — |
-| 0 | [T01](G3.md#t01) | Вернуть дельту или признак resync | ready | — | — |
-| 0 | [T02](G3.md#t02) | Разобрать один JSON-RPC запрос | ready | — | — |
-| 1 | [A02](G6.md#a02) | Убрать рекурсию из детектора циклов | ready | — | — |
-| 1 | [A03](G6.md#a03) | Сравнивать канонические компоненты путей | ready | — | — |
-| 1 | [B10](G10.md#b10) | Зафиксировать дерево тестовых зависимостей | waiting | B09 | — |
-| 1 | [D02](G2.md#d02) | Проверить SQLCipher при открытии | waiting | D01 | — |
-| 1 | [D05](G2.md#d05) | Добавить схему сессий проекта | waiting | D04, B07 | — |
-| 1 | [D11](G2.md#d11) | Выполнить транзакцию на выделенной нити | waiting | D04 | — |
-| 1 | [D13](G2.md#d13) | Выдавать read-only connection | waiting | D04 | — |
-| 1 | [D24](G2.md#d24) | Сериализовать миграцию проекта в пределах демона | waiting | D04 | — |
+| 0 | [A06](G6.md#a06) | Добавить объявленные пути артефактов в контракт | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g6/test_a05.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed; отдельного test-файла у карточки нет |
+| 0 | [B07](G1.md#b07) | Объявить зависимости персистентного контура | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g2/test_d03.py, tests/acceptance/g2/test_d05.py (зависимости из pyproject.toml импортируются и мигрируют): проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed; отдельного test-файла у карточки нет |
+| 0 | [B09](G10.md#b09) | Объявить команды тестов браузерного клиента | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g10/test_b09.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 0 | [D01](G2.md#d01) | Загрузить ключ settings из keyring | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/release/test_g2_persistence.py, tests/acceptance/g2/test_repaired_storage.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed; отдельного test-файла у карточки нет |
+| 0 | [D04](G2.md#d04) | Настроить project connection | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g2/test_d11.py, tests/acceptance/g2/test_d13.py, tests/release/test_g2_persistence.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed; отдельного test-файла у карточки нет |
+| 0 | [D14](G2.md#d14) | Открыть ограниченный кэш в tmpfs | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g2/test_d15.py, tests/acceptance/g7/test_i12.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed; отдельного test-файла у карточки нет |
+| 0 | [K03](G5.md#k03) | Очистить авторизованный экспорт контекста | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g5/test_k03.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 0 | [P01](G9.md#p01) | Закодировать бинарный заголовок PTY | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g9/test_p01.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 0 | [P02](G9.md#p02) | Сохранить последние 2 МиБ истории | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g9/test_p02.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 0 | [S01](G4.md#s01) | Выразить политику трёх сред | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g4/test_s02.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed; отдельного test-файла у карточки нет |
+| 0 | [S03](G4.md#s03) | Запускать Git с доверенной конфигурацией | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/release/test_g4_execution.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed; отдельного test-файла у карточки нет |
+| 0 | [T01](G3.md#t01) | Вернуть дельту или признак resync | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/release/test_g3_protocols.py, tests/acceptance/g3/test_t04.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed; отдельного test-файла у карточки нет |
+| 0 | [T02](G3.md#t02) | Разобрать один JSON-RPC запрос | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g3/test_t11.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed; отдельного test-файла у карточки нет |
+| 1 | [A02](G6.md#a02) | Убрать рекурсию из детектора циклов | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g6/test_a02.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 1 | [A03](G6.md#a03) | Сравнивать канонические компоненты путей | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g6/test_a03.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 1 | [B10](G10.md#b10) | Зафиксировать дерево тестовых зависимостей | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g10/test_b10.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 1 | [D02](G2.md#d02) | Проверить SQLCipher при открытии | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g2/test_d02.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 1 | [D05](G2.md#d05) | Добавить схему сессий проекта | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g2/test_d06.py, tests/release/test_g2_persistence.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed; отдельного test-файла у карточки нет |
+| 1 | [D11](G2.md#d11) | Выполнить транзакцию на выделенной нити | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g2/test_d11.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 1 | [D13](G2.md#d13) | Выдавать read-only connection | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g2/test_d13.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 1 | [D24](G2.md#d24) | Сериализовать миграцию проекта в пределах демона | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g2/test_d24.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
 | 1 | [G0](../04_TEST_DESIGN.md#g0) | Прогон ворот | done | — | 2026-11-28T11:40:02Z grok-4.7 bash scripts/ci.sh exit 0, 62 passed; python -m pytest tests/release/test_g0_baseline.py -q exit 0, 1 passed; report .project/docs/plan/evidence/g0.txt; candidate 2c69712227f7958bafdd73ae1c65b728a62be7cf |
-| 1 | [S02](G4.md#s02) | Сверить запущенную среду с политикой | waiting | S01 | — |
-| 1 | [S04](G4.md#s04) | Сохранить дерево через отдельный индекс | waiting | S03 | — |
-| 1 | [T03](G3.md#t03) | Проверить полномочия локального клиента | waiting | T02 | — |
-| 2 | [A04](G6.md#a04) | Отклонить повтор ID графа | waiting | A02 | — |
-| 2 | [D03](G2.md#d03) | Добавить миграцию реестра настроек | waiting | D02, B07 | — |
-| 2 | [D06](G2.md#d06) | Добавить схему плана и попыток | waiting | D05 | — |
-| 2 | [D12](G2.md#d12) | Дренировать writer при закрытии | waiting | D11 | — |
-| 2 | [I16](G8.md#i16) | Преобразовать JSON-диагностику в ActionableFinding | waiting | S02 | — |
-| 2 | [I17](G8.md#i17) | Разобрать разрешённые команды проекта | waiting | S02 | — |
-| 2 | [P03](G9.md#p03) | Подключить чтение master fd к циклу | waiting | S02, P02 | — |
-| 2 | [S05](G4.md#s05) | Проверять заданный OID в отдельной среде | waiting | S02, S03 | — |
-| 2 | [S10](G4.md#s10) | Сверить и применить план восстановления дерева | waiting | S04 | — |
-| 2 | [T08](G3.md#t08) | Фильтровать MCP по режиму | waiting | T03 | — |
-| 3 | [A05](G6.md#a05) | Включить инварианты и артефакты в хэш заморозки | waiting | A04, A06 | — |
-| 3 | [D07](G2.md#d07) | Добавить схему согласований | waiting | D06 | — |
-| 3 | [D23](G2.md#d23) | Получить корень проекта по сохранённому ID | waiting | D03 | — |
-| 3 | [I18](G8.md#i18) | Запустить gate profile в AnalysisTarget | waiting | I16, I17 | — |
-| 3 | [P04](G9.md#p04) | Передать пользовательский ввод с backpressure | waiting | P03 | — |
-| 3 | [P08](G9.md#p08) | Собрать семантическую строку между чанками | waiting | P03 | — |
-| 3 | [T09](G3.md#t09) | Ограничить выполнение MCP видимыми инструментами | waiting | T08 | — |
-| 4 | [D08](G2.md#d08) | Добавить схему знаний и заданий | waiting | D07 | — |
-| 4 | [P05](G9.md#p05) | Передать resize в PTY | waiting | P04 | — |
-| 4 | [P15](G9.md#p15) | Выдать только завершённые строки rollout | waiting | P08 | — |
-| 4 | [S06](G4.md#s06) | Погасить одноразовое разрешение | waiting | D07 | — |
-| 5 | [D09](G2.md#d09) | Добавить схему графа кода и качества | waiting | D08 | — |
-| 5 | [P06](G9.md#p06) | Привязать жизненный цикл PTY к сессии | waiting | P05 | — |
-| 5 | [S09](G4.md#s09) | Применить откат к согласованному чекпоинту | waiting | S04, S06, S10 | — |
-| 6 | [D10](G2.md#d10) | Добавить дедупликационный ключ телеметрии | waiting | D09 | — |
-| 6 | [I01](G7.md#i01) | Выбрать файлы для инкрементального скана | waiting | D09 | — |
-| 6 | [P07](G9.md#p07) | Сбросить PTY порцию по лимиту или таймеру | waiting | P01, P06, T03 | — |
-| 7 | [D15](G2.md#d15) | Сериализовать первое открытие проекта | waiting | D03, D10, D12, D13, D14, D24 | — |
-| 7 | [I02](G7.md#i02) | Извлечь Python symbols и imports | waiting | I01 | — |
-| 7 | [I03](G7.md#i03) | Извлечь сигнатуру C# через синтаксическое дерево | waiting | I01 | — |
-| 7 | [I04](G7.md#i04) | Извлечь объявления Rust через синтаксическое дерево | waiting | I01 | — |
-| 7 | [I05](G7.md#i05) | Извлечь объявления TypeScript через синтаксическое дерево | waiting | I01 | — |
-| 8 | [D16](G2.md#d16) | Применить один факт расхода токенов | waiting | D15 | — |
-| 8 | [D17](G2.md#d17) | Восстановить и сохранить агрегат WorkSession | waiting | D15 | — |
-| 8 | [D18](G2.md#d18) | Восстановить замороженный граф из строк | waiting | D15 | — |
-| 8 | [D21](G2.md#d21) | Сохранить одно решение с проверкой pending | waiting | D15 | — |
-| 8 | [D22](G2.md#d22) | Атомарно перевести job из queued в running | waiting | D15 | — |
-| 8 | [I06](G7.md#i06) | Заменить индекс одного файла одной транзакцией | waiting | I02, I03, I04, I05, D15 | — |
-| 8 | [I08](G7.md#i08) | Свернуть тела соседних Python функций | waiting | I02 | — |
-| 8 | [K01](G5.md#k01) | Сохранить ревизию slug через CAS | waiting | D15 | — |
-| 8 | [K02](G5.md#k02) | Получить точный результат по ключу запроса | waiting | D15 | — |
-| 8 | [T04](G3.md#t04) | Снять snapshot с общей ревизией | waiting | T01, D15 | — |
-| 9 | [D19](G2.md#d19) | Обновить состояние узла сравнением версии | waiting | D18 | — |
-| 9 | [H01](G6.md#h01) | Заморозить план через UoW | waiting | D18, A05 | — |
-| 9 | [H11](G6.md#h11) | Захватить writer существующей сессии | waiting | D17 | — |
-| 9 | [H23](G6.md#h23) | Зарегистрировать новую сессию проекта | waiting | D17, D23 | — |
-| 9 | [H24](G6.md#h24) | Сохранить валидный черновик графа | waiting | D18, A04 | — |
-| 9 | [I07](G8.md#i07) | Обойти обратные рёбра на три хопа | waiting | I06 | — |
-| 9 | [I09](G7.md#i09) | Отличить правку реализации от изменения интерфейса | waiting | I08 | — |
-| 9 | [I10](G7.md#i10) | Упаковать контекст в байтовые лимиты | waiting | I08 | — |
-| 9 | [I23](G7.md#i23) | Прочитать ограниченное совпадение по индексу | waiting | I06 | — |
-| 9 | [I24](G7.md#i24) | Прочитать ограниченный диапазон внутри scope | waiting | A03, I06 | — |
-| 9 | [K04](G5.md#k04) | Создать единичное задание исследования | waiting | D22, K03 | — |
-| 9 | [T05](G3.md#t05) | Связать read RPC с обработчиками | waiting | T02, T04 | — |
-| 10 | [D20](G2.md#d20) | Связать блоки попытки с курсором | waiting | D19 | — |
-| 10 | [H02](G6.md#h02) | Спроецировать готовые L1 | waiting | H01, A03, D19 | — |
-| 10 | [H10](G6.md#h10) | Зафиксировать расширение замороженного плана | waiting | H01 | — |
-| 10 | [H12](G6.md#h12) | Освободить writer от его имени | waiting | H11 | — |
-| 10 | [H16](G6.md#h16) | Прервать план командой оператора | waiting | H01 | — |
-| 10 | [I11](G7.md#i11) | Выделить детерминированный префикс | waiting | I10 | — |
-| 10 | [I14](G8.md#i14) | Исключить утверждённые артефакты из хэша дерева | waiting | H01 | — |
-| 10 | [K05](G5.md#k05) | Принять ручной результат исследования | waiting | K01, K04 | — |
-| 10 | [K06](G5.md#k06) | Вернуть состояние исследования | waiting | K04 | — |
-| 10 | [K07](G5.md#k07) | Выбрать доступный профиль по уровню и квоте | waiting | K04 | — |
-| 10 | [K08](G5.md#k08) | Свести ответ доступного провайдера к состоянию задания | waiting | K04 | — |
-| 10 | [W01](G10.md#w01) | Открыть WS с двумя очередями кадров | waiting | T01, T03, T05, P07 | — |
-| 11 | [B01](G1.md#b01) | Запустить E0 через композиционный корень | waiting | B07, T03, W01 | — |
-| 11 | [H03](G6.md#h03) | Сохранить claim с атомарным fence | waiting | H02 | — |
-| 11 | [H13](G6.md#h13) | Архивировать остановленную сессию | waiting | H12 | — |
-| 11 | [I12](G7.md#i12) | Переиспользовать подтверждённый префикс | waiting | I11, D14 | — |
-| 11 | [I15](G8.md#i15) | Поставить проверку в очередь или вернуть совпавшую квитанцию | waiting | S05, I14, I07 | — |
-| 11 | [K09](G5.md#k09) | Собрать изменения после курсора провайдера | waiting | K04, K08 | — |
-| 11 | [K10](G5.md#k10) | Сформировать отдельное задание ревью diff | waiting | K03, K08 | — |
-| 11 | [K11](G5.md#k11) | Вернуть FTS совпадения с явным источником | waiting | K02, K05 | — |
-| 11 | [T14](G3.md#t14) | Привязать бинарный ввод к владельцу вкладки | waiting | P07, W01 | — |
-| 12 | [B02](G2.md#b02) | Открыть и выгрузить E1 по ID проекта | waiting | B01, D15 | — |
-| 12 | [G1](../04_TEST_DESIGN.md#g1) | Прогон ворот | waiting | B01, B07 | — |
-| 12 | [G5](../04_TEST_DESIGN.md#g5) | Прогон ворот | waiting | K01, K02, K03, K04, K05, K06, K07, K08, K09, K10, K11 | — |
-| 12 | [H04](G6.md#h04) | Продлить только живую аренду | waiting | H03 | — |
-| 12 | [H09](G6.md#h09) | Переоформить владельца worktree | waiting | H03, D17 | — |
-| 12 | [H14](G6.md#h14) | Вернуть архивную сессию | waiting | H13 | — |
-| 12 | [H26](G6.md#h26) | Выбрать один совместимый готовый узел | waiting | H02, H03 | — |
-| 12 | [I13](G7.md#i13) | Собрать входы для одного step_begin | waiting | I07, I09, I12, K01 | — |
-| 12 | [I22](G8.md#i22) | Вернуть статус и квитанцию проверки | waiting | I15 | — |
-| 12 | [T15](G3.md#t15) | Опубликовать отказ Ingest без остановки демона | waiting | B01 | — |
-| 13 | [G2](../04_TEST_DESIGN.md#g2) | Прогон ворот | waiting | D01, D02, D03, D04, D05, D06, D07, D08, D09, D10, D11, D12, D13, D14, D15, D16, B02, D17, D18, D19, D20, D21, D22, D23, D24 | — |
-| 13 | [G7](../04_TEST_DESIGN.md#g7) | Прогон ворот | waiting | I01, I02, I03, I04, I05, I06, I08, I09, I10, I11, I12, I13, I23, I24 | — |
-| 13 | [H05](G6.md#h05) | Сохранить L2 блок идемпотентно | waiting | H04, D20 | — |
-| 13 | [P13](G9.md#p13) | Собрать запуск из доступного профиля | waiting | P06, K07, T15 | — |
-| 13 | [S08](G4.md#s08) | Снять OID для двухфазной интеграции | waiting | S03, H09 | — |
-| 13 | [T06](G3.md#t06) | Проверить и принять событие hook | waiting | T03, D16, T15 | — |
-| 14 | [H06](G6.md#h06) | Сохранить ручной accepted после исчерпания | waiting | H05 | — |
-| 14 | [H07](G6.md#h07) | Атомарно заменить вершину с переносом рёбер | waiting | H01, H05 | — |
-| 14 | [H08](G6.md#h08) | Сверить незавершённые попытки при старте | waiting | H05 | — |
-| 14 | [H17](G6.md#h17) | Вернуть разрешённый узел в очередь | waiting | H05 | — |
-| 14 | [H18](G6.md#h18) | Отменить узел с отзывом аренды | waiting | H05 | — |
-| 14 | [H19](G6.md#h19) | Подтвердить проверку с совпадающей квитанцией | waiting | I15, H05 | — |
-| 14 | [H20](G6.md#h20) | Открыть текущий L2 по действующей аренде | waiting | H05, I13 | — |
-| 14 | [H25](G6.md#h25) | Присоединить вердикт ворот к текущей попытке | waiting | H05, I22 | — |
-| 14 | [P09](G9.md#p09) | Преобразовать Claude event в StreamItem | waiting | P08, T06 | — |
-| 14 | [P10](G9.md#p10) | Преобразовать Codex event в StreamItem | waiting | P08, T06, P15 | — |
-| 14 | [P11](G9.md#p11) | Преобразовать OpenCode event в StreamItem | waiting | P08, T06 | — |
-| 14 | [P12](G9.md#p12) | Спроецировать события и возможности Cursor | waiting | P08, T06 | — |
-| 14 | [P14](G9.md#p14) | Сформировать окружение выбранного CLI | waiting | P13 | — |
-| 14 | [S07](G4.md#s07) | Сверить свежесть интеграции | waiting | S08 | — |
-| 14 | [T07](G3.md#t07) | Завершить ожидание approval ровно один раз | waiting | T06, D21 | — |
-| 15 | [B03](G9.md#b03) | Открыть E2 при выборе возможности | waiting | B02, P06, P09, P10, P11, P12, P14, T09, K08 | — |
-| 15 | [G4](../04_TEST_DESIGN.md#g4) | Прогон ворот | waiting | S01, S02, S03, S04, S05, S06, S07, S08, S09, S10 | — |
-| 15 | [H15](G6.md#h15) | Завершить план при выполненных обязательствах | waiting | H07 | — |
-| 15 | [H21](G6.md#h21) | Сбросить только незавершённый L2 | waiting | H20 | — |
-| 15 | [I19](G8.md#i19) | Экспортировать дорожки L0/L1 в Canvas | waiting | H07 | — |
-| 15 | [T10](G3.md#t10) | Применить scoped Allow и Deny | waiting | T07 | — |
-| 15 | [W02](G10.md#w02) | Добавить команды release и PTY в контракт | waiting | T07, W01 | — |
-| 16 | [B04](G8.md#b04) | Открыть E3 для диагностики по запросу | waiting | B03, I18 | — |
-| 16 | [G9](../04_TEST_DESIGN.md#g9) | Прогон ворот | waiting | P01, P02, P03, P04, P05, P06, P07, P08, P09, P10, P11, P12, B03, P13, P14, P15 | — |
-| 16 | [H22](G6.md#h22) | Передать заблокированную работу оператору | waiting | H21 | — |
-| 16 | [I20](G8.md#i20) | Обнаружить параллельное изменение заметки | waiting | I19, K01 | — |
-| 16 | [T11](G3.md#t11) | Зарегистрировать команды существующего каталога | waiting | T05, H01, H03, H04, H06, H07, H09, H10, H11, H12, H13, H14, H15, H16, H17, H18, H19, S07, S08, T07 | — |
-| 16 | [T13](G3.md#t13) | Подключить управление PTY к RPC | waiting | T09, P06, W02 | — |
-| 16 | [W03](G10.md#w03) | Сопоставить RPC ответ с запросом | waiting | W02, B10 | — |
-| 17 | [G6](../04_TEST_DESIGN.md#g6) | Прогон ворот | waiting | A02, A03, A04, H01, H02, H03, H04, H05, H06, H07, H08, H09, H10, H11, H12, H13, H14, H15, H16, H17, H18, H19, A05, H20, H21, H22, H23, H24, H25, H26, A06 | — |
-| 17 | [I25](G8.md#i25) | Заменить заметку при совпавших исходных байтах | waiting | I20 | — |
-| 17 | [T12](G3.md#t12) | Связать Lean MCP инструменты со сценариями | waiting | T09, T11, I13, I15, I18, I22, K06, H22, H24, I23, I24 | — |
-| 17 | [W04](G10.md#w04) | Применить snapshot без потери локального состояния | waiting | W03, T04, B10 | — |
-| 17 | [W06](G10.md#w06) | Принять байтовый вывод в xterm | waiting | P01, W03, B10 | — |
-| 17 | [W19](G10.md#w19) | Подключить handoff из карточки занятости | waiting | W03, T11, B10 | — |
-| 18 | [G3](../04_TEST_DESIGN.md#g3) | Прогон ворот | waiting | T01, T02, T03, T04, T05, T06, T07, T08, T09, T10, T11, T12, T13, T14, T15 | — |
-| 18 | [I21](G8.md#i21) | Подавить повтор обработки собственного экспорта | waiting | I20, I25 | — |
-| 18 | [W05](G10.md#w05) | Восстановить курсор после разрыва | waiting | W04, T01, B10 | — |
-| 18 | [W07](G10.md#w07) | Публиковать resize только при новой геометрии | waiting | P05, W06, B10 | — |
-| 18 | [W09](G10.md#w09) | Показать нормализованные элементы Stream | waiting | P08, W04, B10 | — |
-| 18 | [W10](G10.md#w10) | Спроецировать дорожки плана | waiting | H02, H06, H07, W04, B10 | — |
-| 18 | [W11](G10.md#w11) | Показать один diff чекпоинта | waiting | S04, W04, B10 | — |
-| 18 | [W12](G10.md#w12) | Показать концепцию с её ревизией | waiting | K05, K06, W04, B10 | — |
-| 18 | [W13](G10.md#w13) | Отобразить агрегаты расхода | waiting | D16, W04, B10 | — |
-| 18 | [W14](G10.md#w14) | Отобразить совпадения индекса и итог проверки | waiting | I06, I18, W04, B10 | — |
-| 18 | [W15](G10.md#w15) | Показать возможности профиля агента | waiting | D03, P12, W04, B10 | — |
-| 18 | [W16](G10.md#w16) | Отклонить PNG за пределами безопасных лимитов | waiting | W04 | — |
-| 19 | [G8](../04_TEST_DESIGN.md#g8) | Прогон ворот | waiting | I07, I14, I15, I16, I17, I18, I19, I20, I21, B04, I22, I25 | — |
-| 19 | [W08](G10.md#w08) | Сохранить терминальный фокус при показе карточки | waiting | T07, T10, W07, B10 | — |
-| 19 | [W17](G10.md#w17) | Прикрепить PNG через ответ демона | waiting | W09, W16, B10 | — |
-| 19 | [W20](G10.md#w20) | Подключить подтверждённый откат из Diff | waiting | W11, S09, B10 | — |
-| 19 | [W24](G10.md#w24) | Подключить ручное решение для исчерпанного узла | waiting | W10, H06, H07, B10 | — |
-| 20 | [W18](G10.md#w18) | Подключить панели к существующему селектору | waiting | W05, W06, W08, W10, W11, W12, W13, W14, W15, W17, B10 | — |
-| 20 | [W22](G10.md#w22) | Удалить сессионное правило из списка | waiting | W08, T10, B10 | — |
-| 21 | [W21](G10.md#w21) | Открыть выбранную сессию из sidebar | waiting | W18, B03, W19, B10 | — |
-| 21 | [W25](G10.md#w25) | Показать scoped правила под карточкой | waiting | W22, B10 | — |
-| 22 | [W23](G10.md#w23) | Передать создание сессии серверу | waiting | W21, H23, B10 | — |
-| 23 | [B05](G10.md#b05) | Завершить ресурсы в обратном порядке | waiting | B04, W23, W20, W25, W24, H25, H26, T12, T13, T14, I21, T15 | — |
-| 24 | [B08](G10.md#b08) | Привязать существующий клиент к стартовому snapshot | waiting | B05, B10 | — |
-| 25 | [B06](G10.md#b06) | Собрать дистрибутив из чистого дерева | waiting | B08, B10 | — |
-| 26 | [G10](../04_TEST_DESIGN.md#g10) | Прогон ворот | waiting | W01, W02, W03, W04, W05, W06, W07, W08, W09, W10, W11, W12, W13, W14, W15, W16, W17, W18, B05, B06, W19, W20, W21, W22, B08, W23, W24, W25, B09, B10, G1, G2, G3, G4, G5, G6, G7, G8, G9 | — |
+| 1 | [S02](G4.md#s02) | Сверить запущенную среду с политикой | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g4/test_s02.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 1 | [S04](G4.md#s04) | Сохранить дерево через отдельный индекс | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g4/test_s09.py, tests/acceptance/g4/test_s10.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed; отдельного test-файла у карточки нет |
+| 1 | [T03](G3.md#t03) | Проверить полномочия локального клиента | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g3/test_t03.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 2 | [A04](G6.md#a04) | Отклонить повтор ID графа | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g6/test_a04.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 2 | [D03](G2.md#d03) | Добавить миграцию реестра настроек | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g2/test_d03.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 2 | [D06](G2.md#d06) | Добавить схему плана и попыток | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g2/test_d06.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 2 | [D12](G2.md#d12) | Дренировать writer при закрытии | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g2/test_d12.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 2 | [I16](G8.md#i16) | Преобразовать JSON-диагностику в ActionableFinding | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g8/test_i16.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 2 | [I17](G8.md#i17) | Разобрать разрешённые команды проекта | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g8/test_i17.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 2 | [P03](G9.md#p03) | Подключить чтение master fd к циклу | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g9/test_p03.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 2 | [S05](G4.md#s05) | Проверять заданный OID в отдельной среде | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g4/test_s05.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 2 | [S10](G4.md#s10) | Сверить и применить план восстановления дерева | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g4/test_s10.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 2 | [T08](G3.md#t08) | Фильтровать MCP по режиму | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g3/test_t08.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 3 | [A05](G6.md#a05) | Включить инварианты и артефакты в хэш заморозки | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g6/test_a05.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 3 | [D07](G2.md#d07) | Добавить схему согласований | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g2/test_d07.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 3 | [D23](G2.md#d23) | Получить корень проекта по сохранённому ID | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g2/test_d23.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 3 | [I18](G8.md#i18) | Запустить gate profile в AnalysisTarget | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g8/test_i18.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 3 | [P04](G9.md#p04) | Передать пользовательский ввод с backpressure | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g9/test_p04.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 3 | [P08](G9.md#p08) | Собрать семантическую строку между чанками | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g9/test_p08.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 3 | [T09](G3.md#t09) | Ограничить выполнение MCP видимыми инструментами | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g3/test_t09.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 4 | [D08](G2.md#d08) | Добавить схему знаний и заданий | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g2/test_d08.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 4 | [P05](G9.md#p05) | Передать resize в PTY | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g9/test_p05.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 4 | [P15](G9.md#p15) | Выдать только завершённые строки rollout | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g9/test_p15.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 4 | [S06](G4.md#s06) | Погасить одноразовое разрешение | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g4/test_s06.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 5 | [D09](G2.md#d09) | Добавить схему графа кода и качества | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g2/test_d09.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 5 | [P06](G9.md#p06) | Привязать жизненный цикл PTY к сессии | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g9/test_p06.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 5 | [S09](G4.md#s09) | Применить откат к согласованному чекпоинту | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g4/test_s09.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 6 | [D10](G2.md#d10) | Добавить дедупликационный ключ телеметрии | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g2/test_d10.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 6 | [I01](G7.md#i01) | Выбрать файлы для инкрементального скана | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g7/test_i01.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 6 | [P07](G9.md#p07) | Сбросить PTY порцию по лимиту или таймеру | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g9/test_p07.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 7 | [D15](G2.md#d15) | Сериализовать первое открытие проекта | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g2/test_d15.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 7 | [I02](G7.md#i02) | Извлечь Python symbols и imports | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g7/test_i02.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 7 | [I03](G7.md#i03) | Извлечь сигнатуру C# через синтаксическое дерево | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g7/test_i03.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 7 | [I04](G7.md#i04) | Извлечь объявления Rust через синтаксическое дерево | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g7/test_i04.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 7 | [I05](G7.md#i05) | Извлечь объявления TypeScript через синтаксическое дерево | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g7/test_i05.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 8 | [D16](G2.md#d16) | Применить один факт расхода токенов | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g2/test_d16.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 8 | [D17](G2.md#d17) | Восстановить и сохранить агрегат WorkSession | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g2/test_d17.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 8 | [D18](G2.md#d18) | Восстановить замороженный граф из строк | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g2/test_d18.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 8 | [D21](G2.md#d21) | Сохранить одно решение с проверкой pending | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g2/test_d21.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 8 | [D22](G2.md#d22) | Атомарно перевести job из queued в running | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g2/test_d22.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 8 | [I06](G7.md#i06) | Заменить индекс одного файла одной транзакцией | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g7/test_i06.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 8 | [I08](G7.md#i08) | Свернуть тела соседних Python функций | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g7/test_i08.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 8 | [K01](G5.md#k01) | Сохранить ревизию slug через CAS | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g5/test_k01.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 8 | [K02](G5.md#k02) | Получить точный результат по ключу запроса | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g5/test_k02.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 8 | [T04](G3.md#t04) | Снять snapshot с общей ревизией | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g3/test_t04.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 9 | [D19](G2.md#d19) | Обновить состояние узла сравнением версии | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g2/test_d19.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 9 | [H01](G6.md#h01) | Заморозить план через UoW | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g6/test_h01.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 9 | [H11](G6.md#h11) | Захватить writer существующей сессии | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g6/test_h11.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 9 | [H23](G6.md#h23) | Зарегистрировать новую сессию проекта | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g6/test_h23.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 9 | [H24](G6.md#h24) | Сохранить валидный черновик графа | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g6/test_h24.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 9 | [I07](G8.md#i07) | Обойти обратные рёбра на три хопа | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g8/test_i07.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 9 | [I09](G7.md#i09) | Отличить правку реализации от изменения интерфейса | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g7/test_i09.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 9 | [I10](G7.md#i10) | Упаковать контекст в байтовые лимиты | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g7/test_i10.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 9 | [I23](G7.md#i23) | Прочитать ограниченное совпадение по индексу | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g7/test_i23.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 9 | [I24](G7.md#i24) | Прочитать ограниченный диапазон внутри scope | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g7/test_i24.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 9 | [K04](G5.md#k04) | Создать единичное задание исследования | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g5/test_k04.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 9 | [T05](G3.md#t05) | Связать read RPC с обработчиками | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g3/test_t05.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 10 | [D20](G2.md#d20) | Связать блоки попытки с курсором | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g2/test_d20.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 10 | [H02](G6.md#h02) | Спроецировать готовые L1 | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g6/test_h02.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 10 | [H10](G6.md#h10) | Зафиксировать расширение замороженного плана | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g6/test_h10.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 10 | [H12](G6.md#h12) | Освободить writer от его имени | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g6/test_h12.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 10 | [H16](G6.md#h16) | Прервать план командой оператора | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g6/test_h16.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 10 | [I11](G7.md#i11) | Выделить детерминированный префикс | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g7/test_i11.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 10 | [I14](G8.md#i14) | Исключить утверждённые артефакты из хэша дерева | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g8/test_i14.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 10 | [K05](G5.md#k05) | Принять ручной результат исследования | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g5/test_k05.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 10 | [K06](G5.md#k06) | Вернуть состояние исследования | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g5/test_k06.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 10 | [K07](G5.md#k07) | Выбрать доступный профиль по уровню и квоте | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g5/test_k07.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 10 | [K08](G5.md#k08) | Свести ответ доступного провайдера к состоянию задания | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g5/test_k08.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 10 | [W01](G10.md#w01) | Открыть WS с двумя очередями кадров | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g10/test_w01.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 11 | [B01](G1.md#b01) | Запустить E0 через композиционный корень | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g1/test_b01.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 11 | [H03](G6.md#h03) | Сохранить claim с атомарным fence | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g6/test_h03.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 11 | [H13](G6.md#h13) | Архивировать остановленную сессию | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g6/test_h13.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 11 | [I12](G7.md#i12) | Переиспользовать подтверждённый префикс | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g7/test_i12.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 11 | [I15](G8.md#i15) | Поставить проверку в очередь или вернуть совпавшую квитанцию | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g8/test_i15.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 11 | [K09](G5.md#k09) | Собрать изменения после курсора провайдера | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g5/test_k09.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 11 | [K10](G5.md#k10) | Сформировать отдельное задание ревью diff | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g5/test_k10.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 11 | [K11](G5.md#k11) | Вернуть FTS совпадения с явным источником | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g5/test_k11.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 11 | [T14](G3.md#t14) | Привязать бинарный ввод к владельцу вкладки | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g3/test_t14.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 12 | [B02](G2.md#b02) | Открыть и выгрузить E1 по ID проекта | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g2/test_b02.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 12 | [G1](../04_TEST_DESIGN.md#g1) | Прогон ворот | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 release G1 5 passed (PYTHON_GIL=0); проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed; исходный отчёт .project/docs/plan/evidence/g1.txt |
+| 12 | [G5](../04_TEST_DESIGN.md#g5) | Прогон ворот | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/release/test_g5_*.py passed; проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed; исходный отчёт .project/docs/plan/evidence/g5.txt |
+| 12 | [H04](G6.md#h04) | Продлить только живую аренду | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g6/test_h04.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 12 | [H09](G6.md#h09) | Переоформить владельца worktree | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g6/test_h09.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 12 | [H14](G6.md#h14) | Вернуть архивную сессию | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g6/test_h14.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 12 | [H26](G6.md#h26) | Выбрать один совместимый готовый узел | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g6/test_h26.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 12 | [I13](G7.md#i13) | Собрать входы для одного step_begin | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g7/test_i13.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 12 | [I22](G8.md#i22) | Вернуть статус и квитанцию проверки | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g8/test_i22.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 12 | [T15](G3.md#t15) | Опубликовать отказ Ingest без остановки демона | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g3/test_t15.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 13 | [G2](../04_TEST_DESIGN.md#g2) | Прогон ворот | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/release/test_g2_*.py passed; проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed; исходный отчёт .project/docs/plan/evidence/g2.txt |
+| 13 | [G7](../04_TEST_DESIGN.md#g7) | Прогон ворот | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/release/test_g7_*.py passed; проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed; исходный отчёт .project/docs/plan/evidence/g7.txt |
+| 13 | [H05](G6.md#h05) | Сохранить L2 блок идемпотентно | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g6/test_h05.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 13 | [P13](G9.md#p13) | Собрать запуск из доступного профиля | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g9/test_p13.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 13 | [S08](G4.md#s08) | Снять OID для двухфазной интеграции | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g4/test_s08.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 13 | [T06](G3.md#t06) | Проверить и принять событие hook | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g3/test_t06.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 14 | [H06](G6.md#h06) | Сохранить ручной accepted после исчерпания | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g6/test_h06.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 14 | [H07](G6.md#h07) | Атомарно заменить вершину с переносом рёбер | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g6/test_h07.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 14 | [H08](G6.md#h08) | Сверить незавершённые попытки при старте | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g6/test_h08.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 14 | [H17](G6.md#h17) | Вернуть разрешённый узел в очередь | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g6/test_h17.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 14 | [H18](G6.md#h18) | Отменить узел с отзывом аренды | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g6/test_h18.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 14 | [H19](G6.md#h19) | Подтвердить проверку с совпадающей квитанцией | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g6/test_h19.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 14 | [H20](G6.md#h20) | Открыть текущий L2 по действующей аренде | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g6/test_h20.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 14 | [H25](G6.md#h25) | Присоединить вердикт ворот к текущей попытке | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g6/test_h25.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 14 | [P09](G9.md#p09) | Преобразовать Claude event в StreamItem | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g9/test_p09.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 14 | [P10](G9.md#p10) | Преобразовать Codex event в StreamItem | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g9/test_p10.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 14 | [P11](G9.md#p11) | Преобразовать OpenCode event в StreamItem | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g9/test_p11.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 14 | [P12](G9.md#p12) | Спроецировать события и возможности Cursor | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g9/test_p12.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 14 | [P14](G9.md#p14) | Сформировать окружение выбранного CLI | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g9/test_p14.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 14 | [S07](G4.md#s07) | Сверить свежесть интеграции | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g4/test_s07.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 14 | [T07](G3.md#t07) | Завершить ожидание approval ровно один раз | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g3/test_t07.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 15 | [B03](G9.md#b03) | Открыть E2 при выборе возможности | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g9/test_b03.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 15 | [G4](../04_TEST_DESIGN.md#g4) | Прогон ворот | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/release/test_g4_*.py passed; проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed; исходный отчёт .project/docs/plan/evidence/g4.txt |
+| 15 | [H15](G6.md#h15) | Завершить план при выполненных обязательствах | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g6/test_h15.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 15 | [H21](G6.md#h21) | Сбросить только незавершённый L2 | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g6/test_h21.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 15 | [I19](G8.md#i19) | Экспортировать дорожки L0/L1 в Canvas | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g8/test_i19.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 15 | [T10](G3.md#t10) | Применить scoped Allow и Deny | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g3/test_t10.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 15 | [W02](G10.md#w02) | Добавить команды release и PTY в контракт | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g10/test_w02.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 16 | [B04](G8.md#b04) | Открыть E3 для диагностики по запросу | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g8/test_b04.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 16 | [G9](../04_TEST_DESIGN.md#g9) | Прогон ворот | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/release/test_g9_*.py passed; проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed; исходный отчёт .project/docs/plan/evidence/g9.txt |
+| 16 | [H22](G6.md#h22) | Передать заблокированную работу оператору | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g6/test_h22.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 16 | [I20](G8.md#i20) | Обнаружить параллельное изменение заметки | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g8/test_i20.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 16 | [T11](G3.md#t11) | Зарегистрировать команды существующего каталога | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g3/test_t11.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 16 | [T13](G3.md#t13) | Подключить управление PTY к RPC | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g3/test_t13.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 16 | [W03](G10.md#w03) | Сопоставить RPC ответ с запросом | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 src/presentation/client/tests/g10/W03.test.ts: vitest client-tests 135 passed (ci.sh 2026-12-09) |
+| 17 | [G6](../04_TEST_DESIGN.md#g6) | Прогон ворот | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/release/test_g6_*.py passed; проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed; исходный отчёт .project/docs/plan/evidence/g6.txt |
+| 17 | [I25](G8.md#i25) | Заменить заметку при совпавших исходных байтах | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g8/test_i25.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 17 | [T12](G3.md#t12) | Связать Lean MCP инструменты со сценариями | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g3/test_t12.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 17 | [W04](G10.md#w04) | Применить snapshot без потери локального состояния | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 src/presentation/client/tests/g10/W04.test.ts: vitest client-tests 135 passed (ci.sh 2026-12-09) |
+| 17 | [W06](G10.md#w06) | Принять байтовый вывод в xterm | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 src/presentation/client/tests/g10/W06.test.ts: vitest client-tests 135 passed (ci.sh 2026-12-09) |
+| 17 | [W19](G10.md#w19) | Подключить handoff из карточки занятости | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 src/presentation/client/tests/g10/W19.test.ts: vitest client-tests 135 passed (ci.sh 2026-12-09) |
+| 18 | [G3](../04_TEST_DESIGN.md#g3) | Прогон ворот | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/release/test_g3_*.py passed; проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed; исходный отчёт .project/docs/plan/evidence/g3.txt |
+| 18 | [I21](G8.md#i21) | Подавить повтор обработки собственного экспорта | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g8/test_i21.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 18 | [W05](G10.md#w05) | Восстановить курсор после разрыва | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 src/presentation/client/tests/g10/W05.test.ts: vitest client-tests 135 passed (ci.sh 2026-12-09) |
+| 18 | [W07](G10.md#w07) | Публиковать resize только при новой геометрии | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 src/presentation/client/tests/g10/W07.test.ts: vitest client-tests 135 passed (ci.sh 2026-12-09) |
+| 18 | [W09](G10.md#w09) | Показать нормализованные элементы Stream | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 src/presentation/client/tests/g10/W09.test.ts: vitest client-tests 135 passed (ci.sh 2026-12-09) |
+| 18 | [W10](G10.md#w10) | Спроецировать дорожки плана | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 src/presentation/client/tests/g10/W10.test.ts: vitest client-tests 135 passed (ci.sh 2026-12-09) |
+| 18 | [W11](G10.md#w11) | Показать один diff чекпоинта | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 src/presentation/client/tests/g10/W11.test.ts: vitest client-tests 135 passed (ci.sh 2026-12-09) |
+| 18 | [W12](G10.md#w12) | Показать концепцию с её ревизией | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 src/presentation/client/tests/g10/W12.test.ts: vitest client-tests 135 passed (ci.sh 2026-12-09) |
+| 18 | [W13](G10.md#w13) | Отобразить агрегаты расхода | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 src/presentation/client/tests/g10/W13.test.ts: vitest client-tests 135 passed (ci.sh 2026-12-09) |
+| 18 | [W14](G10.md#w14) | Отобразить совпадения индекса и итог проверки | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 src/presentation/client/tests/g10/W14.test.ts: vitest client-tests 135 passed (ci.sh 2026-12-09) |
+| 18 | [W15](G10.md#w15) | Показать возможности профиля агента | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 src/presentation/client/tests/g10/W15.test.ts: vitest client-tests 135 passed (ci.sh 2026-12-09) |
+| 18 | [W16](G10.md#w16) | Отклонить PNG за пределами безопасных лимитов | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g10/test_w16.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 19 | [G8](../04_TEST_DESIGN.md#g8) | Прогон ворот | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/release/test_g8_*.py passed; проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed; исходный отчёт .project/docs/plan/evidence/g8.txt |
+| 19 | [W08](G10.md#w08) | Сохранить терминальный фокус при показе карточки | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 src/presentation/client/tests/g10/W08.test.ts: vitest client-tests 135 passed (ci.sh 2026-12-09) |
+| 19 | [W17](G10.md#w17) | Прикрепить PNG через ответ демона | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 src/presentation/client/tests/g10/W17.test.ts: vitest client-tests 135 passed (ci.sh 2026-12-09) |
+| 19 | [W20](G10.md#w20) | Подключить подтверждённый откат из Diff | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 src/presentation/client/tests/g10/W20.test.ts: vitest client-tests 135 passed (ci.sh 2026-12-09) |
+| 19 | [W24](G10.md#w24) | Подключить ручное решение для исчерпанного узла | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 src/presentation/client/tests/g10/W24.test.ts: vitest client-tests 135 passed (ci.sh 2026-12-09) |
+| 20 | [W18](G10.md#w18) | Подключить панели к существующему селектору | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 src/presentation/client/tests/g10/W18.test.ts: vitest client-tests 135 passed (ci.sh 2026-12-09) |
+| 20 | [W22](G10.md#w22) | Удалить сессионное правило из списка | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 src/presentation/client/tests/g10/W22.test.ts: vitest client-tests 135 passed (ci.sh 2026-12-09) |
+| 21 | [W21](G10.md#w21) | Открыть выбранную сессию из sidebar | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 src/presentation/client/tests/g10/W21.test.ts: vitest client-tests 135 passed (ci.sh 2026-12-09) |
+| 21 | [W25](G10.md#w25) | Показать scoped правила под карточкой | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 src/presentation/client/tests/g10/W25.test.ts: vitest client-tests 135 passed (ci.sh 2026-12-09) |
+| 22 | [W23](G10.md#w23) | Передать создание сессии серверу | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 src/presentation/client/tests/g10/W23.test.ts: vitest client-tests 135 passed (ci.sh 2026-12-09) |
+| 23 | [B05](G10.md#b05) | Завершить ресурсы в обратном порядке | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g10/test_b05.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 24 | [B08](G10.md#b08) | Привязать существующий клиент к стартовому snapshot | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 src/presentation/client/tests/g10/B08.test.ts: vitest client-tests 135 passed (ci.sh 2026-12-09) |
+| 25 | [B06](G10.md#b06) | Собрать дистрибутив из чистого дерева | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g10/test_b06.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
+| 26 | [G10](../04_TEST_DESIGN.md#g10) | Прогон ворот | failed | — | 2026-12-09T20:23:11Z claude-opus-5.5 G10 не закрыт: в установленном клиенте нет маршрута approval → Gate Blast → откат (CHANGELOG 0.2.1); client-e2e и browser smoke требуют Chromium Playwright, которого нет в среде проверки; остальные ворота G0–G9 на 236a2bc проходят |

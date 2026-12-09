@@ -1,4 +1,4 @@
-"""Validate the 0.2.0 implementation DAG and render its Markdown views."""
+"""Validate the 0.2.x implementation DAG and render its Markdown views."""
 import argparse
 import csv
 import json
@@ -183,7 +183,7 @@ def render(cards, graph, order, states, records):
         return states[key]
 
     content = [
-        "# Дашборд AConsole 0.2.0",
+        "# Дашборд AConsole 0.2.x",
         "",
         "Снимок генерируется из vertices.tsv и журнала progress.jsonl.",
         "Базовый CI ядра уже прошёл. В дашборде учитываются работы по релизному плану.",
