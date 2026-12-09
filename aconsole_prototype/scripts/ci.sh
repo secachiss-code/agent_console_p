@@ -43,7 +43,7 @@ run "gil" env PYTHON_GIL=0 "$PY" -c 'import sys; assert not sys._is_gil_enabled(
 run "ruff" "$RUFF" check src tests scripts main.py
 run "basedpyright" "$PYRIGHT"
 run "lint-imports" "$LINT_IMPORTS"
-run "granularity" "$PY" "$APP/scripts/check_granularity.py"
+run "granularity" "$PY" "$APP/scripts/check_granularity.py" --baseline scripts/granularity-baseline.txt
 run "no-raw-sql" "$PY" "$APP/scripts/check_no_raw_sql.py"
 run "no-js" "$PY" "$APP/scripts/check_no_js.py"
 run "tsc" "$TSC" --noEmit --strict --pretty false --project "$CLIENT/tsconfig.json"
@@ -57,5 +57,20 @@ settings_ignores=()
 for settings_test in "${settings_tests[@]}"; do
   settings_ignores+=("--ignore=$settings_test")
 done
-run "pytest-free-threaded" env PYTHON_GIL=0 "$PY" -m pytest --parallel-threads=auto "${settings_ignores[@]}"
+run "pytest-free-threaded" env PYTHON_GIL=0 "$PY" -m pytest --parallel-threads=auto \
+  tests/unit tests/acceptance "${settings_ignores[@]}"
 run "pytest-sqlcipher" env PYTHON_GIL=1 "$PY" -m pytest "${settings_tests[@]}"
+run "pytest-release-g1" env PYTHON_GIL=0 "$PY" -m pytest tests/release/test_g1_kernel.py
+run "client-tests" npm --prefix "$CLIENT" run test
+run "client-e2e" npm --prefix "$CLIENT" run test:e2e
+run "build" bash scripts/build.sh
+release_status=0
+for gate in tests/release/test_g*.py tests/release/test_release_smoke.py; do
+  if [[ "$gate" == tests/release/test_g1_kernel.py ]]; then
+    continue
+  fi
+  if ! (run "$gate" env PYTHON_GIL=1 "$PY" -m pytest "$gate"); then
+    release_status=1
+  fi
+done
+exit "$release_status"

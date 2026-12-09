@@ -55,6 +55,7 @@ _PASSWORD = "g1-kernel-fixture-key"
 
 _EXPECTED_CONTRACT_FILES = (
     "catalog.ts",
+    "cli_limits.ts",
     "command.ts",
     "index.ts",
     "mcp.ts",

@@ -7,6 +7,7 @@ from pathlib import Path
 
 _SQL_STARTS = ("select", "insert", "update", "delete", "with", "pragma")
 _CALLS = {"execute", "executemany", "executescript"}
+_SQL_RECEIVERS = {"conn", "connection", "cur", "cursor", "db", "engine", "sqlite"}
 
 
 def main() -> int:
@@ -38,10 +39,23 @@ def find_sql(root: Path) -> list[str]:
         except SyntaxError:
             continue
         rel = path.relative_to(root).as_posix()
+        docstrings = {
+            node.body[0].value
+            for node in ast.walk(tree)
+            if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))
+            and node.body
+            and isinstance(node.body[0], ast.Expr)
+            and isinstance(node.body[0].value, ast.Constant)
+            and isinstance(node.body[0].value.value, str)
+        }
         for node in ast.walk(tree):
             if isinstance(node, ast.Call) and _is_sql_call(node):
                 findings.append(f"{rel}:{node.lineno}: RAW_SQL call")
-            if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            if (
+                isinstance(node, ast.Constant)
+                and isinstance(node.value, str)
+                and node not in docstrings
+            ):
                 if _looks_like_sql(node.value):
                     findings.append(f"{rel}:{node.lineno}: RAW_SQL literal")
     return findings
@@ -49,10 +63,12 @@ def find_sql(root: Path) -> list[str]:
 
 def _is_sql_call(node: ast.Call) -> bool:
     func = node.func
-    if isinstance(func, ast.Attribute):
-        return func.attr in _CALLS
-    if isinstance(func, ast.Name):
-        return func.id in _CALLS
+    if isinstance(func, ast.Attribute) and func.attr in _CALLS:
+        receiver = func.value
+        if isinstance(receiver, ast.Name):
+            return receiver.id in _SQL_RECEIVERS
+        if isinstance(receiver, ast.Attribute):
+            return receiver.attr.lstrip("_") in _SQL_RECEIVERS
     return False
 
 

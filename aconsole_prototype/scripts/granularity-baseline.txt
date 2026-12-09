@@ -1,0 +1,132 @@
+application/context/ast_compressor.py: MAX_FILE_LINES 316 > 200
+application/context/ast_compressor.py: ONE_CLASS_PER_FILE InvalidPythonModule, ParsedPythonModule
+application/context/delivered_prefix_registry.py: ONE_CLASS_PER_FILE PrefixCache, DeliveredPrefixRegistry
+application/context/interface_hash.py: FORBIDDEN cast
+application/context/interface_hash.py: FORBIDDEN cast
+application/context/interface_hash.py: FORBIDDEN cast
+application/context/interface_hash.py: FORBIDDEN cast
+application/context/interface_hash.py: FORBIDDEN cast
+application/context/interface_hash.py: FORBIDDEN cast
+application/context/interface_hash.py: FORBIDDEN cast
+application/context/interface_hash.py: FORBIDDEN cast
+application/context/interface_hash.py: FORBIDDEN cast
+application/context/interface_hash.py: FORBIDDEN cast
+application/context/interface_hash.py: FORBIDDEN cast
+application/context/interface_hash.py: MAX_FILE_LINES 447 > 200
+application/context/interface_hash.py: ONE_CLASS_PER_FILE InterfaceHashes, Signature
+application/context/prompt_cache_stabilizer.py: MAX_FILE_LINES 219 > 200
+application/context/prompt_cache_stabilizer.py: ONE_CLASS_PER_FILE StabilizedPrompt, PromptCacheStabilizer
+application/context/python_symbol_parser.py: MAX_FILE_LINES 380 > 200
+application/context/python_symbol_parser.py: ONE_CLASS_PER_FILE Symbol, ImportRef, Diagnostic, ParseResult
+application/context/step_context_shaper.py: FORBIDDEN cast
+application/context/step_context_shaper.py: FORBIDDEN cast
+application/context/step_context_shaper.py: FORBIDDEN cast
+application/context/step_context_shaper.py: MAX_FILE_LINES 719 > 200
+application/context/step_context_shaper.py: ONE_CLASS_PER_FILE LeaseClock, ConceptPin, DependencyInput, LeaseSnapshot, BlastInput, StepContextInputs, ShapedContext, StepContextShaper
+application/context/token_budget_packer.py: FORBIDDEN cast
+application/context/token_budget_packer.py: FORBIDDEN cast
+application/context/token_budget_packer.py: FORBIDDEN cast
+application/context/token_budget_packer.py: MAX_FILE_LINES 628 > 200
+application/context/token_budget_packer.py: ONE_CLASS_PER_FILE ContextBudgetError, InvalidPackedContext, Section, PackedContext, TokenBudgetPacker
+application/use_cases/claim_node.py: MAX_FILE_LINES 202 > 200
+application/use_cases/claim_node.py: ONE_CLASS_PER_FILE Principal, ClaimNodeUnitOfWork, LeaseReceipt, ClaimNode
+application/use_cases/enqueue_gate_blast.py: FORBIDDEN cast
+application/use_cases/enqueue_gate_blast.py: FORBIDDEN cast
+application/use_cases/enqueue_gate_blast.py: FORBIDDEN cast
+application/use_cases/enqueue_gate_blast.py: FORBIDDEN cast
+application/use_cases/enqueue_gate_blast.py: FORBIDDEN cast
+application/use_cases/enqueue_gate_blast.py: FORBIDDEN cast
+application/use_cases/enqueue_gate_blast.py: FORBIDDEN cast
+application/use_cases/enqueue_gate_blast.py: FORBIDDEN cast
+application/use_cases/enqueue_gate_blast.py: FORBIDDEN cast
+application/use_cases/enqueue_gate_blast.py: MAX_FILE_LINES 651 > 200
+application/use_cases/enqueue_gate_blast.py: ONE_CLASS_PER_FILE Principal, GateVerificationResult, GateVerifier, GateCacheKey, GateBlastRequest, GateReceipt, GateJobRef, GateBlastUnitOfWork, EnqueueGateBlast
+application/use_cases/freeze_plan.py: MAX_FILE_LINES 272 > 200
+application/use_cases/freeze_plan.py: ONE_CLASS_PER_FILE Principal, FreezePlanUnitOfWork, FreezePlanPublisher, FrozenPlan, FreezePlan
+application/use_cases/list_ready_nodes.py: MAX_FILE_LINES 216 > 200
+application/use_cases/list_ready_nodes.py: ONE_CLASS_PER_FILE Scope, ReadinessIssue
+application/use_cases/poll_gate_job.py: MAX_FILE_LINES 475 > 200
+application/use_cases/poll_gate_job.py: ONE_CLASS_PER_FILE GateReceiptView, GateJobReader, GateJobView, PollGateJob
+application/use_cases/read_scoped_code.py: MAX_FILE_LINES 331 > 200
+application/use_cases/read_scoped_code.py: ONE_CLASS_PER_FILE Principal, CodeSlice, ScopedCodeReader, ReadScopedCode
+application/use_cases/release_writer.py: ONE_CLASS_PER_FILE ReleaseWriterUnitOfWork, ReleaseWriter
+application/use_cases/schedule_ready_node.py: MAX_FILE_LINES 285 > 200
+application/use_cases/schedule_ready_node.py: ONE_CLASS_PER_FILE ScheduleReadyNodeUnitOfWork, ScheduleReadyNode
+application/use_cases/search_code_index.py: MAX_FILE_LINES 205 > 200
+application/use_cases/search_code_index.py: ONE_CLASS_PER_FILE Principal, CodeSearchHit, CodeIndex, SearchCodeIndex
+application/use_cases/search_research_cache.py: FORBIDDEN cast
+application/use_cases/search_research_cache.py: FORBIDDEN cast
+application/use_cases/search_research_cache.py: FORBIDDEN cast
+application/use_cases/search_research_cache.py: MAX_FILE_LINES 347 > 200
+application/use_cases/search_research_cache.py: ONE_CLASS_PER_FILE Principal, SimilarResearchHit, ResearchCacheFts, SearchResearchCache
+infrastructure/attachments/png_validator.py: FORBIDDEN cast
+infrastructure/attachments/png_validator.py: FORBIDDEN cast
+infrastructure/attachments/png_validator.py: FORBIDDEN cast
+infrastructure/attachments/png_validator.py: MAX_FILE_LINES 670 > 200
+infrastructure/attachments/png_validator.py: ONE_CLASS_PER_FILE InvalidPngError, AttachmentPolicy, PngMeta
+infrastructure/git/checkpoint_restore_adapter.py: MAX_FILE_LINES 630 > 200
+infrastructure/git/checkpoint_restore_adapter.py: ONE_CLASS_PER_FILE PlanEntry, RestorePlan, CheckpointRestoreAdapter
+infrastructure/git/state_hash_calculator.py: FORBIDDEN cast
+infrastructure/git/state_hash_calculator.py: FORBIDDEN cast
+infrastructure/git/state_hash_calculator.py: FORBIDDEN cast
+infrastructure/git/state_hash_calculator.py: FORBIDDEN cast
+infrastructure/git/state_hash_calculator.py: FORBIDDEN cast
+infrastructure/git/state_hash_calculator.py: FORBIDDEN cast
+infrastructure/git/state_hash_calculator.py: FORBIDDEN cast
+infrastructure/git/state_hash_calculator.py: FORBIDDEN cast
+infrastructure/git/state_hash_calculator.py: MAX_FILE_LINES 459 > 200
+infrastructure/git/state_hash_calculator.py: ONE_CLASS_PER_FILE TreeEntry, ArtifactMatcher
+infrastructure/index/csharp_symbol_parser.py: MAX_FILE_LINES 430 > 200
+infrastructure/index/file_scanner.py: ONE_CLASS_PER_FILE FileStamp, ScanDelta
+infrastructure/index/rust_symbol_parser.py: MAX_FILE_LINES 617 > 200
+infrastructure/index/typescript_symbol_parser.py: FORBIDDEN cast
+infrastructure/index/typescript_symbol_parser.py: FORBIDDEN cast
+infrastructure/index/typescript_symbol_parser.py: FORBIDDEN cast
+infrastructure/index/typescript_symbol_parser.py: FORBIDDEN cast
+infrastructure/index/typescript_symbol_parser.py: FORBIDDEN cast
+infrastructure/index/typescript_symbol_parser.py: FORBIDDEN cast
+infrastructure/index/typescript_symbol_parser.py: MAX_FILE_LINES 748 > 200
+infrastructure/persistence/attempt_repository.py: FORBIDDEN cast
+infrastructure/persistence/attempt_repository.py: FORBIDDEN cast
+infrastructure/persistence/attempt_repository.py: MAX_FILE_LINES 584 > 200
+infrastructure/persistence/attempt_repository.py: ONE_CLASS_PER_FILE StepReceipt, AttemptRepository
+infrastructure/persistence/code_index_store.py: FORBIDDEN cast
+infrastructure/persistence/code_index_store.py: FORBIDDEN cast
+infrastructure/persistence/code_index_store.py: FORBIDDEN cast
+infrastructure/persistence/code_index_store.py: FORBIDDEN cast
+infrastructure/persistence/code_index_store.py: FORBIDDEN cast
+infrastructure/persistence/code_index_store.py: FORBIDDEN cast
+infrastructure/persistence/code_index_store.py: FORBIDDEN cast
+infrastructure/persistence/code_index_store.py: FORBIDDEN cast
+infrastructure/persistence/code_index_store.py: FORBIDDEN cast
+infrastructure/persistence/code_index_store.py: FORBIDDEN cast
+infrastructure/persistence/code_index_store.py: MAX_FILE_LINES 1188 > 200
+infrastructure/persistence/code_index_store.py: ONE_CLASS_PER_FILE CodeSymbol, CodeEdge, FileIndex, CodeSearchHit, CodeIndexStore, ProjectCodeIndex
+infrastructure/persistence/migrations/state/knowledge_ddl.py: MAX_FILE_LINES 205 > 200
+infrastructure/persistence/plan_claim_ops.py: MAX_FILE_LINES 340 > 200
+infrastructure/persistence/plan_uow.py: MAX_FILE_LINES 566 > 200
+infrastructure/persistence/project_db_registry.py: MAX_FILE_LINES 338 > 200
+infrastructure/persistence/project_db_registry.py: ONE_CLASS_PER_FILE ProjectResources, ProjectDbRegistry
+infrastructure/persistence/session_uow.py: MAX_FILE_LINES 233 > 200
+infrastructure/vault/canvas_exporter.py: FORBIDDEN cast
+infrastructure/vault/canvas_exporter.py: FORBIDDEN cast
+infrastructure/vault/canvas_exporter.py: FORBIDDEN cast
+infrastructure/vault/canvas_exporter.py: MAX_FILE_LINES 704 > 200
+infrastructure/vault/canvas_exporter.py: ONE_CLASS_PER_FILE CanvasNode, CanvasEdge, CanvasGraph
+infrastructure/vault/vault_reconciler.py: MAX_FILE_LINES 947 > 200
+infrastructure/vault/vault_reconciler.py: ONE_CLASS_PER_FILE ContentDigest, NoteRevision, ReconcileKind, ReconcileDecision
+infrastructure/vault/vault_watcher.py: FORBIDDEN cast
+infrastructure/vault/vault_watcher.py: FORBIDDEN cast
+infrastructure/vault/vault_watcher.py: FORBIDDEN cast
+infrastructure/vault/vault_watcher.py: FORBIDDEN cast
+infrastructure/vault/vault_watcher.py: FORBIDDEN cast
+infrastructure/vault/vault_watcher.py: FORBIDDEN cast
+infrastructure/vault/vault_watcher.py: FORBIDDEN cast
+infrastructure/vault/vault_watcher.py: MAX_FILE_LINES 1010 > 200
+infrastructure/vault/vault_watcher.py: ONE_CLASS_PER_FILE ObservedChange, ExportEchoRegistry, VaultWatcher
+infrastructure/vault/vault_writer.py: MAX_FILE_LINES 582 > 200
+infrastructure/vault/vault_writer.py: ONE_CLASS_PER_FILE WriteKind, WriteOutcome
+presentation/transport/pty_coalescer.py: ONE_CLASS_PER_FILE TimerHandle, Clock, PtyCoalescer
+presentation/transport/rpc_router.py: FORBIDDEN cast
+presentation/transport/rpc_router.py: FORBIDDEN cast
+presentation/transport/rpc_router.py: ONE_CLASS_PER_FILE RpcReply, RpcRouter

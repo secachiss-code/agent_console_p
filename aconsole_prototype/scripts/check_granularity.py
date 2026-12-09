@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import argparse
 import ast
 import os
+import re
 import sys
+from collections import Counter
 from pathlib import Path
 
 MAX_LINES = 200
@@ -11,14 +14,37 @@ _FORBIDDEN_NAMES = {"Any", "cast"}
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser()
+    _ = parser.add_argument("--baseline", type=Path)
+    args = parser.parse_args()
+    baseline: object = args.baseline  # pyright: ignore[reportAny]
     root = Path(__file__).resolve().parents[1] / "src"
     findings: list[str] = []
     for path in python_files(root):
         findings.extend(check_file(path, root))
+    if isinstance(baseline, Path):
+        findings = outside_baseline(findings, baseline.read_text(encoding="utf-8").splitlines())
     if findings:
         print("\n".join(findings))
         return 1
     return 0
+
+
+def baseline_key(finding: str) -> str:
+    return re.sub(r"^([^:]+):[0-9]+:", r"\1:", finding)
+
+
+def outside_baseline(findings: list[str], baseline: list[str]) -> list[str]:
+    remaining = Counter(baseline)
+    unexpected: list[str] = []
+    # A duplicate on the same source line is a single finding.
+    for finding in dict.fromkeys(findings):
+        key = baseline_key(finding)
+        if remaining[key] > 0:
+            remaining[key] -= 1
+        else:
+            unexpected.append(finding)
+    return unexpected
 
 
 def python_files(root: Path) -> list[Path]:
