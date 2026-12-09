@@ -72,7 +72,7 @@ PYTHON_GIL=0 python -m pytest tests/release/test_g1_kernel.py -q -o addopts=''
 
 Активное окружение — CPython 3.15.1 free-threading (`3.15t`). Для индексатора зафиксированы `tree-sitter==0.27.0`, `tree-sitter-c-sharp==0.24.0`, `tree-sitter-rust==0.24.2` и `tree-sitter-typescript==0.23.2`. На PyPI для них нет готовых колёс с тегом `cp315t`: Rust, TypeScript и C# приходится собирать из sdist. Штатные `setup.py` этих пакетов включают `Py_LIMITED_API`/тег `abi3`, несовместимые с free-threaded сборкой, поэтому для установки в текущем окружении stable ABI был отключён вручную. Чистая переустановка на `3.15t` требует компилятора (`cc`) и той же правки сборочных настроек grammar-пакетов; иначе `uv`/`pip` не найдут совместимое колесо.
 
-После импорта tree-sitter-модулей GIL остаётся выключенным только при `PYTHON_GIL=0`, как в CI-профиле. Без этой переменной загрузка `tree_sitter._binding`, не объявившего `Py_mod_gil`, снова включает GIL с предупреждением интерпретатора.
+GIL без переменной окружения снова включают три расширения без `Py_mod_gil`: `sqlcipher3._sqlite3`, `tree_sitter_rust._binding` и `tree_sitter_typescript._binding`. Поэтому `run.sh` с 0.2.2 запускает демон с `PYTHON_GIL=0`, как CI-профиль; режим виден в `/health → runtime` и в стартовой строке. Правила изоляции этих расширений и план их снятия — в [09 — Работа без GIL](09_FREE_THREADING.md).
 
 ### Полный pytest и release G1
 
