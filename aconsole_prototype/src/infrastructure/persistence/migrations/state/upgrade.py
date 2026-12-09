@@ -24,7 +24,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from infrastructure.persistence.migrations.alembic_gate import serialized_alembic
+from infrastructure.persistence.migrations.alembic_gate import require_revisions, serialized_alembic
 
 if TYPE_CHECKING:
     from alembic.config import Config
@@ -38,7 +38,9 @@ def upgrade(db_path: Path, revision: str = "head") -> None:
     from alembic import command
 
     with serialized_alembic():
-        command.upgrade(_config(db_path), revision)
+        config = _config(db_path)
+        require_revisions(config)
+        command.upgrade(config, revision)
 
 
 def downgrade(db_path: Path, revision: str) -> None:

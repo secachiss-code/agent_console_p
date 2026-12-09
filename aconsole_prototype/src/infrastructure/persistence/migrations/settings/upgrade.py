@@ -15,7 +15,7 @@ from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from infrastructure.persistence.migrations.alembic_gate import serialized_alembic
+from infrastructure.persistence.migrations.alembic_gate import require_revisions, serialized_alembic
 from infrastructure.persistence.settings_key import ReadPassword, load_settings_key
 
 if TYPE_CHECKING:
@@ -35,6 +35,7 @@ def upgrade(db_path: Path, key: str, revision: str = "head") -> None:
 
     with serialized_alembic():
         config = _config()
+        require_revisions(config)
         config.attributes["connection_factory"] = lambda: open_settings_connection(target, key)
         command.upgrade(config, revision)
 

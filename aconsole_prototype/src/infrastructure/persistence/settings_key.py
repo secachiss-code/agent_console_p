@@ -10,7 +10,7 @@ type ReadPassword = Callable[[str, str], str | None]
 def load_settings_key(read: ReadPassword | None = None) -> str:
     try:
         if read is None:
-            from keyring import get_password  # pyright: ignore[reportMissingModuleSource]
+            from keyring import get_password
 
             read = get_password
         key = read("aconsole", "settings-db")
