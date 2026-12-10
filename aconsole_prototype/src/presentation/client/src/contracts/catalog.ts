@@ -38,6 +38,12 @@ export const liveRpcMethods = [
   "pty.status",
   "workspace.readPanel",
   "pty.runningLimits",
+  "approval.pending",
+  "approval.answer",
+  "approval.config",
+  "approval.saveSettings",
+  "approval.addRule",
+  "approval.deleteRule",
 ] as const;
 
 export type LiveRpcMethod = (typeof liveRpcMethods)[number];

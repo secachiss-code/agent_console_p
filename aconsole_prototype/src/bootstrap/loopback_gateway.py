@@ -18,6 +18,7 @@ from urllib.parse import urlsplit
 from bootstrap.app_config import AppConfig
 from bootstrap.browser_access import BrowserAccess
 from bootstrap.gateway_port_protocol import LoopbackEndpoint
+from bootstrap.loopback_hooks import HOOK_PATH, HookHandler, serve_hook
 from bootstrap.loopback_http import (
     MAX_HEADERS,
     bound_address,
@@ -54,6 +55,7 @@ class LoopbackGateway:
         self._server: asyncio.Server | None = None
         self._writers: set[asyncio.StreamWriter] = set()
         self._endpoint: LoopbackEndpoint | None = None
+        self.hook: HookHandler | None = None
 
     @property
     def endpoint(self) -> LoopbackEndpoint | None:
@@ -124,7 +126,9 @@ class LoopbackGateway:
                 return
             method, target, headers = request
             parsed = urlsplit(target)
-            if method != "GET":
+            if method == "POST" and parsed.path == HOOK_PATH:
+                await serve_hook(self.hook, reader, writer, headers)
+            elif method != "GET":
                 await respond(writer, HTTPStatus.METHOD_NOT_ALLOWED, b"")
             elif parsed.path == "/health":
                 await respond_json(writer, self._health())
@@ -148,12 +152,7 @@ class LoopbackGateway:
                     await respond(writer, HTTPStatus.NOT_FOUND, b"")
                 else:
                     body, content_type = document
-                    await respond(
-                        writer,
-                        HTTPStatus.OK,
-                        body,
-                        content_type=content_type,
-                    )
+                    await respond(writer, HTTPStatus.OK, body, content_type=content_type)
             else:
                 await respond(writer, HTTPStatus.NOT_FOUND, b"")
         except ConnectionError, OSError, asyncio.IncompleteReadError:

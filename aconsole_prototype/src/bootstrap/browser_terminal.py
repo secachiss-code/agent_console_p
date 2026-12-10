@@ -5,12 +5,14 @@ from __future__ import annotations
 import asyncio
 import os
 from collections.abc import Awaitable, Callable
-from dataclasses import replace
 from pathlib import Path
 from typing import final
 from uuid import UUID
 
 from application.use_cases.read_app_snapshot import Principal
+from bootstrap.browser_approvals import BrowserApprovals
+from bootstrap.browser_errors import invalid as _invalid
+from bootstrap.browser_terminal_approvals import abandon, follow_exit, prepare_launch
 from bootstrap.browser_terminal_entry import BrowserTerminal
 from bootstrap.browser_terminal_status import BrowserTerminalLimits
 from bootstrap.settings_lease import SettingsLease
@@ -18,8 +20,6 @@ from contracts import command_dto as dto
 from contracts.cli_limits_dto import RunningCliLimits
 from contracts.pty_frame import MAX_PAYLOAD_BYTES, PtyFrame, PtyFrameKind
 from core.errors.aconsole_error import AconsoleError
-from core.errors.error_category import ErrorCategory
-from core.errors.error_code import ErrorCode
 from infrastructure.agents.claude_quota_capture import prepare_claude_capture
 from infrastructure.persistence.terminal_profile_store import (
     profile_executable,
@@ -44,8 +44,9 @@ type _Sink = Callable[[bytes], None]
 class BrowserTerminals:
     def __init__(
         self, resolve: _Resolve, settings: SettingsLease, execution: ExecutionServices | None,
-        *, local: bool,
+        *, local: bool, approvals: BrowserApprovals | None = None,
     ) -> None:
+        self._approvals = approvals
         self._resolve = resolve
         self._settings = settings
         self._execution = execution
@@ -82,15 +83,13 @@ class BrowserTerminals:
                     raise _invalid("Stop the running agent before changing the profile.")
                 return existing.status()
             settings = self._settings.connection
-            profile = raw.profile_id or session_profile(
-                settings, principal.project_id, raw.session_id,
-            )
+            profile = raw.profile_id or session_profile(settings, principal.project_id,
+                                                        raw.session_id)
             executable = profile_executable(settings, profile) if profile else None
             if executable is not None and self._execution is None:
                 executable = local_path(executable)
-            if executable is None or not executable.is_absolute() or not (
-                executable.is_file() and os.access(executable, os.X_OK)
-            ):
+            if executable is None or not (executable.is_absolute() and executable.is_file()
+                                          and os.access(executable, os.X_OK)):
                 raise _invalid("Choose a registered agent with an available executable.")
             assert profile is not None
             with settings:
@@ -98,6 +97,8 @@ class BrowserTerminals:
             terminal_id: UUID | None = None
             launch = LocalPtyLaunch(root, executable) if self._execution is None else None
             capture = prepare_claude_capture(launch)
+            launch, agent = await prepare_launch(
+                self._approvals, launch, capture, principal.project_id, raw.session_id, profile)
 
             def emit(chunk: bytes) -> None:
                 if terminal_id is not None:
@@ -111,8 +112,7 @@ class BrowserTerminals:
                     )
                 if launch is None:
                     raise RuntimeError("Local CLI execution is unavailable")
-                spec = replace(launch, args=capture.args) if capture else launch
-                return PtySession(spec, emit)
+                return PtySession(launch, emit)
 
             try:
                 handle = await self._manager.start(raw.session_id, build)
@@ -122,6 +122,7 @@ class BrowserTerminals:
             except (OSError, RuntimeError, LookupError, ValueError, AconsoleError) as error:
                 if capture is not None:
                     capture.close()
+                abandon(self._approvals, agent)
                 _ = await self._manager.stop(raw.session_id)
                 raise _invalid(f"Could not start {profile}: {error}") from error
 
@@ -130,6 +131,7 @@ class BrowserTerminals:
             self._sessions[raw.session_id] = terminal
             if capture is not None:
                 _ = asyncio.create_task(terminal.close_capture_on_exit())
+            follow_exit(self._approvals, agent, launch, session)
             return terminal.status()
 
     async def status(self, principal: Principal, raw: object) -> dict[str, object]:
@@ -194,7 +196,3 @@ class BrowserTerminals:
                 _ = self._gateway.publish_pty(PtyFrame(
                     PtyFrameKind.OUTPUT, terminal, chunk[offset:offset + MAX_PAYLOAD_BYTES],
                 ), project_id=project)
-
-
-def _invalid(message: str) -> AconsoleError:
-    return AconsoleError(ErrorCode.INVALID_PARAMS, ErrorCategory.VALIDATION, message)

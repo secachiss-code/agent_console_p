@@ -40,6 +40,12 @@ class RpcCatalog:
         "pty.status",
         "workspace.readPanel",
         "pty.runningLimits",
+        "approval.pending",
+        "approval.answer",
+        "approval.config",
+        "approval.saveSettings",
+        "approval.addRule",
+        "approval.deleteRule",
     )
     DEAD: tuple[str, ...] = (
         "git/operation",

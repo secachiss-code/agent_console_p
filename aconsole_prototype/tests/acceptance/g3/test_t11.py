@@ -48,6 +48,8 @@ _OID_A = "a" * 40
 _OID_B = "b" * 40
 _PTY_METHODS = (
     "pty.create", "pty.resize", "pty.subscribe", "pty.stop", "pty.status", "pty.runningLimits",
+    "approval.pending", "approval.answer", "approval.config", "approval.saveSettings",
+    "approval.addRule", "approval.deleteRule",
 )
 
 _SNAPSHOTS: tuple[tuple[str, dict[str, object]], ...] = (

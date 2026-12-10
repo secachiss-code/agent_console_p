@@ -31,6 +31,12 @@ _NEW_METHODS = (
     "pty.status",
     "workspace.readPanel",
     "pty.runningLimits",
+    "approval.pending",
+    "approval.answer",
+    "approval.config",
+    "approval.saveSettings",
+    "approval.addRule",
+    "approval.deleteRule",
 )
 _UI = Path(__file__).resolve().parents[3] / "src" / "presentation" / "client" / "src" / "contracts"
 _CATALOG_ENTRY = re.compile(r'^  "([^"]+)",$', re.MULTILINE)

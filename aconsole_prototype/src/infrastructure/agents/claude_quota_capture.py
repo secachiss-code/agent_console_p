@@ -26,8 +26,8 @@ class ClaudeQuotaCapture:
         target = Path("/") / self._file.relative_to(host_root) if on_host else self._file
         script = Path(__file__).with_name("claude_quota_statusline.py").read_text(encoding="utf-8")
         command = shlex.join(("/usr/bin/python3", "-I", "-c", script, str(target)))
-        settings = {"statusLine": {"type": "command", "command": command}}
-        self.args: tuple[str, ...] = ("--settings", msgspec.json.encode(settings).decode())
+        self.settings: dict[str, object] = {"statusLine": {"type": "command", "command": command}}
+        self.args: tuple[str, ...] = ("--settings", msgspec.json.encode(self.settings).decode())
 
     def read(self) -> tuple[CliQuotaWindow, ...]:
         try:

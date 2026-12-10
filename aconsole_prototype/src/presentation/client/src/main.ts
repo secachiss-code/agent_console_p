@@ -7,6 +7,8 @@ import {
 } from "./transport/ws_client";
 import { SessionTerminalView } from "./views/session_terminal_view";
 import { AgentLimitsSidebar } from "./views/agent_limits_sidebar";
+import { ApprovalCards } from "./views/approval_cards";
+import { SettingsMenu } from "./views/settings_menu";
 import { liveWorkspacePanels } from "./views/live_workspace_panels";
 import { ShellView } from "./views/shell_view";
 import { showAgentChoices, showSetupForm, type DetectedAgent } from "./views/workspace_setup_view";
@@ -131,6 +133,8 @@ export class ClientApplication {
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
   private readonly agentLimits: AgentLimitsSidebar | null;
+  private readonly approvalCards: ApprovalCards | null;
+  private readonly settingsMenu: SettingsMenu | null;
 
   /** Session id → profile id of every CLI currently running in this project. */
   private running: ReadonlyMap<string, string> = new Map();
@@ -177,6 +181,14 @@ export class ClientApplication {
           this.renderSessions();
         })
       : null;
+
+    const live = bootstrap.setup === true && Boolean(bootstrap.projectRoot);
+    this.approvalCards = live
+      ? new ApprovalCards(root, this.clientValue, (id) =>
+          this.storeValue.list(this.projectId).find((session) => session.sessionId === id)?.title,
+        (id) => { this.openWorkspace(this.projectId, id); })
+      : null;
+    this.settingsMenu = live ? new SettingsMenu(this.view.headActions, root, this.clientValue) : null;
 
     this.unsubscribeStore = this.storeValue.subscribe((): void => {
       this.renderSessions();
@@ -306,6 +318,8 @@ export class ClientApplication {
     this.unsubscribeClient();
     this.shellValue.dispose();
     this.agentLimits?.dispose();
+    this.approvalCards?.dispose();
+    this.settingsMenu?.dispose();
     this.clientValue.dispose();
     this.view.dispose();
     this.stateValue = "disposed";
@@ -451,6 +465,8 @@ export function boot(
 
 class ClientView {
   readonly limitsHost: HTMLElement;
+
+  readonly headActions: HTMLElement;
   private readonly status: HTMLElement;
 
   private readonly detail: HTMLElement;
@@ -515,7 +531,10 @@ class ClientView {
     const brand = this.createElement("span");
     brand.className = "sidebar-brand";
     brand.textContent = "AConsole";
-    head.append(brand, this.status);
+    this.headActions = this.createElement("span");
+    this.headActions.className = "sidebar-head-actions";
+    this.headActions.append(this.status);
+    head.append(brand, this.headActions);
 
     // The project is the parent row; its sessions hang under it.
     const project = this.createElement("section");

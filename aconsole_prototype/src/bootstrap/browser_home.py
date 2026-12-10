@@ -11,6 +11,8 @@ from typing import final
 from application.use_cases.read_app_snapshot import Principal
 from bootstrap.app_config import AppConfig
 from bootstrap.browser_access import BrowserAccess
+from bootstrap.browser_approval_rpc import ApprovalRpc
+from bootstrap.browser_approvals import BrowserApprovals
 from bootstrap.browser_gateway import browser_gateway, catchup
 from bootstrap.browser_terminal import BrowserTerminals
 from bootstrap.browser_workspace import BrowserWorkspace
@@ -47,33 +49,32 @@ class BrowserHome:
         self._empty_ring = EventRing(1, 4096)
         self._access = BrowserAccess(_LOCAL, list_profiles(settings.connection))
         self._access.setup_enabled = True
-        self._terminals = BrowserTerminals(
-            self._terminal_root, settings, execution, local=config.local_agents,
-        )
+        self._approvals = BrowserApprovals(settings)
+        self._terminals = BrowserTerminals(self._terminal_root, settings, execution,
+                                           local=config.local_agents, approvals=self._approvals)
         router = RpcRouter()
         router.register("workspace.open", dto.OpenWorkspaceParams, self.open)
         router.register("profile.register", dto.RegisterProfileParams, self.register_profile)
         router.register("app.snapshot", dto.AppSnapshotParams, self.snapshot)
         router.register("events.catchup", dto.CatchupParams, self.events)
-        router.register("session.create", dto.CreateSessionParams, self._bind(
-            BrowserWorkspace.create_session,
-        ))
-        router.register("approval.removeRule", dto.RemoveApprovalRuleParams, self._bind(
-            BrowserWorkspace.remove_rule,
-        ))
-        router.register("feature.activate", dto.ActivateFeatureParams, self._bind(
-            BrowserWorkspace.activate_feature,
-        ))
-        router.register("stream.subscribe", dto.StreamSubscribeParams, self._bind(
-            BrowserWorkspace.subscribe,
-        ))
+        router.register("session.create", dto.CreateSessionParams,
+                        self._bind(BrowserWorkspace.create_session))
+        router.register("approval.removeRule", dto.RemoveApprovalRuleParams,
+                        self._bind(BrowserWorkspace.remove_rule))
+        router.register("feature.activate", dto.ActivateFeatureParams,
+                        self._bind(BrowserWorkspace.activate_feature))
+        router.register("stream.subscribe", dto.StreamSubscribeParams,
+                        self._bind(BrowserWorkspace.subscribe))
         self._terminals.register(router)
+        ApprovalRpc(self._approvals).register(router)
         router.register("workspace.readPanel", dto.WorkspacePanelParams,
                         self._bind(BrowserWorkspace.read_panel))
         self.gateway, self._socket = browser_gateway(
             config, router, self._access, pty_input=self._terminals.write,
         )
         self._terminals.attach(self._socket)
+        self.gateway.hook = self._approvals.hook
+        self._approvals.port = lambda: (endpoint := self.gateway.endpoint) and endpoint.port
         root = config.project_root or selected_root(settings.connection)
         if root is not None:
             try:

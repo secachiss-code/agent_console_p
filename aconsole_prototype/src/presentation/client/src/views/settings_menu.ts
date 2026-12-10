@@ -1,0 +1,321 @@
+import type { WsClient } from "../transport/ws_client";
+
+interface ApprovalSettings {
+  enabled: boolean;
+  mode: string;
+  timeout_s: number;
+  on_timeout: string;
+  auto_read: boolean;
+  auto_edit: boolean;
+  auto_safe_shell: boolean;
+  agents: Record<string, boolean>;
+}
+
+interface ApprovalRule {
+  readonly id: string;
+  readonly effect: string;
+  readonly kind: string;
+  readonly pattern: string;
+  readonly agent: string;
+  readonly scope: string;
+}
+
+interface LogEntry {
+  readonly at_ms: number;
+  readonly agent: string;
+  readonly summary: string;
+  readonly decision: string;
+  readonly by: string;
+  readonly reason: string;
+}
+
+interface ApprovalConfig {
+  readonly settings: ApprovalSettings;
+  readonly rules: readonly ApprovalRule[];
+  readonly log: readonly LogEntry[];
+  readonly guards: readonly string[];
+  readonly agents: readonly string[];
+}
+
+const AGENT_NAMES: Readonly<Record<string, string>> = {
+  claude: "Claude Code", codex: "Codex", opencode: "OpenCode",
+};
+const MODES = [
+  ["manual", "Manual", "Every question the CLI asks goes to a card. Rules can only deny."],
+  ["auto", "Automatic", "Rules and presets answer; anything else goes to a card."],
+  ["autonomous", "Unattended", "Rules and presets answer; anything else is denied with a reason."],
+] as const;
+const SECTIONS = [["actions", "Agent actions"], ["rules", "Rules"], ["log", "Decision log"]] as const;
+
+function isConfig(raw: unknown): raw is ApprovalConfig {
+  return typeof raw === "object" && raw !== null && "settings" in raw && "rules" in raw;
+}
+
+/** The Settings menu: a gear in the sidebar head that opens a sectioned dialog. */
+export class SettingsMenu {
+  private readonly doc: Document;
+  private readonly dialog: HTMLDialogElement;
+  private readonly body: HTMLElement;
+  private readonly nav: HTMLElement;
+  private readonly status: HTMLElement;
+  private section: string = "actions";
+  private config: ApprovalConfig | null = null;
+
+  constructor(head: HTMLElement, root: HTMLElement, private readonly client: WsClient) {
+    this.doc = root.ownerDocument;
+    const gear = this.el("button", "settings-gear");
+    gear.type = "button";
+    gear.title = "Settings";
+    gear.setAttribute("aria-label", "Settings");
+    gear.textContent = "⚙";
+    gear.addEventListener("click", () => { void this.open(); });
+    head.append(gear);
+
+    this.dialog = this.el("dialog", "settings-dialog");
+    this.dialog.setAttribute("aria-label", "Settings");
+    this.dialog.addEventListener("click", (event) => {
+      if (event.target === this.dialog) this.dialog.close();
+    });
+    const title = this.el("header", "settings-head");
+    const name = this.el("h2");
+    name.textContent = "Settings";
+    const close = this.el("button", "settings-close");
+    close.type = "button";
+    close.textContent = "✕";
+    close.setAttribute("aria-label", "Close settings");
+    close.addEventListener("click", () => { this.dialog.close(); });
+    title.append(name, close);
+    this.nav = this.el("nav", "settings-nav");
+    this.body = this.el("div", "settings-body");
+    this.status = this.el("p", "settings-status");
+    this.status.setAttribute("role", "status");
+    const frame = this.el("div", "settings-frame");
+    frame.append(this.nav, this.body);
+    this.dialog.append(title, frame, this.status);
+    root.append(this.dialog);
+  }
+
+  dispose(): void {
+    this.dialog.remove();
+  }
+
+  async open(section?: string): Promise<void> {
+    if (section) this.section = section;
+    if (!this.dialog.open) this.dialog.showModal();
+    await this.load();
+  }
+
+  private async load(): Promise<void> {
+    try {
+      const raw = await this.client.request("approval.config", {});
+      if (!isConfig(raw)) throw new Error("Invalid settings response");
+      this.config = raw;
+      this.say("");
+    } catch (error) {
+      this.say(error instanceof Error ? error.message : "Could not load settings");
+    }
+    this.render();
+  }
+
+  private render(): void {
+    this.nav.replaceChildren(...SECTIONS.map(([id, label]) => {
+      const button = this.el("button", "settings-nav-item");
+      button.type = "button";
+      button.textContent = label;
+      button.setAttribute("aria-current", String(id === this.section));
+      button.addEventListener("click", () => { this.section = id; void this.load(); });
+      return button;
+    }));
+    const config = this.config;
+    if (config === null) {
+      this.body.replaceChildren();
+      return;
+    }
+    if (this.section === "rules") this.body.replaceChildren(...this.rulesView(config));
+    else if (this.section === "log") this.body.replaceChildren(...this.logView(config));
+    else this.body.replaceChildren(...this.actionsView(config));
+  }
+
+  private actionsView(config: ApprovalConfig): HTMLElement[] {
+    const value: ApprovalSettings = { ...config.settings, agents: { ...config.settings.agents } };
+    const save = (): void => { void this.save(value); };
+    const intro = this.text("p", "AConsole answers the permission questions of CLI agents " +
+      "by rules, or shows you a card. Hooks are installed when a session starts; changes " +
+      "here apply at once.", "settings-hint");
+    const enabled = this.check("Answer agent permission requests in AConsole", value.enabled,
+      (on) => { value.enabled = on; save(); });
+    const agents = this.group("Agents", config.agents.map((agent) => this.check(
+      AGENT_NAMES[agent] ?? agent, value.agents[agent] ?? false,
+      (on) => { value.agents[agent] = on; save(); })));
+    const modes = this.group("Mode", MODES.map(([id, label, hint]) => {
+      const row = this.el("label", "settings-radio");
+      const input = this.el("input");
+      input.type = "radio";
+      input.name = "approval-mode";
+      input.checked = value.mode === id;
+      input.addEventListener("change", () => { value.mode = id; save(); });
+      row.append(input, this.text("span", label), this.text("small", hint));
+      return row;
+    }));
+    const presets = this.group("Allow without asking", [
+      this.check("Reading files inside the project", value.auto_read,
+        (on) => { value.auto_read = on; save(); }),
+      this.check("Editing files inside the project", value.auto_edit,
+        (on) => { value.auto_edit = on; save(); }),
+      this.check("Read-only shell commands (ls, cat, grep, git status, git diff…)",
+        value.auto_safe_shell, (on) => { value.auto_safe_shell = on; save(); }),
+    ]);
+    const timeout = this.el("input");
+    timeout.type = "number";
+    timeout.min = "10";
+    timeout.max = "840";
+    timeout.value = String(value.timeout_s);
+    timeout.addEventListener("change", () => { value.timeout_s = Number(timeout.value) || 300; save(); });
+    const onTimeout = this.el("select");
+    for (const [id, label] of [["native", "Ask in the agent terminal"], ["deny", "Deny"]] as const) {
+      const option = this.el("option");
+      option.value = id;
+      option.textContent = label;
+      option.selected = value.on_timeout === id;
+      onTimeout.append(option);
+    }
+    onTimeout.addEventListener("change", () => { value.on_timeout = onTimeout.value; save(); });
+    const cards = this.group("Unanswered cards", [
+      this.labelled("Wait, seconds", timeout), this.labelled("Then", onTimeout)]);
+    const guards = this.group("Always enforced", config.guards.map((line) =>
+      this.text("p", line, "settings-guard")));
+    return [intro, enabled, agents, modes, presets, cards, guards];
+  }
+
+  private rulesView(config: ApprovalConfig): HTMLElement[] {
+    const table = this.el("table", "settings-rules");
+    const head = this.el("tr");
+    for (const label of ["Effect", "Scope", "Agent", "Kind", "Pattern", ""]) head.append(this.text("th", label));
+    table.append(head);
+    for (const rule of config.rules) {
+      const row = this.el("tr");
+      row.dataset.effect = rule.effect;
+      const remove = this.el("button", "settings-rule-delete");
+      remove.type = "button";
+      remove.textContent = "Delete";
+      remove.addEventListener("click", () => {
+        void this.client.request("approval.deleteRule", { rule_id: rule.id })
+          .then(() => this.load(), (error: unknown) => { this.say(String(error)); });
+      });
+      const cell = this.el("td");
+      cell.append(remove);
+      row.append(this.text("td", rule.effect), this.text("td", rule.scope),
+        this.text("td", AGENT_NAMES[rule.agent] ?? (rule.agent || "any")),
+        this.text("td", rule.kind || "any"), this.text("td", rule.pattern || "*"), cell);
+      table.append(row);
+    }
+    if (config.rules.length === 0) {
+      const empty = this.el("tr");
+      const cell = this.text("td", "No rules yet. Use “Remember” on a card or add one below.");
+      cell.colSpan = 6;
+      empty.append(cell);
+      table.append(empty);
+    }
+    return [this.text("p", "A shell pattern is a command prefix (git commit, npm test); " +
+      "a file pattern is a path glob relative to the project (src/*). Deny always wins.",
+    "settings-hint"), table, this.addRuleForm(config)];
+  }
+
+  private addRuleForm(config: ApprovalConfig): HTMLElement {
+    const form = this.el("form", "settings-add-rule");
+    const effect = this.select([["allow", "Allow"], ["deny", "Deny"], ["ask", "Ask me"]]);
+    const scope = this.select([["global", "Everywhere"], ["project", "This project"]]);
+    const agent = this.select([["", "Any agent"], ...config.agents.map(
+      (name) => [name, AGENT_NAMES[name] ?? name] as const)]);
+    const kind = this.select([["shell", "Shell"], ["edit", "Edit file"], ["read", "Read file"],
+      ["web", "Web"], ["mcp", "MCP tool"], ["other", "Other tool"], ["", "Any"]]);
+    const pattern = this.el("input");
+    pattern.placeholder = "npm test";
+    const add = this.el("button");
+    add.type = "submit";
+    add.textContent = "Add rule";
+    form.append(effect, scope, agent, kind, pattern, add);
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      void this.client.request("approval.addRule", {
+        effect: effect.value, scope: scope.value, agent: agent.value, kind: kind.value,
+        pattern: pattern.value,
+      }).then(() => this.load(), (error: unknown) => { this.say(String(error)); });
+    });
+    return form;
+  }
+
+  private logView(config: ApprovalConfig): HTMLElement[] {
+    if (config.log.length === 0) return [this.text("p", "No decisions yet.", "settings-hint")];
+    const list = this.el("ol", "settings-log");
+    for (const entry of config.log) {
+      const item = this.el("li");
+      item.dataset.decision = entry.decision;
+      const time = new Date(entry.at_ms).toLocaleTimeString();
+      const decision = entry.decision === "none" ? "to terminal" : entry.decision;
+      item.append(this.text("span", `${time} · ${AGENT_NAMES[entry.agent] ?? entry.agent} · ` +
+        `${decision} by ${entry.by}`, "settings-log-meta"),
+      this.text("code", entry.summary), this.text("small", entry.reason));
+      list.append(item);
+    }
+    return [list];
+  }
+
+  private async save(value: ApprovalSettings): Promise<void> {
+    try {
+      await this.client.request("approval.saveSettings", { ...value });
+      this.say("Saved");
+    } catch (error) {
+      this.say(error instanceof Error ? error.message : "Could not save");
+    }
+  }
+
+  private say(text: string): void {
+    this.status.textContent = text;
+  }
+
+  private check(label: string, checked: boolean, change: (on: boolean) => void): HTMLElement {
+    const row = this.el("label", "settings-check");
+    const input = this.el("input");
+    input.type = "checkbox";
+    input.checked = checked;
+    input.addEventListener("change", () => { change(input.checked); });
+    row.append(input, this.text("span", label));
+    return row;
+  }
+
+  private group(title: string, children: readonly HTMLElement[]): HTMLElement {
+    const set = this.el("fieldset", "settings-group");
+    set.append(this.text("legend", title), ...children);
+    return set;
+  }
+
+  private labelled(label: string, control: HTMLElement): HTMLElement {
+    const row = this.el("label", "settings-field");
+    row.append(this.text("span", label), control);
+    return row;
+  }
+
+  private select(options: readonly (readonly [string, string])[]): HTMLSelectElement {
+    const select = this.el("select");
+    for (const [value, label] of options) {
+      const option = this.el("option");
+      option.value = value;
+      option.textContent = label;
+      select.append(option);
+    }
+    return select;
+  }
+
+  private text<K extends keyof HTMLElementTagNameMap>(tag: K, text: string, className?: string): HTMLElementTagNameMap[K] {
+    const node = this.el(tag, className);
+    node.textContent = text;
+    return node;
+  }
+
+  private el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string): HTMLElementTagNameMap[K] {
+    const node = this.doc.createElement(tag);
+    if (className) node.className = className;
+    return node;
+  }
+}
