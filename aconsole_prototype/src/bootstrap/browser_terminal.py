@@ -102,6 +102,9 @@ class BrowserTerminals:
 
             def emit(chunk: bytes) -> None:
                 if terminal_id is not None:
+                    current = self._sessions.get(raw.session_id)
+                    if current is not None and current.pty_id == terminal_id:
+                        current.mark_output()
                     self._output(principal.project_id, terminal_id, chunk)
 
             def build(_sink: _Sink) -> PtySession:
@@ -155,6 +158,7 @@ class BrowserTerminals:
             raise _invalid("Invalid terminal size.")
         entry = self._get(principal, raw.session_id, pty_id(raw.pty_id))
         if entry.session.master_fd is not None:
+            entry.mark_input()
             entry.session.resize(*geometry(raw.cols, raw.rows))
         return entry.status()
 
@@ -173,6 +177,7 @@ class BrowserTerminals:
         for entry in self._sessions.values():
             if entry.pty_id == terminal and entry.project_id == principal.project_id:
                 try:
+                    entry.mark_input()
                     entry.session.write_input(payload)
                 except PtyError as error:
                     raise _invalid(str(error)) from error

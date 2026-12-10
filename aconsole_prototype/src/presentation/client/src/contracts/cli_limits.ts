@@ -14,4 +14,5 @@ export interface RunningCliLimits {
   readonly status: CliLimitStatus;
   readonly windows: readonly CliQuotaWindow[];
   readonly updated_at: number | null;
+  readonly busy?: boolean;
 }

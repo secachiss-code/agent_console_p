@@ -14,6 +14,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from time import time
 
+import msgspec
+
 from bootstrap.browser_terminal_entry import BrowserTerminal
 from bootstrap.settings_lease import SettingsLease
 from contracts.cli_limits_dto import CliLimitStatus, CliQuotaWindow, RunningCliLimits
@@ -70,7 +72,8 @@ class BrowserTerminalLimits:
         running = [(session_id, terminal) for session_id, terminal in terminals
                    if terminal.project_id == project and terminal.running]
         self._remember_usage(project, running)
-        return tuple(self._entry(session_id, terminal) for session_id, terminal in running)
+        return tuple(msgspec.structs.replace(self._entry(session_id, terminal), busy=terminal.busy)
+                     for session_id, terminal in running)
 
     def _remember_usage(self, project: str, running: list[tuple[str, BrowserTerminal]]) -> None:
         """Persist newly found provider logs so the Tokens panel can read them later."""

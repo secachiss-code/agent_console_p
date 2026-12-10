@@ -13,6 +13,12 @@ import { liveWorkspacePanels } from "./views/live_workspace_panels";
 import { ShellView } from "./views/shell_view";
 import { showAgentChoices, showSetupForm, type DetectedAgent } from "./views/workspace_setup_view";
 
+/** A CLI process of a session; busy while the model is working on a turn. */
+export interface RunningAgent {
+  readonly profile: string;
+  readonly busy: boolean;
+}
+
 /** The visible state of the browser's connection to the E0 daemon. */
 export type ClientConnectionState = "connecting" | "ready" | "error" | "disposed";
 
@@ -136,8 +142,8 @@ export class ClientApplication {
   private readonly approvalCards: ApprovalCards | null;
   private readonly settingsMenu: SettingsMenu | null;
 
-  /** Session id → profile id of every CLI currently running in this project. */
-  private running: ReadonlyMap<string, string> = new Map();
+  /** Session id → CLI running in this project, and whether its model is mid-turn. */
+  private running: ReadonlyMap<string, RunningAgent> = new Map();
 
   constructor(
     private readonly root: HTMLElement,
@@ -173,9 +179,13 @@ export class ClientApplication {
       ? new AgentLimitsSidebar(this.view.limitsHost, this.clientValue, (id) =>
           this.storeValue.list(this.projectId).find((session) => session.sessionId === id)?.title,
         (rows) => {
-          const next = new Map(rows.map((row) => [row.session_id, row.profile_id]));
+          const next = new Map(rows.map((row) => [row.session_id,
+            { profile: row.profile_id, busy: row.busy === true }]));
           const same = next.size === this.running.size &&
-            [...next].every(([id, profile]) => this.running.get(id) === profile);
+            [...next].every(([id, agent]) => {
+              const was = this.running.get(id);
+              return was?.profile === agent.profile && was.busy === agent.busy;
+            });
           if (same) return;
           this.running = next;
           this.renderSessions();
@@ -729,7 +739,7 @@ class ClientView {
   renderSessions(
     rows: readonly SessionRecord[],
     activeSessionId: string | null,
-    running: ReadonlyMap<string, string> = new Map(),
+    running: ReadonlyMap<string, RunningAgent> = new Map(),
   ): void {
     const items: HTMLElement[] = [];
     for (const row of rows) {
@@ -739,6 +749,7 @@ class ClientView {
       item.dataset.projectId = row.projectId;
       const agent = running.get(row.sessionId);
       item.dataset.running = String(agent !== undefined);
+      item.dataset.busy = String(agent?.busy === true);
       if (row.sessionId === activeSessionId) {
         item.dataset.active = "true";
       }
@@ -751,7 +762,9 @@ class ClientView {
       button.dataset.projectId = row.projectId;
       button.dataset.status = row.status;
       button.textContent = row.title;
-      button.title = agent === undefined ? `${row.title} · idle` : `${row.title} · ${agent} running`;
+      button.title = agent === undefined
+        ? `${row.title} · stopped`
+        : `${row.title} · ${agent.profile} ${agent.busy ? "working" : "waiting for input"}`;
       button.setAttribute(
         "aria-current",
         row.sessionId === activeSessionId ? "true" : "false",
@@ -764,7 +777,7 @@ class ClientView {
       if (agent !== undefined) {
         const meta = this.createElement("span");
         meta.className = "client-session-meta";
-        meta.textContent = `${agent} · running`;
+        meta.textContent = `${agent.profile} · ${agent.busy ? "working…" : "idle"}`;
         item.append(meta);
       }
       items.push(item);

@@ -288,8 +288,43 @@ select {
   70%, 100% { box-shadow: 0 0 0 0.3rem color-mix(in srgb, var(--ok) 0%, transparent); }
 }
 
+/* Running but idle: steady dot, the model waits for input. */
+.client-session[data-running="true"][data-busy="false"] .client-session-button::before {
+  animation: none;
+}
+.client-session[data-busy="false"] .client-session-meta { color: var(--muted); }
+
+/* Model working on a turn: accent dot with a spinning ring. */
+.client-session[data-busy="true"] .client-session-button::before {
+  background: var(--accent);
+  box-shadow: none;
+  animation: none;
+}
+.client-session[data-busy="true"] .client-session-button::after {
+  content: "";
+  position: absolute;
+  left: calc(0.55rem - 0.2rem);
+  top: calc(0.42rem + 0.65em);
+  width: 0.82rem;
+  height: 0.82rem;
+  box-sizing: border-box;
+  border-radius: 50%;
+  border: 1.5px solid transparent;
+  border-top-color: var(--accent);
+  border-right-color: var(--accent);
+  transform: translateY(-50%);
+  animation: session-busy 0.9s linear infinite;
+}
+.client-session[data-busy="true"] .client-session-meta { color: var(--accent); }
+
+@keyframes session-busy {
+  from { transform: translateY(-50%) rotate(0deg); }
+  to { transform: translateY(-50%) rotate(360deg); }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .client-session[data-running="true"] .client-session-button::before { animation: none; }
+  .client-session[data-busy="true"] .client-session-button::after { animation: none; }
 }
 
 .client-session-meta {
