@@ -97,6 +97,40 @@ function loadFold(): FoldState {
   }
 }
 
+/**
+ * Quotas belong to the CLI account, not to one session: two Claude sessions
+ * draw on the same 5h window. Rows are merged per profile and the freshest
+ * row that carries windows speaks for the agent.
+ */
+export interface AgentLimits {
+  readonly profile_id: string;
+  readonly session_ids: readonly string[];
+  readonly status: RunningCliLimits["status"];
+  readonly windows: readonly CliQuotaWindow[];
+  readonly updated_at: number | null;
+}
+
+export function groupByAgent(rows: readonly RunningCliLimits[]): AgentLimits[] {
+  const groups = new Map<string, RunningCliLimits[]>();
+  for (const row of rows) {
+    const list = groups.get(row.profile_id) ?? [];
+    list.push(row);
+    groups.set(row.profile_id, list);
+  }
+  return [...groups].map(([profile, list]) => {
+    const score = (row: RunningCliLimits): number =>
+      (row.windows.length > 0 ? 1e12 : 0) + (row.updated_at ?? 0);
+    const best = list.reduce((top, row) => (score(row) > score(top) ? row : top));
+    return {
+      profile_id: profile,
+      session_ids: list.map((row) => row.session_id),
+      status: best.status,
+      windows: best.windows,
+      updated_at: best.updated_at,
+    };
+  });
+}
+
 export class AgentLimitsSidebar {
   private readonly content: HTMLElement;
   private readonly summary: HTMLElement;
@@ -117,6 +151,7 @@ export class AgentLimitsSidebar {
     private readonly host: HTMLElement,
     private readonly client: WsClient,
     private readonly sessionTitle: (id: string) => string | undefined,
+    private readonly onRows: (rows: readonly RunningCliLimits[]) => void = () => {},
   ) {
     this.doc = host.ownerDocument;
     host.setAttribute("aria-label", "CLI limits");
@@ -126,7 +161,7 @@ export class AgentLimitsSidebar {
     this.toggle.type = "button";
     this.toggle.setAttribute("aria-controls", "agent-limits-body");
     const title = this.el("h2");
-    title.textContent = "CLI limits";
+    title.textContent = "Limits";
     this.summary = this.el("span", "agent-limits-summary");
     this.toggle.append(this.el("span", "agent-limits-chevron"), title);
     const flip = (): void => {
@@ -187,6 +222,7 @@ export class AgentLimitsSidebar {
       const rows = await this.client.request("pty.runningLimits", {}) as readonly RunningCliLimits[];
       if (this.disposed || this.client.state !== "open") return;
       this.rows = rows;
+      this.onRows(rows);
       this.redraw();
     } catch {
       if (!this.disposed && this.client.state === "open") this.message("Could not load CLI limits");
@@ -197,7 +233,7 @@ export class AgentLimitsSidebar {
 
   /** Re-render only when data, settings, fold state or the minute changes. */
   private redraw(): void {
-    const rows = this.rows;
+    const rows = groupByAgent(this.rows);
     this.host.dataset.collapsed = String(this.fold.all);
     this.toggle.setAttribute("aria-expanded", String(!this.fold.all));
     this.content.hidden = this.fold.all;
@@ -206,7 +242,7 @@ export class AgentLimitsSidebar {
       this.message("No running CLI agents");
       return;
     }
-    const titles = rows.map((row) => this.sessionTitle(row.session_id));
+    const titles = rows.map((row) => this.sessionsText(row));
     const minute = Math.floor(Date.now() / 60_000);
     const key = JSON.stringify([rows, titles, this.display, this.fold, minute]);
     if (key === this.rendered) return;
@@ -223,7 +259,13 @@ export class AgentLimitsSidebar {
   }
 
   /** Header line shown when the whole card is folded: the tightest window per agent. */
-  private renderSummary(rows: readonly RunningCliLimits[]): void {
+  private sessionsText(row: AgentLimits): string | undefined {
+    if (row.session_ids.length > 1) return `${row.session_ids.length} sessions`;
+    const id = row.session_ids[0];
+    return id === undefined ? undefined : this.sessionTitle(id);
+  }
+
+  private renderSummary(rows: readonly AgentLimits[]): void {
     const chips: HTMLElement[] = [];
     let top: LimitSeverity = "normal";
     for (const row of rows) {
@@ -246,11 +288,11 @@ export class AgentLimitsSidebar {
     return this.display.counter === "used" ? `${value}% used` : `${value}% left`;
   }
 
-  private renderAgent(row: RunningCliLimits, title: string | undefined): HTMLElement {
-    const folded = this.fold.agents.includes(row.session_id);
+  private renderAgent(row: AgentLimits, title: string | undefined): HTMLElement {
+    const folded = this.fold.agents.includes(row.profile_id);
     const agent = this.el("div", "agent-limit");
     const tight = worst(row.windows);
-    agent.dataset.severity = tight === undefined ? "normal" : severityOf(tight.used_percent, this.display);
+    agent.dataset.severity = tight === undefined ? "none" : severityOf(tight.used_percent, this.display);
     agent.dataset.folded = String(folded);
     agent.dataset.pulse = String(this.display.pulse);
 
@@ -259,11 +301,11 @@ export class AgentLimitsSidebar {
     head.setAttribute("aria-expanded", String(!folded));
     const name = this.el("strong");
     name.textContent = row.profile_id;
-    head.append(this.el("span", "agent-limits-chevron"), name);
+    head.append(this.el("span", "agent-limit-dot"), name);
     if (title) {
       const session = this.el("span", "agent-limit-session");
       session.textContent = title;
-      session.title = title;
+      session.title = row.session_ids.map((id) => this.sessionTitle(id) ?? id).join("\n");
       head.append(session);
     }
     if (folded && tight !== undefined) {
@@ -285,8 +327,8 @@ export class AgentLimitsSidebar {
     }
     head.addEventListener("click", () => {
       const agents = new Set(this.fold.agents);
-      if (agents.has(row.session_id)) agents.delete(row.session_id);
-      else agents.add(row.session_id);
+      if (agents.has(row.profile_id)) agents.delete(row.profile_id);
+      else agents.add(row.profile_id);
       this.fold.agents = [...agents];
       this.saveFold();
       this.redraw();
@@ -310,7 +352,7 @@ export class AgentLimitsSidebar {
     return agent;
   }
 
-  private renderWindow(row: RunningCliLimits, window: CliQuotaWindow): HTMLElement {
+  private renderWindow(row: AgentLimits, window: CliQuotaWindow): HTMLElement {
     const item = this.el("div", "agent-limit-window");
     const severity = severityOf(window.used_percent, this.display);
     item.dataset.severity = severity;
@@ -327,19 +369,18 @@ export class AgentLimitsSidebar {
     bar.setAttribute("aria-valuemax", "100");
     bar.setAttribute("aria-valuenow", String(shown(window, this.display.counter)));
     bar.setAttribute("aria-label", `${row.profile_id} ${window.label} ${this.display.counter}`);
-    item.append(label, value, bar);
+    const reset = this.el("time");
     if (window.resets_at !== null) {
       const date = new Date(window.resets_at * 1000);
       if (Number.isFinite(date.getTime())) {
-        const reset = this.el("time");
         reset.dateTime = date.toISOString();
-        reset.textContent = `Resets in ${duration(window.resets_at - Date.now() / 1000)}`;
+        reset.textContent = `resets in ${duration(window.resets_at - Date.now() / 1000)}`;
         reset.title = date.toLocaleString(undefined, {
           weekday: "short", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit",
         });
-        item.append(reset);
       }
     }
+    item.append(label, reset, value, bar);
     return item;
   }
 

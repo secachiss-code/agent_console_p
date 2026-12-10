@@ -758,7 +758,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_PATH);
   await page.waitForSelector('[data-role="connection"][data-state="ready"]');
   if (screenshots) await page.screenshot({ path: screenshots + "/setup-profile.png" });
   await installed.click();
-  await page.getByLabel("Session title").waitFor();
+  await page.getByRole("button", { name: "New session", exact: true }).first().waitFor();
   await page.waitForSelector('[data-role="connection"][data-state="ready"]');
   const project = await page.evaluate(async () => {
     const response = await fetch("/bootstrap");
@@ -782,7 +782,9 @@ const { chromium } = require(process.env.PLAYWRIGHT_PATH);
   }
   const connectionText = await page.locator('[data-role="connection"]').textContent();
   const connection = connectionText.replace("Connection: ", "");
+  await page.locator(".project-add").click();
   await page.getByLabel("Session title").fill("Smoke session");
+  if (screenshots) await page.screenshot({ path: screenshots + "/new-session.png" });
   await page.getByRole("button", { name: "Create session", exact: true }).click();
   await page.getByRole("button", { name: "Smoke session", exact: true }).waitFor();
   await page.reload();

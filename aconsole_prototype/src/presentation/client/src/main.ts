@@ -132,6 +132,9 @@ export class ClientApplication {
 
   private readonly agentLimits: AgentLimitsSidebar | null;
 
+  /** Session id → profile id of every CLI currently running in this project. */
+  private running: ReadonlyMap<string, string> = new Map();
+
   constructor(
     private readonly root: HTMLElement,
     bootstrap: ClientBootstrap,
@@ -164,7 +167,15 @@ export class ClientApplication {
     this.clientValue = new WsClient(normalized.url, clientOptions);
     this.agentLimits = bootstrap.setup === true && bootstrap.projectRoot
       ? new AgentLimitsSidebar(this.view.limitsHost, this.clientValue, (id) =>
-          this.storeValue.list(this.projectId).find((session) => session.sessionId === id)?.title)
+          this.storeValue.list(this.projectId).find((session) => session.sessionId === id)?.title,
+        (rows) => {
+          const next = new Map(rows.map((row) => [row.session_id, row.profile_id]));
+          const same = next.size === this.running.size &&
+            [...next].every(([id, profile]) => this.running.get(id) === profile);
+          if (same) return;
+          this.running = next;
+          this.renderSessions();
+        })
       : null;
 
     this.unsubscribeStore = this.storeValue.subscribe((): void => {
@@ -391,7 +402,7 @@ export class ClientApplication {
     const rows = this.storeValue.list(scope);
     const active =
       scope === this.projectId ? this.storeValue.activeSessionId : null;
-    this.view.renderSessions(rows, active);
+    this.view.renderSessions(rows, active, this.running);
   }
 
   private openWorkspace(projectId: string, sessionId: string): void {
@@ -450,9 +461,19 @@ class ClientView {
 
   private readonly documentValue: Document;
 
-  private readonly createHost: HTMLElement;
+  private readonly projectName: HTMLElement;
 
-  private readonly sidebar: HTMLElement;
+  private readonly projectPath: HTMLElement;
+
+  private readonly projectCount: HTMLElement;
+
+  private readonly addButton: HTMLButtonElement;
+
+  private readonly dialog: HTMLDialogElement;
+
+  private openDialogHandler: (() => void) | null = null;
+
+  private profileHandler: (() => void) | null = null;
 
   private selectHandler:
     | ((projectId: string, sessionId: string) => void)
@@ -483,31 +504,70 @@ class ClientView {
     this.detail.hidden = true;
 
     const sidebar = this.createElement("aside");
-    this.sidebar = this.createElement("div");
-    this.sidebar.className = "client-sidebar-content";
+    const content = this.createElement("div");
+    content.className = "client-sidebar-content";
     sidebar.className = "client-sidebar";
     sidebar.dataset.role = "sidebar";
     sidebar.setAttribute("aria-label", "Sessions");
 
-    const heading = this.createElement("h2");
-    heading.textContent = "Sessions";
+    const head = this.createElement("header");
+    head.className = "sidebar-head";
+    const brand = this.createElement("span");
+    brand.className = "sidebar-brand";
+    brand.textContent = "AConsole";
+    head.append(brand, this.status);
+
+    // The project is the parent row; its sessions hang under it.
+    const project = this.createElement("section");
+    project.className = "sidebar-project";
+    const row = this.createElement("div");
+    row.className = "project-row";
+    const icon = this.createElement("span");
+    icon.className = "project-icon";
+    icon.setAttribute("aria-hidden", "true");
+    const text = this.createElement("div");
+    text.className = "project-text";
+    this.projectName = this.createElement("strong");
+    this.projectName.className = "project-name";
+    this.projectName.textContent = "Sessions";
+    this.projectPath = this.createElement("span");
+    this.projectPath.className = "client-project-path";
+    this.projectPath.hidden = true;
+    text.append(this.projectName, this.projectPath);
+    this.projectCount = this.createElement("span");
+    this.projectCount.className = "project-count";
+    this.addButton = this.createElement("button");
+    this.addButton.type = "button";
+    this.addButton.className = "project-add";
+    this.addButton.title = "New session";
+    this.addButton.setAttribute("aria-label", "New session");
+    this.addButton.hidden = true;
+    this.addButton.addEventListener("click", () => { this.openDialogHandler?.(); });
+    row.append(icon, text, this.projectCount, this.addButton);
 
     this.list = this.createElement("ul");
     this.list.className = "client-session-list";
     this.list.dataset.role = "session-list";
+    project.append(row, this.list);
 
-    this.createHost = this.createElement("div");
-    this.createHost.dataset.role = "create-session";
     this.limitsHost = this.createElement("section");
     this.limitsHost.className = "client-sidebar-limits";
-    this.sidebar.append(heading, this.createHost, this.list);
-    sidebar.append(this.sidebar, this.limitsHost);
+    content.append(head, project);
+    sidebar.append(content, this.limitsHost);
 
     this.shellHost = this.createElement("div");
     this.shellHost.className = "client-shell";
     this.shellHost.dataset.role = "shell-host";
 
-    container.append(this.status, this.detail, sidebar, this.shellHost);
+    this.dialog = this.createElement("dialog");
+    this.dialog.className = "session-dialog";
+    this.dialog.dataset.role = "create-session";
+    this.dialog.setAttribute("aria-label", "New session");
+    this.dialog.addEventListener("click", (event) => {
+      if (event.target === this.dialog) this.closeDialog();
+    });
+
+    container.append(this.detail, sidebar, this.shellHost, this.dialog);
     root.append(container);
   }
 
@@ -519,25 +579,33 @@ class ClientView {
 
   showProject(projectRoot: string | null): void {
     if (projectRoot === null) return;
-    const root = this.createElement("p");
-    root.className = "client-project-path";
-    root.textContent = projectRoot;
-    this.sidebar.prepend(root);
+    const trimmed = projectRoot.replace(/\/+$/, "");
+    const cut = trimmed.lastIndexOf("/");
+    this.projectName.textContent = cut === -1 ? trimmed : trimmed.slice(cut + 1) || "/";
+    // The path is clipped from the left (rtl); the LRM keeps its slashes in place.
+    this.projectPath.textContent = `\u200e${cut <= 0 ? "/" : trimmed.slice(0, cut)}\u200e`;
+    this.projectPath.hidden = false;
+    this.projectName.parentElement?.setAttribute("title", projectRoot);
   }
 
+  /** "Add agent profile" lives inside the new-session dialog. */
   setProfileHandler(show: () => void): void {
-    const button = this.createElement("button");
-    button.type = "button";
-    button.className = "client-session-button";
-    button.textContent = "Add agent profile";
-    button.addEventListener("click", show);
-    this.sidebar.append(button);
+    this.profileHandler = show;
+    this.dialog.querySelector<HTMLElement>(".session-dialog-add")?.removeAttribute("hidden");
   }
 
   showEmptyWorkspace(): void {
-    const prompt = this.createElement("p");
+    const prompt = this.createElement("div");
     prompt.className = "workspace-empty";
-    prompt.textContent = "Create a session or select one from the sidebar.";
+    const title = this.createElement("strong");
+    title.textContent = "No session open";
+    const text = this.createElement("p");
+    text.textContent = "Create a session or select one from the sidebar.";
+    const button = this.createElement("button");
+    button.type = "button";
+    button.textContent = "New session";
+    button.addEventListener("click", () => { this.openDialogHandler?.(); });
+    prompt.append(title, text, button);
     this.shellHost.append(prompt);
   }
 
@@ -545,15 +613,45 @@ class ClientView {
     profiles: readonly string[],
     create: (title: string, profileId: string) => Promise<void>,
   ): void {
+    const form = this.createElement("form");
+    form.method = "dialog";
+    const heading = this.createElement("h2");
+    heading.textContent = "New session";
+    const where = this.createElement("p");
+    where.className = "session-dialog-where";
+    const addProfile = this.createElement("button");
+    addProfile.type = "button";
+    addProfile.className = "session-dialog-add";
+    addProfile.textContent = "+ Add agent profile";
+    addProfile.hidden = this.profileHandler === null;
+    addProfile.addEventListener("click", () => {
+      this.closeDialog();
+      this.profileHandler?.();
+    });
+    const cancel = this.createElement("button");
+    cancel.type = "button";
+    cancel.className = "session-dialog-cancel";
+    cancel.textContent = "Cancel";
+    cancel.addEventListener("click", () => { this.closeDialog(); });
+    const actions = this.createElement("div");
+    actions.className = "session-dialog-actions";
+
     if (profiles.length === 0) {
-      this.createHost.textContent = "Register an agent profile to create a session.";
+      const note = this.createElement("p");
+      note.textContent = "Register an agent profile to create a session.";
+      actions.append(cancel);
+      form.append(heading, note, addProfile, actions);
+      this.dialog.append(form);
+      this.enableDialog(where, () => cancel);
       return;
     }
-    const form = this.createElement("form");
+
     const titleLabel = this.createElement("label");
     titleLabel.textContent = "Session title";
     const title = this.createElement("input");
     title.required = true;
+    title.placeholder = "What is this session about?";
+    title.autocomplete = "off";
     titleLabel.append(title);
     const profileLabel = this.createElement("label");
     profileLabel.textContent = "Agent profile";
@@ -565,12 +663,17 @@ class ClientView {
       option.textContent = id;
       profile.append(option);
     }
+    const agentRow = this.createElement("div");
+    agentRow.className = "session-dialog-agent";
+    agentRow.append(profileLabel, addProfile);
     const submit = this.createElement("button");
     submit.type = "submit";
+    submit.className = "session-dialog-submit";
     submit.textContent = "Create session";
     const error = this.createElement("div");
     error.setAttribute("role", "alert");
-    form.append(titleLabel, profileLabel, submit, error);
+    actions.append(cancel, submit);
+    form.append(heading, where, titleLabel, agentRow, error, actions);
     form.addEventListener("submit", (event) => {
       event.preventDefault();
       if (submit.disabled || this.status.dataset.state !== "ready") {
@@ -578,17 +681,23 @@ class ClientView {
       }
       error.textContent = "";
       submit.disabled = true;
-      void create(title.value, profile.value).then(
-        () => { title.value = ""; },
+      void create(title.value.trim(), profile.value).then(
+        () => { title.value = ""; this.closeDialog(); },
         (cause: unknown) => { error.textContent = messageOf(cause); },
       ).finally(() => { submit.disabled = false; });
     });
-    this.createHost.append(form);
+    this.dialog.append(form);
+    this.enableDialog(where, () => title);
   }
 
   setConnection(state: ClientConnectionState, error: string | null): void {
     this.status.dataset.state = state;
-    this.status.textContent = `Connection: ${CONNECTION_LABELS[state]}`;
+    const prefix = this.createElement("span");
+    prefix.className = "sr-only";
+    prefix.textContent = "Connection: ";
+    const label = this.createElement("span");
+    label.textContent = CONNECTION_LABELS[state];
+    this.status.replaceChildren(prefix, label);
     this.detail.textContent = error ?? "";
     this.detail.hidden = error === null;
     if (error !== null) {
@@ -601,6 +710,7 @@ class ClientView {
   renderSessions(
     rows: readonly SessionRecord[],
     activeSessionId: string | null,
+    running: ReadonlyMap<string, string> = new Map(),
   ): void {
     const items: HTMLElement[] = [];
     for (const row of rows) {
@@ -608,6 +718,8 @@ class ClientView {
       item.className = "client-session";
       item.dataset.sessionId = row.sessionId;
       item.dataset.projectId = row.projectId;
+      const agent = running.get(row.sessionId);
+      item.dataset.running = String(agent !== undefined);
       if (row.sessionId === activeSessionId) {
         item.dataset.active = "true";
       }
@@ -620,6 +732,7 @@ class ClientView {
       button.dataset.projectId = row.projectId;
       button.dataset.status = row.status;
       button.textContent = row.title;
+      button.title = agent === undefined ? `${row.title} · idle` : `${row.title} · ${agent} running`;
       button.setAttribute(
         "aria-current",
         row.sessionId === activeSessionId ? "true" : "false",
@@ -629,12 +742,19 @@ class ClientView {
       });
 
       item.append(button);
+      if (agent !== undefined) {
+        const meta = this.createElement("span");
+        meta.className = "client-session-meta";
+        meta.textContent = `${agent} · running`;
+        item.append(meta);
+      }
       items.push(item);
     }
+    this.projectCount.textContent = rows.length === 0 ? "" : String(rows.length);
     if (items.length === 0) {
       const empty = this.createElement("li");
       empty.className = "client-empty";
-      empty.textContent = "No sessions";
+      empty.textContent = "No sessions yet";
       items.push(empty);
     }
     this.list.replaceChildren(...items);
@@ -642,7 +762,27 @@ class ClientView {
 
   dispose(): void {
     this.selectHandler = null;
+    this.openDialogHandler = null;
+    this.profileHandler = null;
     this.root.replaceChildren();
+  }
+
+  private enableDialog(where: HTMLElement, focus: () => HTMLElement): void {
+    this.addButton.hidden = false;
+    this.openDialogHandler = (): void => {
+      where.textContent = `in ${this.projectName.textContent}`;
+      if (typeof this.dialog.showModal === "function") {
+        if (!this.dialog.open) this.dialog.showModal();
+      } else {
+        this.dialog.setAttribute("open", "");
+      }
+      focus().focus();
+    };
+  }
+
+  private closeDialog(): void {
+    if (typeof this.dialog.close === "function") this.dialog.close();
+    else this.dialog.removeAttribute("open");
   }
 
   private createElement<K extends keyof HTMLElementTagNameMap>(
