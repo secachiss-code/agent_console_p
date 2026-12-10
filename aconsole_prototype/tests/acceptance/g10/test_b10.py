@@ -93,7 +93,7 @@ def test_npm_ci_reproduces_the_lockfile_and_exposes_runners() -> None:
     manifest = msgspec.json.decode((_CLIENT / "package.json").read_bytes(), type=_Manifest)
     lock = msgspec.json.decode((_CLIENT / "package-lock.json").read_bytes(), type=_Lockfile)
     assert lock.name == manifest.name == "aconsole-presentation"
-    assert lock.version == manifest.version == "0.2.5"
+    assert lock.version == manifest.version == "0.2.6"
     assert lock.lockfileVersion == 3
     root = lock.packages[""]
     assert root.name == "aconsole-presentation"
