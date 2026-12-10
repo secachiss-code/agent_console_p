@@ -23,3 +23,4 @@ class RunningCliLimits(msgspec.Struct, frozen=True):
     profile_id: str
     status: CliLimitStatus
     windows: tuple[CliQuotaWindow, ...]
+    updated_at: int | None
