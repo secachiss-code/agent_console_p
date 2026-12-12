@@ -36,3 +36,16 @@ def test_launch_helpers() -> None:
     args = codex_hook_args()
     assert args[0] == "-c" and args[1].startswith("hooks.PreToolUse=[{matcher=")
     assert "aconsole-approval-hook" in args[3]
+
+
+def test_working_folder_and_unknown_shapes() -> None:
+    inner = from_hook("codex", {"tool_name": "shell", "cwd": "/p/src", "tool_input": {
+        "command": ["bash", "-lc", "ls .."]}}, "/p")
+    assert (inner.command, inner.cwd, inner.recognized) == ("ls ..", "/p/src", True)
+    empty = from_hook("codex", {"tool_name": "shell", "tool_input": {"script": "ls"}}, "/p")
+    assert not empty.recognized and empty.cwd == "/p"
+    assert not from_hook("claude", {"tool_name": "New"}, "/p").recognized
+    free = from_hook("claude", {"tool_name": "Bash", "tool_input": {
+        "command": "ls", "dangerouslyDisableSandbox": True}}, "/p")
+    assert free.escalated
+    assert from_hook("claude", {"tool_name": "TodoWrite", "tool_input": {}}, "/p").internal

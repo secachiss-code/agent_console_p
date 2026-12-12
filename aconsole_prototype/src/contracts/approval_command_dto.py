@@ -24,6 +24,8 @@ class ApprovalSettingsParams(msgspec.Struct, frozen=True, kw_only=True,
     auto_edit: bool
     auto_safe_shell: bool
     agents: dict[str, bool]
+    risk_threshold: str = "low"
+    """Mode ``risk`` allows up to this level: ``low`` or ``medium``."""
 
 
 class ApprovalRuleParams(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):

@@ -3,9 +3,16 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 
 from domain.policies.approval_dto import ToolRequest
+from domain.policies.approval_enums import RiskLevel
+
+type Decision = tuple[str, str]
+"""``allow``, ``deny``, ``ask`` or ``none`` (the CLI decides), and the reason."""
+type Deliver = Callable[[str], Awaitable[bool]]
+"""Send ``allow`` or ``deny`` to the CLI; True when the CLI confirmed it."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -20,17 +27,39 @@ class AgentLaunch:
 
 
 @dataclass(slots=True)
+class Coverage:
+    """Whether AConsole sees the permission requests of one session's CLI."""
+
+    project_id: str
+    session_id: str
+    agent: str
+    state: str
+    """``active``, ``partial``, ``lost`` or ``unavailable``."""
+    detail: str = ""
+
+
+@dataclass(slots=True)
 class ApprovalCard:
     """A request that waits for a person in the browser."""
 
     id: str
     launch: AgentLaunch
     request: ToolRequest
+    phase: str
     reason: str
+    level: RiskLevel | None
     suggestion: str
     created_ms: int
     expires_ms: int
-    future: asyncio.Future[str] = field(repr=False)
+    native: bool
+    """True when the CLI is sure to ask in its own terminal if AConsole steps back."""
+    on_timeout: str
+    """``none`` (hand over to the terminal) or ``deny``."""
+    future: asyncio.Future[Decision] = field(repr=False)
+    deliver: Deliver | None = field(default=None, repr=False)
+    answering: bool = False
+    gone: bool = False
+    """The CLI stopped waiting while an answer was on its way."""
 
     def wire(self) -> dict[str, object]:
         return {
@@ -38,7 +67,8 @@ class ApprovalCard:
             "tool": self.request.tool, "kind": self.request.kind.value,
             "summary": self.request.summary, "command": self.request.command,
             "paths": list(self.request.paths), "detail": self.request.detail,
-            "reason": self.reason, "suggestion": self.suggestion,
+            "cwd": self.request.cwd, "reason": self.reason, "level": self.level,
+            "suggestion": self.suggestion, "native": self.native,
             "created_ms": self.created_ms, "expires_ms": self.expires_ms,
         }
 
@@ -54,8 +84,9 @@ class DecisionEntry:
     decision: str
     by: str
     reason: str
+    level: RiskLevel | None = None
 
     def wire(self) -> dict[str, object]:
         return {"at_ms": self.at_ms, "agent": self.agent, "session_id": self.session_id,
                 "summary": self.summary[:300], "decision": self.decision, "by": self.by,
-                "reason": self.reason}
+                "reason": self.reason, "level": self.level}

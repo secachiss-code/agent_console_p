@@ -1,4 +1,5 @@
 import type { WsClient } from "../transport/ws_client";
+import { LEVEL_NAMES } from "./approval_panel";
 
 interface ApprovalSettings {
   enabled: boolean;
@@ -9,6 +10,7 @@ interface ApprovalSettings {
   auto_edit: boolean;
   auto_safe_shell: boolean;
   agents: Record<string, boolean>;
+  risk_threshold: string;
 }
 
 interface ApprovalRule {
@@ -27,6 +29,7 @@ interface LogEntry {
   readonly decision: string;
   readonly by: string;
   readonly reason: string;
+  readonly level: string | null;
 }
 
 interface ApprovalConfig {
@@ -44,6 +47,9 @@ const MODES = [
   ["manual", "Manual", "Every question the CLI asks goes to a card. Rules can only deny."],
   ["auto", "Automatic", "Rules and presets answer; anything else goes to a card."],
   ["autonomous", "Unattended", "Rules and presets answer; anything else is denied with a reason."],
+  ["allow", "Разрешать по умолчанию", "Без правила действие разрешается, если встроенная проверка не требует вопроса."],
+  ["deny", "Запрещать по умолчанию", "Без правила действие отклоняется без карточки. Правила Allow, Deny и Ask действуют."],
+  ["risk", "По критичности", "Без правила разрешаются действия до выбранного порога, об остальных AConsole спросит."],
 ] as const;
 const SECTIONS = [["actions", "Agent actions"], ["rules", "Rules"], ["log", "Decision log"]] as const;
 
@@ -153,10 +159,17 @@ export class SettingsMenu {
       input.type = "radio";
       input.name = "approval-mode";
       input.checked = value.mode === id;
-      input.addEventListener("change", () => { value.mode = id; save(); });
+      input.addEventListener("change", () => { value.mode = id; showMode(); save(); });
       row.append(input, this.text("span", label), this.text("small", hint));
       return row;
     }));
+    const threshold = this.select([["low", "Низкий"], ["medium", "Низкий и средний"]]);
+    threshold.value = value.risk_threshold;
+    threshold.addEventListener("change", () => { value.risk_threshold = threshold.value; save(); });
+    const thresholdRow = this.labelled("Разрешать без вопроса", threshold);
+    const levels = this.text("small", "Низкий: чтение внутри проекта. Средний: правки известных файлов " +
+      "внутри проекта. Высокий: сеть, запуск программ и всё, что нельзя точно определить.", "settings-hint");
+    modes.append(thresholdRow, levels);
     const presets = this.group("Allow without asking", [
       this.check("Reading files inside the project", value.auto_read,
         (on) => { value.auto_read = on; save(); }),
@@ -165,6 +178,11 @@ export class SettingsMenu {
       this.check("Read-only shell commands (ls, cat, grep, git status, git diff…)",
         value.auto_safe_shell, (on) => { value.auto_safe_shell = on; save(); }),
     ]);
+    const showMode = (): void => {
+      thresholdRow.hidden = levels.hidden = value.mode !== "risk";
+      presets.hidden = !["manual", "auto", "autonomous"].includes(value.mode);
+    };
+    showMode();
     const timeout = this.el("input");
     timeout.type = "number";
     timeout.min = "10";
@@ -254,7 +272,8 @@ export class SettingsMenu {
       const time = new Date(entry.at_ms).toLocaleTimeString();
       const decision = entry.decision === "none" ? "to terminal" : entry.decision;
       item.append(this.text("span", `${time} · ${AGENT_NAMES[entry.agent] ?? entry.agent} · ` +
-        `${decision} by ${entry.by}`, "settings-log-meta"),
+        `${decision} by ${entry.by}` + (entry.level === null ? "" :
+          ` · ${(LEVEL_NAMES[entry.level] ?? entry.level).toLowerCase()}`), "settings-log-meta"),
       this.text("code", entry.summary), this.text("small", entry.reason));
       list.append(item);
     }

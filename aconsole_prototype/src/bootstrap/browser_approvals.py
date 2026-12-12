@@ -1,30 +1,34 @@
-"""Answer CLI permission requests by policy, or by a person through a browser card.
+"""Answer CLI permission requests by policy, or by a person in the browser.
 
 ``decide`` is the single decision point for every CLI: hooks of Claude Code and
 Codex reach it over loopback HTTP, OpenCode requests through a watcher. Phase
-``pre`` runs before every tool call and never waits; phase ``permission`` runs
-when the CLI would ask its own question and may open a card.
+``pre`` runs before every tool call, phase ``permission`` when the CLI would ask
+its own question. The modes with a default answer settle everything in ``pre``,
+so the result does not depend on whether the CLI happens to ask. Codex cannot
+be told to ask, so there its early hook waits for the person.
 """
 
 from __future__ import annotations
 
-import asyncio
 import secrets
 import time
-from collections import deque
 from collections.abc import Callable
+from dataclasses import replace
 from typing import final
 
-from bootstrap.approval_card_dto import AgentLaunch, ApprovalCard, DecisionEntry
+from bootstrap.approval_card_dto import AgentLaunch, ApprovalCard, Coverage, Decision, Deliver
+from bootstrap.approval_queue import ApprovalQueue
 from bootstrap.settings_lease import SettingsLease
 from core.tools.json_text_parser import JsonValue
-from domain.policies.approval_dto import ApprovalRule, RequestContext, ToolRequest
+from domain.policies.approval_dto import ApprovalRule, RequestContext, ToolRequest, Verdict
 from domain.policies.approval_enums import ApprovalMode, Effect
-from domain.policies.approval_policy import evaluate, suggest_pattern
+from domain.policies.approval_modes import DEFAULT_MODES
+from domain.policies.approval_policy import evaluate
+from infrastructure.agents.approval_request_reader import from_hook
 from infrastructure.persistence.approval_config_store import load_rules, load_settings
 
-type Decision = tuple[str, str]
 _NONE: Decision = ("none", "")
+_GRANT_S = 60.0
 
 
 @final
@@ -34,29 +38,44 @@ class BrowserApprovals:
         self.settings = load_settings(settings.connection)
         self.rules: tuple[ApprovalRule, ...] = load_rules(settings.connection)
         self.launches: dict[str, AgentLaunch] = {}
-        self.cards: dict[str, ApprovalCard] = {}
-        self.log: deque[DecisionEntry] = deque(maxlen=300)
+        self.coverage: dict[str, Coverage] = {}
+        self.queue = ApprovalQueue()
         self.port: Callable[[], int | None] = lambda: None
+        self._grants: dict[tuple[str, ToolRequest], float] = {}
 
     @property
     def url(self) -> str:
         port = self.port()
         return f"http://127.0.0.1:{port}/hooks/approval" if port else ""
 
+    @property
+    def strict(self) -> bool:
+        return self.settings.mode in DEFAULT_MODES
+
     def register(self, project_id: str, session_id: str, agent: str, root: str) -> AgentLaunch:
         launch = AgentLaunch(secrets.token_urlsafe(24), project_id, session_id, agent, root)
         self.launches[launch.token] = launch
+        self.cover(project_id, session_id, agent, "active")
         return launch
 
+    def cover(self, project_id: str, session_id: str, agent: str, state: str,
+              detail: str = "") -> None:
+        fresh = Coverage(project_id, session_id, agent, state, detail)
+        if self.coverage.get(session_id) != fresh:
+            self.coverage[session_id] = fresh
+            _ = self.queue.notify(project_id)
+
     def forget(self, launch: AgentLaunch) -> None:
-        _ = self.launches.pop(launch.token, None)
-        for card in tuple(self.cards.values()):
+        """The CLI is gone: release its requests. An early hook must not run the tool."""
+        if self.launches.pop(launch.token, None) is None:
+            return
+        for card in tuple(self.queue.cards.values()):
             if card.launch is launch:
-                self.close_card(card, "none")
+                answer = "none" if card.native else "deny"
+                _ = self.queue.settle(card, (answer, "The agent was stopped"), "stopped")
+        self._grants = {key: end for key, end in self._grants.items() if key[0] != launch.token}
 
     async def hook(self, token: str, document: dict[str, JsonValue]) -> dict[str, str]:
-        from infrastructure.agents.approval_request_reader import from_hook
-
         launch = self.launches.get(token)
         payload = document.get("payload")
         phase = document.get("phase")
@@ -64,76 +83,69 @@ class BrowserApprovals:
             return {"decision": "none"}
         request = from_hook(launch.agent, payload, launch.root)
         decision, reason = await self.decide(launch, request, str(phase))
+        if decision == "allow" and phase == "pre" and launch.agent == "codex":
+            # Codex has no early "allow": silence lets the call go on.
+            return {"decision": "none"}
         return {"decision": decision, "reason": reason}
 
-    async def decide(self, launch: AgentLaunch, request: ToolRequest, phase: str) -> Decision:
+    async def decide(self, launch: AgentLaunch, request: ToolRequest, phase: str,
+                     deliver: Deliver | None = None) -> Decision:
+        outcome = self._outcome(launch, request, phase)
+        if not isinstance(outcome, Verdict):
+            decision, by, verdict = outcome
+            if by:
+                _ = self.queue.record(launch, request, decision, by, verdict.level)
+            return decision
+        native = phase == "permission"
+        key = (launch.token, replace(request, tool=""))
+        if native and self._grants.pop(key, 0.0) > time.monotonic():
+            return self.queue.record(launch, request, ("allow", "Allowed a moment ago"),
+                                     "person", outcome.level)
+        answer = await self.queue.ask(
+            launch, request, outcome, phase, native=native, deliver=deliver,
+            timeout_s=max(10, min(self.settings.timeout_s, 840)),
+            on_timeout=self.settings.on_timeout)
+        if not native and answer[0] == "allow":
+            self._grants[key] = time.monotonic() + _GRANT_S
+        return answer
+
+    def _outcome(self, launch: AgentLaunch, request: ToolRequest, phase: str,
+                 ) -> Verdict | tuple[Decision, str, Verdict]:
+        """A final answer with its source (empty: not logged), or a verdict for a person."""
         settings = self.settings
         if not settings.covers(launch.agent):
-            return _NONE
+            return _NONE, "", Verdict(None)
         context = RequestContext(launch.root, launch.project_id, launch.session_id)
         verdict = evaluate(request, context, settings, self.rules)
+        pre, codex = phase == "pre", launch.agent == "codex"
+        if pre and self.strict and request.internal and not verdict.source.startswith("rule:"):
+            return _NONE, "", verdict
         if verdict.effect is Effect.DENY:
-            return self._logged(launch, request, ("deny", verdict.reason), verdict.source)
+            return ("deny", verdict.reason), verdict.source, verdict
         if verdict.effect is Effect.ALLOW:
-            if phase == "pre" and launch.agent == "codex":
-                return _NONE
-            return self._logged(launch, request, ("allow", verdict.reason), verdict.source)
-        if phase == "pre":
+            if pre and codex and not self.strict:
+                return _NONE, "", verdict
+            return ("allow", verdict.reason), verdict.source, verdict
+        if pre and self.strict and codex:
+            return verdict
+        if pre:
             ask = verdict.effect is Effect.ASK and launch.agent == "claude"
-            return ("ask", verdict.reason) if ask else _NONE
+            return (("ask", verdict.reason) if ask else _NONE), "", verdict
         if settings.mode is ApprovalMode.AUTONOMOUS:
             reason = verdict.reason or "No AConsole rule allows this action"
-            return self._logged(launch, request, ("deny", f"{reason}; running unattended"),
-                                "mode")
-        return await self._ask_person(launch, request, verdict.reason)
+            return ("deny", f"{reason}; running unattended"), "mode", verdict
+        return verdict
 
-    async def _ask_person(self, launch: AgentLaunch, request: ToolRequest, why: str,
-                          ) -> Decision:
-        now = int(time.time() * 1000)
-        timeout_s = max(10, min(self.settings.timeout_s, 840))
-        card = ApprovalCard(
-            id=secrets.token_hex(8), launch=launch, request=request,
-            reason=why, suggestion=suggest_pattern(request, launch.root), created_ms=now,
-            expires_ms=now + timeout_s * 1000,
-            future=asyncio.get_running_loop().create_future(),
-        )
-        self.cards[card.id] = card
-        try:
-            answer = await asyncio.wait_for(asyncio.shield(card.future), timeout_s)
-        except TimeoutError:
-            answer = "deny" if self.settings.on_timeout == "deny" else "none"
-            self.close_card(card, answer)
-            reason = f"No answer in {timeout_s} s"
-            return self._logged(launch, request, (answer, reason), "timeout")
-        except asyncio.CancelledError:
-            _ = self._logged(launch, request, ("none", "Answered in the terminal"), "terminal")
-            raise
-        finally:
-            _ = self.cards.pop(card.id, None)
-        return (answer, "Denied in AConsole" if answer == "deny" else "")
-
-    def close_card(self, card: ApprovalCard, answer: str) -> None:
-        _ = self.cards.pop(card.id, None)
-        if not card.future.done():
-            card.future.set_result(answer)
-
-    def recheck_cards(self) -> None:
-        """Settle open cards that a new rule now covers."""
-        for card in tuple(self.cards.values()):
-            launch = card.launch
-            context = RequestContext(launch.root, launch.project_id, launch.session_id)
-            verdict = evaluate(card.request, context, self.settings, self.rules)
-            if verdict.effect in (Effect.ALLOW, Effect.DENY):
-                effect = str(verdict.effect)
-                _ = self._logged(launch, card.request, (effect, verdict.reason), verdict.source)
-                self.close_card(card, effect)
-
-    def _logged(self, launch: AgentLaunch, request: ToolRequest, decision: Decision,
-                by: str) -> Decision:
-        self.log.appendleft(DecisionEntry(
-            int(time.time() * 1000), launch.agent, launch.session_id, request.summary,
-            decision[0], by, decision[1]))
-        return decision
-
-    def record(self, card: ApprovalCard, answer: str, by: str) -> None:
-        _ = self._logged(card.launch, card.request, (answer, ""), by)
+    def recheck(self, skip: ApprovalCard | None = None) -> None:
+        """Put every open request through the policy again after a change of rules or mode."""
+        for card in tuple(self.queue.cards.values()):
+            if card is skip or card.answering:
+                continue
+            outcome = self._outcome(card.launch, card.request, card.phase)
+            if isinstance(outcome, Verdict):
+                card.reason = outcome.reason or card.reason
+                card.level = outcome.level
+            else:
+                _ = self.queue.settle(card, outcome[0], outcome[1] or "settings")
+        for project in {launch.project_id for launch in self.launches.values()}:
+            _ = self.queue.notify(project)

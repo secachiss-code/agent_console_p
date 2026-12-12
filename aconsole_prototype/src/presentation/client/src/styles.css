@@ -84,7 +84,6 @@ select {
 }
 
 .client-shell {
-  grid-row: 2;
   min-width: 0;
   min-height: 0;
   overflow: auto;
@@ -982,7 +981,7 @@ select {
     border-right: 0;
     border-bottom: 1px solid var(--line);
   }
-  .client-shell { grid-row: 3; }
+  .client-main { grid-row: 3; }
 }
 
 .shell {
@@ -1325,6 +1324,8 @@ select {
 .settings-group { display: grid; gap: 0.4rem; margin: 0; padding: 0.6rem 0.8rem; border: 1px solid var(--line); border-radius: 0.55rem; }
 .settings-group legend { padding: 0 0.3rem; color: var(--muted); font-size: 0.78rem; }
 .settings-check, .settings-radio { display: flex; align-items: baseline; gap: 0.5rem; font-size: 0.88rem; }
+.settings-field[hidden], .settings-hint[hidden], .settings-group[hidden] { display: none; }
+.settings-radio span { flex: 0 0 auto; }
 .settings-radio small { color: var(--muted); font-size: 0.76rem; }
 .settings-field { display: flex; align-items: center; justify-content: space-between; gap: 0.8rem; font-size: 0.88rem; }
 .settings-guard { margin: 0; color: var(--muted); font-size: 0.8rem; }
@@ -1352,37 +1353,78 @@ select {
 .settings-log small, .settings-log-meta { color: var(--muted); font-size: 0.75rem; }
 .settings-status { margin: 0; padding: 0.4rem 1.1rem 0.7rem; color: var(--muted); font-size: 0.78rem; min-height: 1.2rem; }
 
-/* Approval cards */
-.approval-cards {
-  position: fixed; right: 1rem; bottom: 1rem; z-index: 20;
-  display: grid; gap: 0.6rem; width: min(92vw, 27rem); max-height: 80vh; overflow: auto;
+/* The permission request under the workspace */
+.client-main {
+  grid-row: 2; min-width: 0; min-height: 0;
+  display: flex; flex-direction: column;
 }
-.approval-cards[hidden] { display: none; }
-.approval-card {
-  display: grid; gap: 0.45rem; padding: 0.8rem 0.9rem;
+.client-main > .client-shell { flex: 1 1 auto; }
+.client-approval { flex: 0 0 auto; display: flex; justify-content: center; min-width: 0; }
+.client-approval:not(:has(.approval-panel:not([hidden]))) { display: none; }
+.approval-panel {
+  display: flex; flex-direction: column; gap: 0.5rem;
+  width: min(100%, 52rem); max-height: 45dvh; margin: 0.6rem; padding: 0.7rem 0.85rem;
   border: 1px solid var(--warn); border-radius: 0.7rem; background: var(--panel);
-  box-shadow: 0 1rem 2.5rem rgb(0 0 0 / 45%);
 }
-.approval-card-head { display: flex; justify-content: space-between; gap: 0.5rem; }
-.approval-card-who { padding: 0; border: 0; background: transparent; color: var(--text); font-weight: 600; cursor: pointer; text-align: left; }
-.approval-card-timer { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 0.8rem; }
-.approval-card-tool, .approval-card-reason { margin: 0; color: var(--muted); font-size: 0.78rem; }
-.approval-card-reason { color: var(--warn); }
-.approval-card-summary {
-  margin: 0; padding: 0.45rem 0.55rem; max-height: 9rem; overflow: auto;
-  border-radius: 0.4rem; background: var(--bg); white-space: pre-wrap; word-break: break-all; font-size: 0.8rem;
+.approval-panel[hidden] { display: none; }
+.approval-panel :is(button, select, input, summary, pre):focus-visible, .approval-panel:focus-visible,
+.client-session-wait:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 2px;
 }
-.approval-card-remember { display: grid; grid-template-columns: auto 1fr; gap: 0.4rem; }
-.approval-card-remember select, .approval-card-remember input {
-  padding: 0.3rem 0.45rem; border: 1px solid var(--line); border-radius: 0.4rem; background: var(--bg); color: var(--text); font-size: 0.8rem;
+.approval-panel-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.6rem; font-size: 0.82rem; }
+.approval-panel-who {
+  max-width: 100%; padding: 0; border: 0; background: transparent; color: var(--text);
+  font-size: 0.92rem; font-weight: 600; text-align: left; cursor: pointer;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.approval-card-actions { display: flex; justify-content: flex-end; gap: 0.4rem; }
-.approval-card-actions button {
+.approval-panel-who:hover { text-decoration: underline; }
+.approval-panel-agent { color: var(--muted); }
+.approval-panel-level { padding: 0.05rem 0.45rem; border: 1px solid currentcolor; border-radius: 1rem; color: var(--error); font-size: 0.74rem; }
+.approval-panel[data-level="medium"] .approval-panel-level { color: var(--warn); }
+.approval-panel[data-level="low"] .approval-panel-level { color: var(--ok); }
+.approval-panel-timer { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
+.approval-panel-walker { display: inline-flex; align-items: center; gap: 0.35rem; color: var(--muted); }
+.approval-panel-walker button { width: 1.6rem; height: 1.6rem; padding: 0; border: 1px solid var(--line); border-radius: 0.4rem; background: var(--panel-strong); color: var(--text); cursor: pointer; }
+.approval-panel-summary {
+  flex: 0 1 auto; min-height: 2.1rem; max-height: 10rem; margin: 0; padding: 0.45rem 0.55rem; overflow: auto;
+  border-radius: 0.4rem; background: var(--bg); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.82rem;
+}
+.approval-panel-reason, .approval-panel-error { margin: 0; color: var(--muted); font-size: 0.8rem; overflow-wrap: anywhere; }
+.approval-panel-error { color: var(--error); }
+.approval-panel-error:empty { display: none; }
+.approval-panel-foot { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 0.5rem; }
+.approval-panel-remember { min-width: 0; color: var(--muted); font-size: 0.8rem; }
+.approval-panel-remember summary { cursor: pointer; }
+.approval-panel-remember :is(select, input) {
+  max-width: 100%; margin-top: 0.35rem; padding: 0.3rem 0.45rem; border: 1px solid var(--line);
+  border-radius: 0.4rem; background: var(--bg); color: var(--text); font-size: 0.8rem;
+}
+.approval-panel-remember select { margin-right: 0.35rem; }
+.approval-panel-actions { display: flex; gap: 0.4rem; margin-left: auto; }
+.approval-panel-actions button {
   padding: 0.4rem 0.8rem; border: 1px solid var(--line); border-radius: 0.4rem;
-  background: var(--panel-strong); color: var(--text); cursor: pointer;
+  background: var(--panel-strong); color: var(--text); font-size: 0.86rem; cursor: pointer;
 }
-.approval-card-actions .approval-allow { border-color: transparent; background: var(--ok); color: var(--bg); font-weight: 600; }
-.approval-card-actions .approval-deny { border-color: var(--error); color: var(--error); }
+.approval-panel-actions button:disabled { opacity: 0.5; cursor: default; }
+.approval-panel-actions .approval-allow { border-color: transparent; background: var(--ok); color: var(--bg); font-weight: 600; }
+.approval-panel-actions .approval-deny { border-color: var(--error); color: var(--error); }
+
+/* A session whose agent waits for a permission */
+.client-session[data-waiting="true"] .client-session-button { padding-bottom: 1.4rem; }
+.client-session[data-waiting="true"] .client-session-button::before { border-color: var(--warn); background: var(--warn); animation: none; }
+.client-session[data-waiting="true"] .client-session-button::after { display: none; }
+.client-session-wait {
+  position: absolute; left: 1.45rem; right: 0.55rem; bottom: 0.38rem; line-height: 1.2;
+  padding: 0; border: 0; background: transparent; color: var(--warn);
+  font-size: 0.72rem; font-weight: 600; text-align: left; cursor: pointer;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.client-session-wait::before { content: "⚠ "; }
+.client-session-wait:hover { text-decoration: underline; }
+.client-session-cover { margin-left: 0.4rem; pointer-events: auto; }
+.client-session-cover::before { content: "⛨"; color: var(--ok); }
+.client-session-cover:is([data-state="partial"], [data-state="lost"])::before { color: var(--warn); }
+.client-session-cover:is([data-state="unavailable"], [data-state="off"])::before { content: "⛨\0338"; color: var(--muted); }
 
 /* ==== skins ===============================================================
  * panels: one flat surface, areas split by hairlines, content edge to edge.
@@ -1420,9 +1462,13 @@ select {
 .client[data-skin="cards"] .sidebar-head { border-radius: 0.9rem 0.9rem 0 0; }
 .client[data-skin="cards"] .client-sidebar-limits { overflow: hidden; }
 .client[data-skin="cards"] .client-shell { padding: 0; }
+.client[data-skin="cards"] .approval-panel { margin: 0.7rem 0 0; border-radius: 0.9rem; }
 .client[data-skin="cards"] .shell-panels { box-shadow: 0 0.4rem 1.4rem rgb(0 0 0 / 22%); }
 .client[data-skin="cards"] .client-connection-detail { border-radius: 0.6rem; }
 
 @media (max-width: 560px) {
   .client[data-skin="cards"] .client-sidebar { max-height: 40dvh; }
+  .client-main { grid-row: 3; }
+  .approval-panel { margin: 0.4rem; padding: 0.5rem 0.6rem; max-height: 38dvh; }
+  .approval-panel-summary { max-height: 5.5rem; }
 }

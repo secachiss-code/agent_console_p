@@ -1,4 +1,5 @@
 import { CreateSessionPresenter } from "./presenters/create_session_presenter";
+import { ApprovalQueue, type ApprovalCoverage } from "./store/approval_queue";
 import { SessionStore, type SessionRecord } from "./store/session_store";
 import {
   WsClient,
@@ -7,7 +8,7 @@ import {
 } from "./transport/ws_client";
 import { SessionTerminalView } from "./views/session_terminal_view";
 import { AgentLimitsSidebar } from "./views/agent_limits_sidebar";
-import { ApprovalCards } from "./views/approval_cards";
+import { ApprovalPanel } from "./views/approval_panel";
 import { SettingsMenu } from "./views/settings_menu";
 import { liveWorkspacePanels } from "./views/live_workspace_panels";
 import { ShellView } from "./views/shell_view";
@@ -20,6 +21,22 @@ export interface RunningAgent {
   readonly profile: string;
   readonly busy: boolean;
 }
+
+/** What a session row needs to know besides its record. */
+export interface SessionActivity {
+  readonly running: ReadonlyMap<string, RunningAgent>;
+  /** Requests of the session that wait for a person. */
+  readonly waiting: (sessionId: string) => number;
+  readonly coverage: (sessionId: string) => ApprovalCoverage | undefined;
+}
+
+const COVERAGE_TEXT: Readonly<Record<string, string>> = {
+  active: "Разрешения под контролем AConsole",
+  partial: "Разрешения контролируются частично",
+  lost: "Нет связи с агентом, разрешения не контролируются",
+  unavailable: "AConsole не контролирует разрешения этого агента",
+  off: "Контроль разрешений выключен в настройках",
+};
 
 /** The visible state of the browser's connection to the E0 daemon. */
 export type ClientConnectionState = "connecting" | "ready" | "error" | "disposed";
@@ -141,7 +158,8 @@ export class ClientApplication {
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
   private readonly agentLimits: AgentLimitsSidebar | null;
-  private readonly approvalCards: ApprovalCards | null;
+  private readonly approvals: ApprovalQueue | null;
+  private readonly approvalPanel: ApprovalPanel | null;
   private readonly settingsMenu: SettingsMenu | null;
 
   /** Session id → CLI running in this project, and whether its model is mid-turn. */
@@ -196,8 +214,10 @@ export class ClientApplication {
       : null;
 
     const live = bootstrap.setup === true && Boolean(bootstrap.projectRoot);
-    this.approvalCards = live
-      ? new ApprovalCards(root, this.clientValue, (id) =>
+    this.approvals = live ? new ApprovalQueue(this.clientValue) : null;
+    this.approvals?.subscribe(() => { this.renderSessions(); });
+    this.approvalPanel = this.approvals !== null
+      ? new ApprovalPanel(this.view.approvalHost, this.approvals, (id) =>
           this.storeValue.list(this.projectId).find((session) => session.sessionId === id)?.title,
         (id) => { this.openWorkspace(this.projectId, id); })
       : null;
@@ -213,6 +233,9 @@ export class ClientApplication {
     );
     this.view.setSelectHandler((projectId, sessionId): void => {
       this.openWorkspace(projectId, sessionId);
+    });
+    this.view.setWaitingHandler((sessionId): void => {
+      this.approvalPanel?.showSession(sessionId);
     });
     if (bootstrap.setup === true) {
       const rpc = (method: string, params: Record<string, unknown> = {}): Promise<unknown> =>
@@ -363,7 +386,8 @@ export class ClientApplication {
     this.unsubscribeClient();
     this.shellValue.dispose();
     this.agentLimits?.dispose();
-    this.approvalCards?.dispose();
+    this.approvalPanel?.dispose();
+    this.approvals?.dispose();
     this.settingsMenu?.dispose();
     this.clientValue.dispose();
     this.view.dispose();
@@ -461,7 +485,11 @@ export class ClientApplication {
     const rows = this.storeValue.list(scope);
     const active =
       scope === this.projectId ? this.storeValue.activeSessionId : null;
-    this.view.renderSessions(rows, active, this.running);
+    this.view.renderSessions(rows, active, {
+      running: this.running,
+      waiting: (id) => this.approvals?.waiting(id) ?? 0,
+      coverage: (id) => this.approvals?.coverage(id),
+    });
   }
 
   /** Re-bind the terminal after archive/restore so it shows the new state. */
@@ -533,6 +561,11 @@ class ClientView {
   private readonly list: HTMLElement;
 
   readonly shellHost: HTMLElement;
+
+  /** The row under the workspace where a permission request appears. */
+  readonly approvalHost: HTMLElement;
+
+  private waitingHandler: ((sessionId: string) => void) | null = null;
 
   /** Bottom of the sidebar: the grouped Terminal/Plan/Diff/... selector. */
   readonly workspaceHost: HTMLElement;
@@ -706,7 +739,13 @@ class ClientView {
       if (event.target === this.dialog) this.closeDialog();
     });
 
-    container.append(this.detail, sidebar, this.shellHost, this.dialog);
+    const main = this.createElement("div");
+    main.className = "client-main";
+    this.approvalHost = this.createElement("div");
+    this.approvalHost.className = "client-approval";
+    main.append(this.shellHost, this.approvalHost);
+
+    container.append(this.detail, sidebar, main, this.dialog);
     root.append(container);
   }
 
@@ -714,6 +753,10 @@ class ClientView {
     handler: (projectId: string, sessionId: string) => void,
   ): void {
     this.selectHandler = handler;
+  }
+
+  setWaitingHandler(handler: (sessionId: string) => void): void {
+    this.waitingHandler = handler;
   }
 
   showProject(projectRoot: string | null): void {
@@ -869,16 +912,18 @@ class ClientView {
   renderSessions(
     rows: readonly SessionRecord[],
     activeSessionId: string | null,
-    running: ReadonlyMap<string, RunningAgent> = new Map(),
+    activity: SessionActivity = {
+      running: new Map(), waiting: () => 0, coverage: () => undefined,
+    },
   ): void {
     if (this.sessionMenu?.renaming === true) {
-      this.pendingRender = () => { this.renderSessions(rows, activeSessionId, running); };
+      this.pendingRender = () => { this.renderSessions(rows, activeSessionId, activity); };
       return;
     }
     const live: HTMLElement[] = [];
     const archived: HTMLElement[] = [];
     for (const row of rows) {
-      const item = this.sessionItem(row, activeSessionId, running.get(row.sessionId));
+      const item = this.sessionItem(row, activeSessionId, activity);
       (row.status === "archived" ? archived : live).push(item);
     }
     this.projectCount.textContent = live.length === 0 ? "" : String(live.length);
@@ -897,8 +942,10 @@ class ClientView {
   private sessionItem(
     row: SessionRecord,
     activeSessionId: string | null,
-    agent: RunningAgent | undefined,
+    activity: SessionActivity,
   ): HTMLElement {
+    const agent = activity.running.get(row.sessionId);
+    const waiting = activity.waiting(row.sessionId);
     const item = this.createElement("li");
     item.className = "client-session";
     item.dataset.sessionId = row.sessionId;
@@ -906,6 +953,7 @@ class ClientView {
     item.dataset.status = row.status;
     item.dataset.running = String(agent !== undefined);
     item.dataset.busy = String(agent?.busy === true);
+    item.dataset.waiting = String(waiting > 0);
     if (row.sessionId === activeSessionId) {
       item.dataset.active = "true";
     }
@@ -936,10 +984,29 @@ class ClientView {
     });
 
     item.append(button);
-    if (agent !== undefined) {
+    if (waiting > 0) {
+      const wait = this.createElement("button");
+      wait.type = "button";
+      wait.className = "client-session-wait";
+      wait.textContent = `Ждёт разрешения · ${waiting}`;
+      wait.title = "Показать запрос";
+      wait.addEventListener("click", () => { this.waitingHandler?.(row.sessionId); });
+      item.append(wait);
+    } else if (agent !== undefined) {
       const meta = this.createElement("span");
       meta.className = "client-session-meta";
       meta.textContent = `${agent.profile} · ${agent.busy ? "working…" : "idle"}`;
+      const cover = activity.coverage(row.sessionId);
+      if (cover !== undefined) {
+        const mark = this.createElement("span");
+        mark.className = "client-session-cover";
+        mark.dataset.state = cover.state;
+        const text = COVERAGE_TEXT[cover.state] ?? cover.state;
+        mark.title = cover.detail ? `${text}: ${cover.detail}` : text;
+        mark.setAttribute("role", "img");
+        mark.setAttribute("aria-label", mark.title);
+        meta.append(mark);
+      }
       item.append(meta);
     }
     if (this.sessionMenu !== null) {

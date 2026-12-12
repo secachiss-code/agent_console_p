@@ -40,4 +40,14 @@ async def serve_hook(handler: HookHandler | None, reader: asyncio.StreamReader,
     if not isinstance(document, dict):
         await respond(writer, HTTPStatus.BAD_REQUEST, b"")
         return
-    await respond_json(writer, dict(await handler(token, document)))
+    answer = asyncio.ensure_future(handler(token, document))
+    # The hook sends nothing more; end of stream means the CLI stopped waiting.
+    closed = asyncio.ensure_future(reader.read(1))
+    try:
+        _ = await asyncio.wait({answer, closed}, return_when=asyncio.FIRST_COMPLETED)
+        if answer.done():
+            await respond_json(writer, dict(answer.result()))
+    finally:
+        for task in (answer, closed):
+            _ = task.cancel()
+        _ = await asyncio.gather(answer, closed, return_exceptions=True)

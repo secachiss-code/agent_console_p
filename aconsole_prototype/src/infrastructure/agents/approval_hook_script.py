@@ -2,13 +2,16 @@
 
 Claude Code and Codex run this file as a command hook (``python3 -I -c``). It
 reads the hook JSON on stdin, posts it to ``ACONSOLE_HOOK_URL`` with the
-launch token, and prints the CLI's decision document. Any failure prints
-nothing, so the CLI falls back to its own permission prompt.
+launch token, and prints the CLI's decision document. A daemon that cannot be
+reached prints nothing, so the CLI falls back to its own permission flow. In
+the ``pre`` phase of Codex the daemon may wait for a person; when that wait
+breaks off, the tool call is denied, because Codex might not ask by itself.
 """
 
 import json
 import os
 import sys
+import time
 import urllib.request
 from typing import TypeGuard
 
@@ -26,11 +29,15 @@ def _ask(phase: str, agent: str, payload: object) -> dict[str, object]:
     request = urllib.request.Request(url, data=body, method="POST", headers={
         "Content-Type": "application/json", "X-Aconsole-Token": token})
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    timeout = 20 if phase == "pre" else 880
+    waits = phase == "permission" or agent == "codex"
+    timeout = 880 if waits else 20
+    started = time.monotonic()
     try:
         with opener.open(request, timeout=timeout) as response:  # pyright: ignore[reportAny]
             answer: object = json.loads(response.read())  # pyright: ignore[reportAny]
     except (OSError, ValueError):
+        if phase == "pre" and waits and time.monotonic() - started > 5:
+            return {"decision": "deny", "reason": "AConsole stopped before it answered"}
         return {}
     return answer if _object(answer) else {}
 

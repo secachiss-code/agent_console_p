@@ -29,12 +29,22 @@ class ApprovalMode(StrEnum):
 
     ``manual`` never allows on its own, ``auto`` allows by rules and asks a
     person on a miss, ``autonomous`` refuses a miss so an unattended agent
-    keeps going instead of waiting.
+    keeps going instead of waiting. ``allow``, ``deny`` and ``risk`` name the
+    answer for an action without a rule; ``risk`` allows up to a chosen level.
     """
 
     MANUAL = "manual"
     AUTO = "auto"
     AUTONOMOUS = "autonomous"
+    ALLOW = "allow"
+    DENY = "deny"
+    RISK = "risk"
+
+
+class RiskLevel(StrEnum):
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
 
 
 class RuleScope(StrEnum):

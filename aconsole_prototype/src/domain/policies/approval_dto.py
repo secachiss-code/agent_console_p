@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from domain.policies.approval_enums import ActionKind, ApprovalMode, Effect, RuleScope
+from domain.policies.approval_enums import ActionKind, ApprovalMode, Effect, RiskLevel, RuleScope
 
 KNOWN_AGENTS = ("claude", "codex", "opencode")
 
@@ -14,7 +14,8 @@ class ToolRequest:
     """One tool call in a CLI-neutral shape.
 
     ``paths`` are absolute. ``command`` is the shell text for ``shell`` calls,
-    ``detail`` a URL, query, or other short context for the person.
+    ``detail`` a URL, query, or other short context for the person. ``cwd`` is
+    where the command runs; it may differ from the project root.
     """
 
     agent: str
@@ -23,6 +24,13 @@ class ToolRequest:
     command: str = ""
     paths: tuple[str, ...] = ()
     detail: str = ""
+    cwd: str = ""
+    recognized: bool = True
+    """False when the CLI sent a shape the reader does not understand."""
+    escalated: bool = False
+    """The agent asked to run outside its own sandbox."""
+    internal: bool = False
+    """The agent's own bookkeeping (plans, questions); it touches nothing itself."""
 
     @property
     def summary(self) -> str:
@@ -40,6 +48,7 @@ class Verdict:
     effect: Effect | None
     reason: str = ""
     source: str = ""
+    level: RiskLevel | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -78,6 +87,7 @@ class ApprovalSettings:
     auto_edit: bool = False
     auto_safe_shell: bool = True
     agents: dict[str, bool] = field(default_factory=_all_agents)
+    risk_threshold: RiskLevel = RiskLevel.LOW
 
     def covers(self, agent: str) -> bool:
         return self.enabled and self.agents.get(agent, False)

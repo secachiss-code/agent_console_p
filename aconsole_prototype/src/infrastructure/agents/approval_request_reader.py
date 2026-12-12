@@ -7,7 +7,9 @@ Claude Code and Codex send the same hook document: ``tool_name``,
 
 from __future__ import annotations
 
+import os
 import re
+import shlex
 
 from core.tools.json_text_parser import JsonValue
 from domain.policies.approval_dto import ToolRequest
@@ -19,6 +21,12 @@ _EDIT_TOOLS = frozenset(("edit", "multiedit", "write", "notebookedit", "apply_pa
 _READ_TOOLS = frozenset(("read", "glob", "grep", "ls", "list", "view", "external_directory"))
 _SHELL_TOOLS = frozenset(("bash", "shell", "exec", "exec_command", "local_shell", "unified_exec"))
 _WEB_TOOLS = frozenset(("webfetch", "websearch", "fetch", "web_search"))
+# The agent's own bookkeeping. These tools touch no file, command or network by themselves.
+_INTERNAL_TOOLS = frozenset((
+    "todowrite", "todoread", "toolsearch", "exitplanmode", "enterplanmode", "askuserquestion",
+    "task", "agent", "skill", "sendmessage", "bashoutput", "taskoutput", "taskstop", "killshell",
+    "taskcreate", "taskget", "tasklist", "taskupdate", "update_plan", "request_user_input",
+    "question", "plan_enter", "plan_exit"))
 _PATH_KEYS = ("file_path", "notebook_path", "path", "filePath")
 _PATCH_FILE = re.compile(r"^\*\*\* (?:Add|Update|Delete) File: (.+)$|^\*\*\* Move to: (.+)$",
                          re.MULTILINE)
@@ -28,23 +36,29 @@ def from_hook(agent: str, payload: dict[str, JsonValue], root: str) -> ToolReque
     tool = _text(payload.get("tool_name")) or "unknown"
     raw_input = payload.get("tool_input")
     data: dict[str, JsonValue] = raw_input if isinstance(raw_input, dict) else {}
-    base = _text(payload.get("cwd")) or root
+    base = _folder(_text(payload.get("cwd")), root)
     kind = _kind(tool)
-    command = _text(data.get("command"))
+    command = _command(data.get("command"))
     patch = _text(data.get("patch")) or _text(data.get("input"))
     if command.startswith("*** Begin Patch") or (kind is ActionKind.EDIT and patch):
         return ToolRequest(agent, tool, ActionKind.EDIT,
-                           paths=_patch_paths(command or patch, base))
+                           paths=_patch_paths(command or patch, base), cwd=base)
     if kind is ActionKind.SHELL:
-        return ToolRequest(agent, tool, kind, command=command)
+        folder = _text(data.get("workdir"))
+        return ToolRequest(
+            agent, tool, kind, command=command, cwd=absolute(folder, base) if folder else base,
+            recognized=bool(command), escalated=data.get("dangerouslyDisableSandbox") is True
+            or data.get("sandbox_permissions") == "require_escalated")
     if kind in (ActionKind.EDIT, ActionKind.READ):
         paths = tuple(absolute(value, base) for key in _PATH_KEYS
                       if (value := _text(data.get(key))))
         detail = _text(data.get("pattern"))
         return ToolRequest(agent, tool, kind, paths=paths or ((base,) if detail else ()),
-                           detail=detail)
+                           detail=detail, cwd=base)
     detail = _text(data.get("url")) or _text(data.get("query")) or _text(data.get("description"))
-    return ToolRequest(agent, tool, kind, detail=detail[:300])
+    return ToolRequest(agent, tool, kind, detail=detail[:300], cwd=base,
+                       recognized=isinstance(raw_input, dict),
+                       internal=tool.lower() in _INTERNAL_TOOLS)
 
 
 def from_opencode(request: dict[str, JsonValue], root: str) -> ToolRequest:
@@ -54,11 +68,13 @@ def from_opencode(request: dict[str, JsonValue], root: str) -> ToolRequest:
         else ()
     kind = _kind(action)
     if kind is ActionKind.SHELL:
-        return ToolRequest("opencode", action, kind, command=" && ".join(resources))
+        return ToolRequest("opencode", action, kind, command=" && ".join(resources), cwd=root,
+                           recognized=bool(resources))
     if kind in (ActionKind.EDIT, ActionKind.READ):
         paths = tuple(absolute(item, root) for item in resources if item and item != "*")
-        return ToolRequest("opencode", action, kind, paths=paths)
-    return ToolRequest("opencode", action, kind, detail=" ".join(resources)[:300])
+        return ToolRequest("opencode", action, kind, paths=paths, cwd=root)
+    return ToolRequest("opencode", action, kind, detail=" ".join(resources)[:300], cwd=root,
+                       internal=action.lower() in _INTERNAL_TOOLS)
 
 
 def _kind(tool: str) -> ActionKind:
@@ -83,6 +99,26 @@ def _patch_paths(patch: str, base: str) -> tuple[str, ...]:
         if name:
             found.append(absolute(name, base))
     return tuple(dict.fromkeys(found))
+
+
+def _folder(cwd: str, root: str) -> str:
+    """The working folder, spelled through ``root`` when both name the same place."""
+    if not cwd:
+        return root
+    real, real_root = os.path.realpath(cwd), os.path.realpath(root)
+    if real == real_root or real.startswith(real_root.rstrip("/") + "/"):
+        return absolute(os.path.relpath(real, real_root), root)
+    return absolute(cwd, root)
+
+
+def _command(value: JsonValue) -> str:
+    """Codex may send an argument list, usually ``["bash", "-lc", "<command>"]``."""
+    if isinstance(value, list):
+        words = [word for word in value if isinstance(word, str)]
+        if len(words) == 3 and words[1] in ("-c", "-lc"):
+            return words[2]
+        return shlex.join(words) if len(words) == len(value) else ""
+    return _text(value)
 
 
 def _text(value: JsonValue) -> str:

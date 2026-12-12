@@ -32,28 +32,30 @@ GUARD_DESCRIPTIONS = (
 
 
 def guard(request: ToolRequest, plan: ShellPlan | None, root: str) -> Verdict:
+    base = request.cwd or root
     if request.kind is ActionKind.SHELL:
         if plan is None:
             return Verdict(Effect.ASK, "The command hides other commands", "guard")
-        shell = _shell_guard(plan, root)
+        shell = _shell_guard(plan, base, root)
         if shell.effect is not None:
             return shell
-        paths = tuple(absolute(path, root) for path in plan.writes)
+        paths = tuple(absolute(path, base) for path in plan.writes)
         written = _path_guard(paths, root, writing=True)
         if written.effect is not None:
             return written
-        args = tuple(absolute(arg, root) for segment in plan.segments for arg in segment[1:]
-                     if not arg.startswith("-"))
-        return _path_guard(args, root, writing=False)
+        args = [arg for segment in plan.segments for arg in segment[1:]
+                if not arg.startswith("-")]
+        read = tuple(absolute(arg, base) for arg in (*args, *plan.reads))
+        return _path_guard(read, root, writing=False)
     return _path_guard(request.paths, root, writing=request.kind is ActionKind.EDIT)
 
 
-def _shell_guard(plan: ShellPlan, root: str) -> Verdict:
+def _shell_guard(plan: ShellPlan, base: str, root: str) -> Verdict:
     for index, segment in enumerate(plan.segments):
         name = command_name(segment)
         if name in _PRIVILEGED or name.startswith("mkfs"):
             return _deny(f"'{name}' is a privileged command")
-        if name == "rm" and _recursive(segment) and _wide(segment[1:], root):
+        if name == "rm" and _recursive(segment) and _wide(segment[1:], base, root):
             return _deny("Recursive rm outside the project")
         if name == "git" and _force_push(segment):
             return _deny("Force push rewrites shared history")
@@ -88,13 +90,13 @@ def _recursive(segment: tuple[str, ...]) -> bool:
     return False
 
 
-def _wide(args: tuple[str, ...], root: str) -> bool:
+def _wide(args: tuple[str, ...], base: str, root: str) -> bool:
     for arg in args:
         if arg.startswith("-"):
             continue
         if arg in _WIDE_TARGETS or arg.startswith(("~", "$")):
             return True
-        target = absolute(arg, root)
+        target = absolute(arg, base)
         if not inside(target, root) or target == root.rstrip("/"):
             return True
     return False

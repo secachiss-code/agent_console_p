@@ -16,6 +16,10 @@ from infrastructure.persistence.project_registry_store import ProjectRegistryQue
 
 _SETTINGS = "approval:settings"
 _RULES = "approval:rules"
+# Built once at import: msgspec crashes without the GIL when several threads
+# inspect the same dataclass for the first time.
+_SETTINGS_JSON = msgspec.json.Decoder(ApprovalSettings)
+_RULES_JSON = msgspec.json.Decoder(tuple[ApprovalRule, ...])
 
 
 def load_settings(settings: ProjectRegistryQuery) -> ApprovalSettings:
@@ -23,7 +27,7 @@ def load_settings(settings: ProjectRegistryQuery) -> ApprovalSettings:
     if raw is None:
         return ApprovalSettings()
     try:
-        return msgspec.json.decode(raw, type=ApprovalSettings)
+        return _SETTINGS_JSON.decode(raw)
     except msgspec.DecodeError, msgspec.ValidationError:
         return ApprovalSettings()
 
@@ -37,7 +41,7 @@ def load_rules(settings: ProjectRegistryQuery) -> tuple[ApprovalRule, ...]:
     if raw is None:
         return ()
     try:
-        return msgspec.json.decode(raw, type=tuple[ApprovalRule, ...])
+        return _RULES_JSON.decode(raw)
     except msgspec.DecodeError, msgspec.ValidationError:
         return ()
 

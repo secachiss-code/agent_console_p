@@ -50,6 +50,10 @@ def encode_event(event: EventDelta) -> str:
     )
 
 
+def encode_notice(method: str) -> str:
+    return _encode({"jsonrpc": "2.0", "method": method, "params": {}})
+
+
 def encode_reply(reply: RpcReply) -> str:
     if reply.error is None:
         return _encode(

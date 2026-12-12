@@ -22,12 +22,18 @@ from infrastructure.runtime.process_wait import terminate_and_reap
 
 PERMISSION_OVERLAY = {"permission": {"shell": "ask", "edit": "ask",
                                      "external_directory": "ask", "webfetch": "ask"}}
+# For the modes with a default answer: every tool asks, so the policy sees it.
+STRICT_OVERLAY = {"permission": {"*": "ask", "todowrite": "allow", "todoread": "allow",
+                                 "question": "allow", "plan_enter": "allow",
+                                 "plan_exit": "allow", "task": "allow", "skill": "allow"}}
 _READY_S = 40.0
 
 
 @final
 class OpenCodeServer:
-    def __init__(self, launch: LocalPtyLaunch) -> None:
+    def __init__(self, launch: LocalPtyLaunch, *, strict: bool = False) -> None:
+        self.strict = strict
+        self._overlay = STRICT_OVERLAY if strict else PERMISSION_OVERLAY
         self._launch = launch
         self.port = _free_port()
         self.password = secrets.token_urlsafe(24)
@@ -35,7 +41,7 @@ class OpenCodeServer:
         self._child: asyncio.subprocess.Process | None = None
 
     def environment(self) -> tuple[tuple[str, str], ...]:
-        overlay = os.environ.get("OPENCODE_CONFIG_CONTENT") or json.dumps(PERMISSION_OVERLAY)
+        overlay = os.environ.get("OPENCODE_CONFIG_CONTENT") or json.dumps(self._overlay)
         return (("OPENCODE_SERVER_PASSWORD", self.password),
                 ("OPENCODE_CONFIG_CONTENT", overlay))
 

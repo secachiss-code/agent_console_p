@@ -202,6 +202,8 @@ export class WsClient {
 
   private readonly binaryListeners = new Set<(frame: ArrayBuffer) => void>();
 
+  private readonly noticeListeners = new Set<(method: string) => void>();
+
   private nextRequestId = 1;
 
   private socketGeneration = 0;
@@ -269,6 +271,12 @@ export class WsClient {
   onBinary(listener: (frame: ArrayBuffer) => void): () => void {
     this.binaryListeners.add(listener);
     return () => { this.binaryListeners.delete(listener); };
+  }
+
+  /** Observe server notices that only say "read this again", such as approval.changed. */
+  onNotice(listener: (method: string) => void): () => void {
+    this.noticeListeners.add(listener);
+    return () => { this.noticeListeners.delete(listener); };
   }
 
   sendBinary(frame: ArrayBuffer): boolean {
@@ -531,6 +539,10 @@ export class WsClient {
     }
     if (method === "events.resync") {
       this.handleResync(params);
+      return;
+    }
+    if (generation === this.socketGeneration) {
+      for (const listener of [...this.noticeListeners]) listener(method);
     }
   }
 

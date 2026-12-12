@@ -7,6 +7,7 @@ opinion (``effect is None``): the CLI then follows its own permission flow.
 from __future__ import annotations
 
 import posixpath
+from dataclasses import replace
 
 from domain.policies.approval_dto import (
     ApprovalRule,
@@ -15,9 +16,11 @@ from domain.policies.approval_dto import (
     ToolRequest,
     Verdict,
 )
-from domain.policies.approval_enums import ActionKind, ApprovalMode, Effect
+from domain.policies.approval_enums import ActionKind, ApprovalMode, Effect, RiskLevel
 from domain.policies.approval_guards import guard
+from domain.policies.approval_modes import DEFAULT_MODES, decide_by_default, highest
 from domain.policies.approval_paths import absolute, relative
+from domain.policies.approval_risk import assess_parts, assess_request
 from domain.policies.approval_rules import (
     applicable,
     match_path,
@@ -27,7 +30,7 @@ from domain.policies.approval_rules import (
     safe_segment,
     suggest_segment,
 )
-from domain.policies.shell_plan import parse_shell
+from domain.policies.shell_plan import ShellPlan, parse_shell
 
 _RANK = {Effect.ALLOW: 0, Effect.ASK: 1, Effect.DENY: 2}
 
@@ -36,9 +39,39 @@ def evaluate(request: ToolRequest, context: RequestContext, settings: ApprovalSe
              rules: tuple[ApprovalRule, ...]) -> Verdict:
     plan = parse_shell(request.command) if request.kind is ActionKind.SHELL else None
     guarded = guard(request, plan, context.root)
+    whole, grades = assess_request(request, plan, context), assess_parts(request, plan, context)
+    level = RiskLevel.HIGH if guarded.effect is not None else highest((whole, *grades)).level
     if guarded.effect is Effect.DENY:
-        return guarded
+        return replace(guarded, level=level)
     mine = applicable(rules, request.agent, context)
+    if settings.mode in DEFAULT_MODES:
+        saved = _saved_rules(request, plan, context, mine)
+        return replace(decide_by_default(saved, grades, whole, guarded, settings), level=level)
+    return replace(_by_rules_and_presets(request, plan, context, settings, mine, guarded),
+                   level=level)
+
+
+def _saved_rules(request: ToolRequest, plan: ShellPlan | None, context: RequestContext,
+                 mine: tuple[ApprovalRule, ...]) -> tuple[Verdict | None, ...]:
+    """The saved rule for each part, in the order of ``assess_parts``."""
+    if request.kind is ActionKind.SHELL:
+        if plan is None:
+            return (None,)
+        base = request.cwd or context.root
+        return (*(_from_rule(match_segment(segment, mine), " ".join(segment))
+                  for segment in plan.segments),
+                *(_from_rule(match_path(path, ActionKind.EDIT, mine, context), path)
+                  for path in (absolute(target, base) for target in plan.writes)))
+    if request.kind in (ActionKind.EDIT, ActionKind.READ) and request.paths:
+        return tuple(_from_rule(match_path(path, request.kind, mine, context), path)
+                     for path in request.paths)
+    text = f"{request.tool} {request.detail}".strip()
+    return (_from_rule(match_tool(text, request.kind, mine), request.tool),)
+
+
+def _by_rules_and_presets(request: ToolRequest, plan: ShellPlan | None, context: RequestContext,
+                          settings: ApprovalSettings, mine: tuple[ApprovalRule, ...],
+                          guarded: Verdict) -> Verdict:
     parts: list[Verdict] = []
     if request.kind is ActionKind.SHELL:
         if plan is not None:
@@ -47,7 +80,7 @@ def evaluate(request: ToolRequest, context: RequestContext, settings: ApprovalSe
                              or _preset(settings.auto_safe_shell and safe_segment(segment),
                                         "read-only command"))
             for target in plan.writes:
-                path = absolute(target, context.root)
+                path = absolute(target, request.cwd or context.root)
                 parts.append(_path_verdict(path, ActionKind.EDIT, mine, settings, context))
     elif request.kind in (ActionKind.EDIT, ActionKind.READ) and request.paths:
         parts.extend(_path_verdict(path, request.kind, mine, settings, context)

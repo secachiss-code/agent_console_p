@@ -20,20 +20,13 @@ from presentation.transport.rpc_router import RpcRouter
 from presentation.transport.ws_frame_queue import BoundedFrameQueues
 from presentation.transport.ws_gateway_admission import ClientAuthenticator, admit, close_socket
 from presentation.transport.ws_gateway_connection import Connection
-from presentation.transport.ws_gateway_dto import (
-    ConnectionStats,
-    Frame,
-    FrameKind,
-    OutboundFrame,
-)
+from presentation.transport.ws_gateway_dto import ConnectionStats, Frame, FrameKind, OutboundFrame
 from presentation.transport.ws_gateway_protocol import PtyInputSink, WebSocketPort
-from presentation.transport.ws_gateway_wire import encode_event, encode_hello
+from presentation.transport.ws_gateway_wire import encode_event, encode_hello, encode_notice
 
 DEFAULT_CONTROL_CAPACITY = 64
 DEFAULT_PTY_CAPACITY = 256
-LOOPBACK_ORIGINS: frozenset[str] = frozenset(
-    ("http://127.0.0.1", "http://localhost"),
-)
+LOOPBACK_ORIGINS: frozenset[str] = frozenset(("http://127.0.0.1", "http://localhost"))
 
 
 class WsGateway:
@@ -105,9 +98,7 @@ class WsGateway:
         self._tasks.update((send_task, receive_task))
         try:
             done, pending = await asyncio.wait(
-                (send_task, receive_task),
-                return_when=asyncio.FIRST_COMPLETED,
-            )
+                (send_task, receive_task), return_when=asyncio.FIRST_COMPLETED)
             for task in pending:
                 _ = task.cancel()
             for task in done | pending:
@@ -127,7 +118,13 @@ class WsGateway:
         self, event: EventDelta, *, project_id: str, session_id: str | None,
     ) -> int:
         """Queue a project event or a session event for its admitted subscribers."""
-        text = encode_event(event)
+        return self._broadcast(encode_event(event), project_id, session_id)
+
+    def publish_notice(self, method: str, *, project_id: str) -> int:
+        """Tell the project's clients to read something again. It has no place in history."""
+        return self._broadcast(encode_notice(method), project_id, None)
+
+    def _broadcast(self, text: str, project_id: str, session_id: str | None) -> int:
         sent = 0
         for connection in tuple(self._connections.values()):
             if connection.principal.project_id != project_id:

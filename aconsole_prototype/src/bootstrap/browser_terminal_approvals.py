@@ -30,11 +30,19 @@ async def prepare_launch(
     capture: ClaudeQuotaCapture | None, project_id: str, session_id: str, profile: str,
 ) -> tuple[LocalPtyLaunch | None, AgentLaunch | None]:
     """Return the launch with hooks and the hook environment, and its approval handle."""
-    if launch is None:
-        return None, None
+    if launch is None or approvals is None:
+        return launch, None
     plain = replace(launch, args=capture.args) if capture else launch
     kind = agent_kind(launch.executable, profile)
-    if approvals is None or kind is None or not approvals.url:
+
+    def uncovered(why: str) -> None:
+        approvals.cover(project_id, session_id, kind or profile, "unavailable", why)
+
+    if kind is None:
+        uncovered(f"AConsole cannot intercept the permission requests of {profile}")
+        return plain, None
+    if not approvals.url:
+        uncovered("The daemon has no address for hooks")
         return plain, None
     agent = approvals.register(project_id, session_id, kind, str(launch.cwd))
     env = hook_environment(approvals.url, agent.token)
@@ -44,11 +52,13 @@ async def prepare_launch(
         args: tuple[str, ...] = ("--settings", msgspec.json.encode(document).decode())
     elif kind == "codex":
         args = codex_hook_args()
-        _ = await ensure_codex_trust(replace(launch, extra_env=env), args)
+        if not await ensure_codex_trust(replace(launch, extra_env=env), args):
+            uncovered("Codex did not accept the AConsole hooks")
     else:
-        server = OpenCodeServer(replace(launch, extra_env=env))
+        server = OpenCodeServer(replace(launch, extra_env=env), strict=approvals.strict)
         if not await server.start():
             approvals.forget(agent)
+            uncovered("The OpenCode server of this tab did not start")
             return plain, None
         _servers[agent.token] = server
         args = ("--server", server.url)
@@ -74,7 +84,8 @@ def follow_exit(approvals: BrowserApprovals | None, agent: AgentLaunch | None,
     async def forget() -> None:
         try:
             if server is not None:
-                await watch_opencode(approvals, agent, server.client(), session.wait_closed())
+                await watch_opencode(approvals, agent, server.client(), session.wait_closed(),
+                                     strict=server.strict)
             else:
                 _ = await session.wait_closed()
         finally:

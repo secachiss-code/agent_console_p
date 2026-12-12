@@ -48,7 +48,8 @@ def claude_hooks() -> dict[str, object]:
 
 def codex_hook_args() -> tuple[str, ...]:
     """``-c`` overrides that add both hooks to one Codex session."""
-    pre = _toml_hook("PreToolUse", hook_command("pre", "codex"), _PRE_TIMEOUT_S)
+    pre = _toml_hook("PreToolUse", hook_command("pre", "codex"),
+                     _PERMISSION_TIMEOUT_S)
     permission = _toml_hook("PermissionRequest", hook_command("permission", "codex"),
                             _PERMISSION_TIMEOUT_S)
     return ("-c", pre, "-c", permission)

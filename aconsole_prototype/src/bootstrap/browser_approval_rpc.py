@@ -3,15 +3,20 @@
 from __future__ import annotations
 
 import secrets
+import sqlite3
 import time
+from dataclasses import replace
 from typing import final
 
+import sqlcipher3
+
 from application.use_cases.read_app_snapshot import Principal
+from bootstrap.approval_card_dto import ApprovalCard
 from bootstrap.browser_approvals import BrowserApprovals
 from bootstrap.browser_errors import invalid as _invalid
 from contracts import approval_command_dto as dto
 from domain.policies.approval_dto import KNOWN_AGENTS, ApprovalRule, ApprovalSettings
-from domain.policies.approval_enums import ActionKind, ApprovalMode, Effect, RuleScope
+from domain.policies.approval_enums import ActionKind, ApprovalMode, Effect, RiskLevel, RuleScope
 from domain.policies.approval_guards import GUARD_DESCRIPTIONS
 from infrastructure.persistence.approval_config_store import save_rules, save_settings
 from presentation.transport.rpc_router import RpcRouter
@@ -32,20 +37,32 @@ class ApprovalRpc:
         router.register("approval.addRule", dto.ApprovalRuleParams, self.add_rule)
         router.register("approval.deleteRule", dto.ApprovalRuleIdParams, self.delete_rule)
 
-    def pending(self, principal: Principal, _raw: object) -> list[dict[str, object]]:
-        return [card.wire() for card in self._service.cards.values()
-                if card.launch.project_id == principal.project_id]
+    def pending(self, principal: Principal, _raw: object) -> dict[str, object]:
+        """Open requests, oldest first, and how well each session's CLI is covered."""
+        service, project = self._service, principal.project_id
+        return {
+            "requests": [card.wire() for card in service.queue.cards.values()
+                         if card.launch.project_id == project],
+            "coverage": [
+                {"session_id": item.session_id, "agent": item.agent, "detail": item.detail,
+                 "state": item.state if item.state == "unavailable"
+                 or service.settings.covers(item.agent) else "off"}
+                for item in service.coverage.values() if item.project_id == project],
+        }
 
-    def answer(self, principal: Principal, raw: object) -> dict[str, object]:
+    async def answer(self, principal: Principal, raw: object) -> dict[str, object]:
         if not isinstance(raw, dto.ApprovalAnswerParams) or raw.decision not in (
                 "allow", "deny", "native"):
             raise _invalid("Invalid approval answer.")
-        card = self._service.cards.get(raw.approval_id)
+        card = self._service.queue.cards.get(raw.approval_id)
         if card is None or card.launch.project_id != principal.project_id:
             raise _invalid("This request is no longer waiting.")
+        if card.answering:
+            raise _invalid("This request is already being answered.")
+        if raw.decision == "native" and not card.native:
+            raise _invalid("This agent would not ask in its terminal. Allow or deny here.")
         answer = "none" if raw.decision == "native" else raw.decision
-        self._service.record(card, answer, "person")
-        self._service.close_card(card, answer)
+        # The rule is saved first: a failure leaves the request open for another try.
         if raw.remember and answer != "none":
             scope = _scope(raw.remember)
             self._store_rule(ApprovalRule(
@@ -53,29 +70,35 @@ class ApprovalRpc:
                 pattern=raw.pattern.strip() or card.suggestion, scope=scope,
                 project_id=principal.project_id if scope is not RuleScope.GLOBAL else "",
                 session_id=card.launch.session_id if scope is RuleScope.SESSION else "",
-                created_ms=_now()))
+                created_ms=_now()), skip=card)
+        if not await self._service.queue.answer(card, answer):
+            raise _invalid("The agent did not confirm the answer." + (
+                " Try again." if card.id in self._service.queue.cards else
+                " It is no longer waiting."))
         return {"ok": True}
 
     def config(self, _principal: Principal, _raw: object) -> dict[str, object]:
         service = self._service
         return {"settings": service.settings, "rules": service.rules,
-                "log": [entry.wire() for entry in service.log],
+                "log": [entry.wire() for entry in service.queue.log],
                 "guards": GUARD_DESCRIPTIONS, "agents": KNOWN_AGENTS}
 
     def save_settings(self, _principal: Principal, raw: object) -> dict[str, object]:
         if not isinstance(raw, dto.ApprovalSettingsParams) or raw.on_timeout not in (
-                "native", "deny") or raw.mode not in {mode.value for mode in ApprovalMode}:
+                "native", "deny") or raw.mode not in {mode.value for mode in ApprovalMode} or (
+                raw.risk_threshold not in (RiskLevel.LOW, RiskLevel.MEDIUM)):
             raise _invalid("Invalid approval settings.")
         value = ApprovalSettings(
             enabled=raw.enabled, mode=ApprovalMode(raw.mode),
             timeout_s=max(10, min(raw.timeout_s, 840)), on_timeout=raw.on_timeout,
             auto_read=raw.auto_read, auto_edit=raw.auto_edit,
             auto_safe_shell=raw.auto_safe_shell,
-            agents={name: bool(raw.agents.get(name, False)) for name in KNOWN_AGENTS})
+            agents={name: bool(raw.agents.get(name, False)) for name in KNOWN_AGENTS},
+            risk_threshold=RiskLevel(raw.risk_threshold))
         with self._service.lease.connection as settings:
             save_settings(settings, value)
         self._service.settings = value
-        self._service.recheck_cards()
+        self._service.recheck()
         return {"settings": value}
 
     def add_rule(self, principal: Principal, raw: object) -> dict[str, object]:
@@ -103,14 +126,21 @@ class ApprovalRpc:
             with self._service.lease.connection as settings:
                 save_rules(settings, kept)
             self._service.rules = kept
+            self._service.recheck()
         return {"removed": removed}
 
-    def _store_rule(self, rule: ApprovalRule) -> None:
-        rules = (*self._service.rules, rule)
-        with self._service.lease.connection as settings:
-            save_rules(settings, rules)
+    def _store_rule(self, rule: ApprovalRule, skip: ApprovalCard | None = None) -> None:
+        known = self._service.rules
+        if any(replace(old, id=rule.id, created_ms=rule.created_ms) == rule for old in known):
+            return
+        rules = (*known, rule)
+        try:
+            with self._service.lease.connection as settings:
+                save_rules(settings, rules)
+        except (sqlite3.Error, sqlcipher3.Error) as error:
+            raise _invalid(f"Could not save the rule: {error}") from error
         self._service.rules = rules
-        self._service.recheck_cards()
+        self._service.recheck(skip)
 
 
 def _scope(text: str) -> RuleScope:

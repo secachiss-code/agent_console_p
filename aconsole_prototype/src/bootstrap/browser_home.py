@@ -82,6 +82,8 @@ class BrowserHome:
         )
         self._terminals.attach(self._socket)
         self.gateway.hook = self._approvals.hook
+        self._approvals.queue.notify = lambda project: self._socket.publish_notice(
+            "approval.changed", project_id=project)
         self._approvals.port = lambda: (endpoint := self.gateway.endpoint) and endpoint.port
         self._projects.select_initial()
 

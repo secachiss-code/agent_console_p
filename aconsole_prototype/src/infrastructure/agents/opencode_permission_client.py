@@ -65,11 +65,13 @@ class OpenCodePermissions:
         query = urllib.parse.urlencode({"location[directory]": directory})
         return isinstance(self._request("GET", f"/api/permission/request?{query}"), dict)
 
-    def pending(self, directory: str) -> list[dict[str, JsonValue]]:
+    def pending(self, directory: str) -> list[dict[str, JsonValue]] | None:
+        """Open requests of ``directory``; ``None`` when the server gave no valid list."""
         query = urllib.parse.urlencode({"location[directory]": directory})
         document = self._request("GET", f"/api/permission/request?{query}")
         data = document.get("data") if isinstance(document, dict) else None
-        return [item for item in data if isinstance(item, dict)] if isinstance(data, list) else []
+        return [item for item in data if isinstance(item, dict)] if isinstance(data, list) \
+            else None
 
     def reply(self, session_id: str, request_id: str, decision: str, message: str) -> bool:
         path = (f"/api/session/{urllib.parse.quote(session_id)}/permission/"
