@@ -36,7 +36,7 @@ import pytest
 
 _APP = Path(__file__).resolve().parents[3]
 _REPO = _APP.parent
-_VERSION = "0.2.14"
+_VERSION = "0.2.15"
 _WHEEL = f"aconsole-{_VERSION}-py3-none-any.whl"
 _PACKAGES = (
     "application",
@@ -213,6 +213,7 @@ def _build_env() -> dict[str, str]:
     env["PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD"] = "1"
     env["npm_config_audit"] = "false"
     env["npm_config_fund"] = "false"
+    _ = env.setdefault("ACONSOLE_EXTENSION_DOWNLOAD_CACHE", str(_APP / "pack/extension-downloads"))
     return env
 
 
@@ -351,6 +352,8 @@ def _assert_wheel(wheel: Path) -> None:
         for package in _PACKAGES:
             assert f"{package}/__init__.py" in names, package
         assert "bootstrap/daemon.py" in names
+        assert "bootstrap/starter_extensions/bundle.json" in names
+        assert "bootstrap/starter_extensions/pyright-linux-x86_64.zip" in names
         assert not any(name.startswith("presentation/client/") for name in names)
         assert not any("node_modules" in name for name in names)
         metadata = archive.read(f"{dist_info}/METADATA").decode("utf-8")

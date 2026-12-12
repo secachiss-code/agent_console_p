@@ -11,7 +11,7 @@ from infrastructure.extensions.extension_error import refused
 from infrastructure.extensions.manifest_reader import read_manifest
 
 MANIFEST = "extension.toml"
-_MAX_FILES = 5000
+_MAX_FILES = 10_000  # Pyright includes the bundled typeshed stubs.
 _MAX_BYTES = 512 * 1024 * 1024
 _CHUNK = 1 << 20
 

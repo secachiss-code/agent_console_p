@@ -1,0 +1,53 @@
+#!/usr/bin/python3 -IS
+"""Run Vulture on the complete Python snapshot."""
+
+import json
+import os
+import sys
+from contextlib import redirect_stdout
+from pathlib import Path
+
+
+def main():
+    if sys.version_info < (3, 11):  # noqa: UP036 - uses the worker's system Python
+        sys.exit("The bundled Vulture requires Python 3.11 or newer")
+    request = json.load(sys.stdin)
+    if request["protocol"] != 1:
+        sys.exit("unsupported protocol")
+    minimum = request["settings"].get("min_confidence", 80)
+    if not 0 <= minimum <= 100:
+        sys.exit("Vulture confidence must be between 0 and 100")
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "vendor"))
+    from vulture import Vulture
+    from vulture.config import InputError, make_config
+    from vulture.core import ERROR_CODES
+    from vulture.utils import ExitCode
+
+    root = Path(request["root"])
+    os.chdir(root)
+    with redirect_stdout(sys.stderr):
+        try:
+            config = make_config(["--min-confidence", str(minimum), "--", *request["paths"]])
+        except InputError as error:
+            sys.exit(str(error))
+        scanner = Vulture(
+            ignore_names=config["ignore_names"], ignore_decorators=config["ignore_decorators"],
+        )
+        scanner.scavenge(request["paths"], exclude=config["exclude"])
+    if scanner.exit_code != ExitCode.NoDeadCode:
+        sys.exit("Vulture could not parse the project")
+    known = set(request["paths"])
+    findings = []
+    for item in scanner.get_unused_code(min_confidence=minimum):
+        if not item.filename.is_relative_to(root):
+            continue
+        path = item.filename.relative_to(root).as_posix()
+        if path in known:
+            findings.append({
+                "rule": ERROR_CODES[item.typ], "severity": "warning", "path": path,
+                "line": item.first_lineno, "message": f"{item.message} ({item.confidence}%)",
+            })
+    json.dump({"protocol": 1, "findings": findings}, sys.stdout)
+
+
+main()

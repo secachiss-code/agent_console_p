@@ -90,4 +90,5 @@ export interface ExtensionList {
   readonly catalog_received_at_ms: number | null;
   readonly platform: string;
   readonly obstacle: string;
+  readonly catalog_bundled?: boolean;
 }

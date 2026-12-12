@@ -1,0 +1,99 @@
+#!/usr/bin/python3 -IS
+"""Run the project's offline hooks on a disposable Git checkout."""
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+CONFIG = ".pre-commit-config.yaml"
+STATUS = re.compile(r"^.*\.{3,}(?:\(no files to check\)\s+)?(Passed|Failed|Skipped)\s*$", re.M)
+CLI = (
+    "import sys; sys.path.insert(0, sys.argv.pop(1));"
+    "from pre_commit.main import main; raise SystemExit(main())"
+)
+
+
+def run(argv, cwd, env):
+    return subprocess.run(
+        argv, cwd=cwd, env=env, capture_output=True, encoding="utf-8", errors="replace",
+    )
+
+
+def findings(output):
+    results = []
+    statuses = list(STATUS.finditer(output))
+    for index, status in enumerate(statuses):
+        if status[1] != "Failed":
+            continue
+        end = statuses[index + 1].start() if index + 1 < len(statuses) else len(output)
+        detail = output[status.end():end].strip()
+        hook = re.search(r"^- hook id: (.+)$", detail, re.M)
+        heading = status[0].split("...", 1)[0].strip()
+        results.append({
+            "rule": f"pre-commit:{hook[1]}" if hook else "pre-commit",
+            "severity": "error", "path": CONFIG, "line": 1,
+            "message": f"{heading}: {detail}" if detail else heading,
+        })
+    return results
+
+
+def check_config(root, vendor):
+    sys.path.insert(0, str(vendor))
+    from pre_commit.clientlib import load_config
+    from pre_commit.errors import FatalError
+
+    try:
+        config = load_config(str(root / CONFIG))
+    except FatalError as error:
+        sys.exit(str(error))
+    for repo in config["repos"]:
+        if repo["repo"] not in ("local", "meta"):
+            sys.exit(f"pre-commit hook repository needs network setup: {repo['repo']}. "
+                     "This worker supports offline local and meta hooks.")
+        for hook in repo["hooks"]:
+            if repo["repo"] == "local" and hook["language"] not in (
+                "system", "unsupported", "script", "pygrep", "fail",
+            ):
+                sys.exit(f"pre-commit hook {hook['id']} needs an external environment: "
+                         f"{hook['language']}")
+
+
+def main():
+    if sys.version_info < (3, 11):  # noqa: UP036 - uses the worker's system Python
+        sys.exit("The bundled pre-commit requires Python 3.11 or newer")
+    request = json.load(sys.stdin)
+    if request["protocol"] != 1:
+        sys.exit("unsupported protocol")
+    root = Path(request["root"])
+    vendor = Path(__file__).resolve().parents[1] / "vendor"
+    if CONFIG not in request["paths"]:
+        sys.exit(f"Add {CONFIG} to the project root before running pre-commit")
+    check_config(root, vendor)
+    git = shutil.which("git")
+    if git is None:
+        sys.exit("Git is required to run pre-commit")
+    with tempfile.TemporaryDirectory(prefix="aconsole-hooks-") as temp:
+        private = Path(temp)
+        checkout = private / "project"
+        shutil.copytree(root, checkout)
+        env = {**os.environ, "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null",
+               "GIT_TERMINAL_PROMPT": "0", "PRE_COMMIT_HOME": str(private / "cache"),
+               "PYTHONPATH": str(vendor)}
+        for args in (("init", "--quiet", "--template="), ("add", "--force", "--all")):
+            prepared = run([git, *args], checkout, env)
+            if prepared.returncode:
+                sys.exit(prepared.stderr.strip() or "Could not prepare the pre-commit snapshot")
+        done = run([sys.executable, "-IS", "-c", CLI, str(vendor), "run", "--all-files",
+                    "--color", "never"], checkout, env)
+        output = findings(done.stdout)
+        if done.returncode and not output:
+            sys.exit(done.stderr.strip() or done.stdout.strip() or "pre-commit failed")
+    json.dump({"protocol": 1, "findings": output}, sys.stdout)
+
+
+main()

@@ -108,7 +108,7 @@ export class ExtensionsView {
       this.note.textContent = failure || "Загрузка…";
       return;
     }
-    this.refresh.hidden = !list.catalog_configured;
+    this.refresh.hidden = !list.catalog_configured || list.catalog_bundled === true;
     this.note.textContent = [failure, this.catalogText(list, failure !== ""),
       list.obstacle && `Расширения нельзя запустить на этом компьютере: ${list.obstacle}. ` +
         "Индекс кода продолжает работать."].filter(Boolean).join(" ");
@@ -134,6 +134,11 @@ export class ExtensionsView {
   }
 
   private catalogText(list: ExtensionList, failed: boolean): string {
+    if (list.catalog_bundled) {
+      return list.catalog_received_at_ms === null
+        ? "Пакеты расширений отсутствуют в сборке. Пересоберите или переустановите AConsole."
+        : "Расширения из поставки AConsole доступны для установки без сети.";
+    }
     if (!list.catalog_configured) {
       return "Каталог расширений не настроен в этой поставке. Установленные расширения работают.";
     }

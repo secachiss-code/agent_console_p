@@ -113,3 +113,4 @@ class ExtensionList(msgspec.Struct, frozen=True, kw_only=True):
     platform: str
     obstacle: str
     """Why installed extensions cannot run on this machine, or empty."""
+    catalog_bundled: bool = False

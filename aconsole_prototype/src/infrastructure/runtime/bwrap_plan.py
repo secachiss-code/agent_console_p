@@ -19,6 +19,8 @@ def bwrap_command(
             "--clearenv", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp",
             "--tmpfs", "/home/aconsole", "--ro-bind", str(control), "/control",
         ]
+        if target.kind == "analysis":
+            args.extend(("--symlink", "usr/bin", "/bin"))
         fds: list[int] = []
         identities: dict[str, tuple[int, int]] = {}
         for mount in target.bind_mounts:

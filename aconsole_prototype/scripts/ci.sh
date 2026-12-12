@@ -64,7 +64,6 @@ run "pytest-release-g1" env PYTHON_GIL=0 "$PY" -m pytest tests/release/test_g1_k
 run "client-tests" npm --prefix "$CLIENT" run test
 run "client-e2e" npm --prefix "$CLIENT" run test:e2e
 run "build" bash scripts/build.sh
-run "extension-packages" "$PY" scripts/build_extensions.py
 run "starter-extensions" env PYTHON_GIL=0 "$PY" -m pytest tests/unit/bootstrap/test_starter_extensions.py
 # The wheel and the bundle of this build, not the checkout, serve the browser scenario.
 candidate_e2e() {
@@ -72,7 +71,7 @@ candidate_e2e() {
   site="$(mktemp -d)"
   "$PY" -m zipfile -e "$APP"/pack/aconsole-*.whl "$site" &&
     ACONSOLE_E2E_SITE="$site" ACONSOLE_E2E_CLIENT="$APP/pack/presentation" \
-      npm --prefix "$CLIENT" run test:e2e -- project_state
+      npm --prefix "$CLIENT" run test:e2e -- 'project_state|starter_extensions'
   local status=$?
   rm -rf "$site"
   return "$status"

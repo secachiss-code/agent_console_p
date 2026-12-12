@@ -38,6 +38,9 @@ fi
 cd "$APP"
 VERSION="$("$PY" -c 'import pathlib, tomllib; print(tomllib.loads(pathlib.Path("pyproject.toml").read_text(encoding="utf-8"))["project"]["version"])')"
 
+echo "build: starter extensions"
+PYTHONPATH="$APP/src:$APP/scripts" "$PY" "$APP/scripts/build_extensions.py"
+
 # A candidate build starts with no wheel, no bundle, and no old checksums.
 rm -rf "$PACK/presentation"
 rm -f "$PACK"/*.whl "$PACK/SHA256SUMS" "$PACK/build.json" "$PACK/BUILD_ID"
@@ -54,7 +57,7 @@ if [[ ! -x "$CLIENT/node_modules/.bin/vite" || ! -f "$installed" || "$lock" -nt 
 fi
 
 echo "build: wheel aconsole ${VERSION}"
-"$PY" -m hatchling build -t wheel -d "$PACK"
+ACONSOLE_BUILD_EXTENSIONS="$PACK/extensions" "$PY" -m hatchling build -t wheel -d "$PACK"
 
 echo "build: presentation bundle"
 (

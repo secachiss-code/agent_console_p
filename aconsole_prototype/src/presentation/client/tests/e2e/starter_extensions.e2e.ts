@@ -1,0 +1,73 @@
+import { spawn } from "node:child_process";
+import { join, resolve } from "node:path";
+import { expect, test } from "@playwright/test";
+
+const APP = resolve(import.meta.dirname, "../../../../..");
+const client = process.env["ACONSOLE_E2E_CLIENT"];
+const extractedWheel = process.env["ACONSOLE_E2E_SITE"];
+
+test("starter tools from the release wheel install without a catalog server", async ({ page }) => {
+  test.skip(!client || !extractedWheel, "Runs against a built release candidate");
+  test.setTimeout(120_000);
+  const daemon = spawn(resolve(APP, "../.venv/bin/python"),
+    [join(APP, "tests/e2e/project_state_daemon.py"), client ?? "", "--bundled"], {
+      stdio: ["ignore", "pipe", "inherit"],
+      env: { ...process.env, PYTHONPATH: extractedWheel, PYTHON_GIL: "0", LD_LIBRARY_PATH: "" },
+    });
+  try {
+    const url = await new Promise<string>((ready, fail) => {
+      let output = "";
+      daemon.stdout.on("data", (chunk: Buffer) => {
+        output += chunk.toString();
+        const address = /listening at (http:\S+)/.exec(output)?.[1];
+        if (address) ready(address);
+      });
+      daemon.once("error", fail);
+      daemon.once("exit", (code) => { fail(new Error(`Daemon exited with ${code}: ${output}`)); });
+    });
+    await page.goto(url);
+    await expect(page.getByText("Ready", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: /New session/ }).first().click();
+    await page.getByRole("textbox", { name: /title/i }).fill("Analyzer reports");
+    await page.getByRole("button", { name: /Create/ }).click();
+    await page.locator(".client-session-button", { hasText: "Analyzer reports" }).click();
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    await page.getByRole("button", { name: "Extensions" }).click();
+    await expect(page.getByText(/доступны для установки без сети/)).toBeVisible();
+    const cards = page.locator(".extension-card");
+    await expect(cards).toHaveCount(5);
+    for (const id of ["ruff", "pyright", "vulture", "pre-commit", "python-profiler"]) {
+      const item = page.locator(`.extension-card[data-extension="${id}"]`);
+      await item.getByRole("button", { name: /Установить/ }).click();
+      await expect(item.getByRole("button", { name: /Удалить/ })).toBeVisible({ timeout: 30_000 });
+    }
+    await page.getByRole("button", { name: "Установленные" }).click();
+    await expect(cards).toHaveCount(5);
+    for (const title of ["Линтинг", "Проверка типов", "Неиспользуемый код", "Хуки pre-commit"]) {
+      await page.getByRole("group", { name: title, exact: true })
+        .getByRole("checkbox").check();
+    }
+    const profile = page.getByRole("group", { name: "Профилирование сценария", exact: true });
+    await profile.getByRole("textbox", { name: /Файл сценария/ }).fill("bench.py");
+    await profile.getByRole("checkbox").check();
+    await page.getByRole("button", { name: "Close settings" }).click();
+    await page.locator('.shell-tab[data-panel="index"]').click();
+    await page.locator('[data-tab="diagnostics"]').click();
+    const output = page.locator(".diagnostics-list");
+    await expect(output).toContainText("F401", { timeout: 30_000 });
+    await expect(output).toContainText("reportAssignmentType", { timeout: 30_000 });
+    await expect(output).toContainText("V104", { timeout: 30_000 });
+    await expect(output).not.toContainText("pre-commit:no-fixme");
+    await page.getByRole("button", { name: "Запустить: pre-commit/hooks", exact: true }).click();
+    await expect(output).toContainText("pre-commit:no-fixme", { timeout: 30_000 });
+    await page.getByRole("button", { name: "Запустить: python-profiler/profile", exact: true }).click();
+    await page.getByRole("combobox", { name: /^Показать/ }).selectOption("runs");
+    await expect(output).toContainText(/bench\.py:.*функций/, { timeout: 30_000 });
+  } finally {
+    if (daemon.exitCode === null && daemon.signalCode === null) {
+      const ended = new Promise((done) => daemon.once("exit", done));
+      daemon.kill("SIGTERM");
+      await ended;
+    }
+  }
+});

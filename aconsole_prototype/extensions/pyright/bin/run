@@ -1,0 +1,41 @@
+#!/usr/bin/python3 -IS
+"""Run the bundled Pyright CLI and translate its JSON diagnostics."""
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+
+def main():
+    request = json.load(sys.stdin)
+    if request["protocol"] != 1:
+        sys.exit("unsupported protocol")
+    root = Path(request["root"])
+    package = Path(__file__).resolve().parents[1]
+    done = subprocess.run(
+        [package / "bin/node", package / "pyright/index.js", "--outputjson"],
+        cwd=root, capture_output=True, text=True, encoding="utf-8",
+    )
+    if done.returncode not in (0, 1):
+        sys.exit(done.stderr.strip() or done.stdout.strip() or f"Pyright exited {done.returncode}")
+    known = set(request["paths"])
+    findings = []
+    for item in json.loads(done.stdout)["generalDiagnostics"]:
+        path = item.get("file")
+        if not path:
+            sys.exit(item["message"])
+        relative = Path(path).relative_to(root).as_posix()
+        if relative not in known:
+            sys.exit(f"Pyright reported a file outside the analysis input: {relative}")
+        start = item["range"]["start"]
+        findings.append({
+            "rule": item.get("rule") or "pyright",
+            "severity": {"information": "info"}.get(item["severity"], item["severity"]),
+            "path": relative, "line": start["line"] + 1, "column": start["character"] + 1,
+            "message": item["message"],
+        })
+    json.dump({"protocol": 1, "findings": findings}, sys.stdout)
+
+
+main()

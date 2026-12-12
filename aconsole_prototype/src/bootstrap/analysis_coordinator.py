@@ -1,10 +1,4 @@
-"""Keep one project's checks in step with its inventory.
-
-Every published inventory gives each enabled check the report it needs, named
-by the hash of its inputs. Saving a file several times only replaces that
-wish, so the queue never holds an outdated version. A check never runs twice
-at once, a project runs two, and ``slots`` limits the whole daemon.
-"""
+"""Schedule checks against the newest inventory and cap worker concurrency."""
 
 from __future__ import annotations
 
@@ -80,12 +74,16 @@ class AnalysisCoordinator:
         for key, task in self._runs.items():
             if fresh.get(key) != self.checks.get(key):
                 _ = task.cancel()
+        self._asked.intersection_update(key for key in fresh if fresh[key] == self.checks.get(key))
         self.checks = fresh
         self._poke()
 
     async def request(self, key: CheckKey) -> None:
         """Run a check now on a person's request: a manual one, or a failed one again."""
-        if self.checks[key].spec.kind is not Kind.PROFILE:
+        if key in self._runs:
+            return
+        spec = self.checks[key].spec
+        if spec.trigger is not CheckTrigger.MANUAL or spec.scope is CheckScope.FILE:
             await self._writer.submit(lambda connection: store.retry_failed(connection, *key))
         self._asked.add(key)
         self._poke()
@@ -134,13 +132,15 @@ class AnalysisCoordinator:
             if len(self._runs) >= _PER_PROJECT:
                 return
             asked = key in self._asked
-            if key in self._runs or (check.spec.trigger is CheckTrigger.MANUAL and not asked):
+            manual = check.spec.trigger is CheckTrigger.MANUAL
+            if key in self._runs or (manual and not asked):
                 continue
             profile = check.spec.kind is Kind.PROFILE
+            rerun = manual and check.spec.scope is CheckScope.PROJECT
             targets = [item for item in self._targets.values()
                        if (item.extension_id, item.check_id) == key
-                       and item.state is TargetState.PENDING]
-            if profile or not targets:
+                       and (rerun or item.state is TargetState.PENDING)]
+            if len(targets) <= _BATCH:
                 self._asked.discard(key)
             if (profile and asked) or targets:
                 job = make_job(check, targets[:_BATCH], self._files, self._revision)

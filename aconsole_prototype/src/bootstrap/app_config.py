@@ -34,6 +34,7 @@ class AppConfig:
     catalog_url: str | None = None
     catalog_root: Path | None = None
     """The ``root.json`` that the extension catalog is trusted by."""
+    bundled_extensions_dir: Path | None = None
 
     def __post_init__(self) -> None:
         if self.host not in _LOOPBACK_HOSTS:

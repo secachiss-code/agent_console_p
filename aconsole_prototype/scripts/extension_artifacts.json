@@ -1,0 +1,62 @@
+{
+  "cfgv": {
+    "integrity": "sha256-a8dc6b26ad22ff227d2634a65cb388215ce6cc96bbcc5cfde7641ae87e8dacc0",
+    "url": "https://files.pythonhosted.org/packages/db/3c/33bac158f8ab7f89b2e59426d5fe2e4f63f7ed25df84c036890172b412b5/cfgv-3.5.0-py2.py3-none-any.whl"
+  },
+  "distlib": {
+    "integrity": "sha256-5ecb9de421959c555a9c322614685c4584c5875030047663ae54042ffca80a61",
+    "url": "https://files.pythonhosted.org/packages/1d/d5/c1a09b870fda9602ec8fd697dbf9db64c326221326739df18e40dc3c8e25/distlib-0.4.5-py2.py3-none-any.whl"
+  },
+  "filelock": {
+    "integrity": "sha256-bd250d511fb69a67f480ede4ba2a92a88cfbf880157d4dd581bb116e5d79ff70",
+    "url": "https://files.pythonhosted.org/packages/3f/dd/9b153251469546d20f2d13a44f5d36d49408c579753fbd74355f486270ad/filelock-4.5.2-py3-none-any.whl"
+  },
+  "identify": {
+    "integrity": "sha256-6a16b69b93187244e0548cbfd25b3e4a6f9a7a2ad784625c3bec2b8d27b81aaa",
+    "url": "https://files.pythonhosted.org/packages/fa/70/fffc9613501877c0a10a1ef73a165e6ded3e53f6e7502227fef56d973933/identify-2.6.20-py2.py3-none-any.whl"
+  },
+  "node-arm64": {
+    "integrity": "sha512-b4Ku/nyDl/+hee4iKDrcQAT9fZ+Vw+NLewsi4Tnil6tAgASuBNN+PKwCkIhCPHVgcCO8GjBY8egQ899Mp3Tfdg==",
+    "url": "https://registry.npmjs.org/node-linux-arm64/-/node-linux-arm64-22.22.2.tgz"
+  },
+  "node-x64": {
+    "integrity": "sha512-LN7oM9lA/uOjnsvlv5lPYIBPGuFIiYckZhBcEVhHw2YNsm9SDC2ncBlJWGbUtuwMfxAr1xjOG+uEY7bEfV1VyQ==",
+    "url": "https://registry.npmjs.org/node-linux-x64/-/node-linux-x64-22.22.2.tgz"
+  },
+  "nodeenv": {
+    "integrity": "sha256-80644d65c10cc2be12e3e4b54b3367ff288c7ad24ae75c2dcc65454fc7449d4d",
+    "url": "https://files.pythonhosted.org/packages/2d/6a/8a9ac7d5e2f7cf53c459bfef90ebc17a2f8cd54b665af96799d4c534840e/nodeenv-1.12.0-py3-none-any.whl"
+  },
+  "packaging": {
+    "integrity": "sha256-81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2",
+    "url": "https://files.pythonhosted.org/packages/ba/7b/5504f91c9c2733f693d7759e50ede5d27119d4da7e5836c46d3b5ff81d56/packaging-26.4-py3-none-any.whl"
+  },
+  "platformdirs": {
+    "integrity": "sha256-07e98f10d92bf06a67da3ed7c0ddaf972b44d2325294e42e63bf7ac56eb98207",
+    "url": "https://files.pythonhosted.org/packages/30/d1/e53f93d1c9aa896c5ac3519fe96f159a04b7f2c141ffe44c5791014ea0ac/platformdirs-4.14.10-py3-none-any.whl"
+  },
+  "pre-commit": {
+    "integrity": "sha256-2e229038ad3656081b70c27913157e4b636ef306f643f024a8a8e3f0f7b2f877",
+    "url": "https://files.pythonhosted.org/packages/eb/83/ce0a196e4f7b20b11ce3aa1fc72fb973f64b7628d51c1b8aebad37fb7f81/pre_commit-4.7.0-py2.py3-none-any.whl"
+  },
+  "pyright": {
+    "integrity": "sha512-FPZZb51jepDX4eP7TEYDeNFtmE3WgwkkEcJpvH3/QmUSsj0EAy3LXu+xB4T/FWDejtsXlCfFr/rbWFjwuwuXww==",
+    "url": "https://registry.npmjs.org/pyright/-/pyright-1.1.414.tgz"
+  },
+  "python-discovery": {
+    "integrity": "sha256-097f976582fd19a46aa223d91a36f8b1778f5739724623d7df18bd4165cecd2b",
+    "url": "https://files.pythonhosted.org/packages/a8/8e/92151d39ce927d3c568748eca74c06b20ead0ff64d96f33f800cc0d69c96/python_discovery-1.9.12-py3-none-any.whl"
+  },
+  "pyyaml": {
+    "integrity": "sha256-e24bf71af8a432d7808fabff134d38dfe16d3cbb41f2873bb4b1e42422de0a1a",
+    "url": "https://files.pythonhosted.org/packages/76/b8/c0b780928e2fb1c87e9e375818c6f121da2398b071012d1747be300b83f4/pyyaml-6.0.4.tar.gz"
+  },
+  "virtualenv": {
+    "integrity": "sha256-29b636fa839139eaf473a5cbb6ef4459af1ed8bb9b4b0be5dcc337f42a3073a6",
+    "url": "https://files.pythonhosted.org/packages/ac/93/8543497e133b6d9494412b2c5fae4e79bd5dbe73b29ff09b5c57ff855947/virtualenv-21.17.5-py3-none-any.whl"
+  },
+  "vulture": {
+    "integrity": "sha256-6e0f1c312cef1c87856957e5c2ca9608834a7c794c2180477f30bf0e4cc58eee",
+    "url": "https://files.pythonhosted.org/packages/f5/be/f935130312330614811dae2ea9df3f395f6d63889eb6c2e68c14507152ee/vulture-2.16-py3-none-any.whl"
+  }
+}

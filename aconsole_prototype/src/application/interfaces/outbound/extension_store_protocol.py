@@ -41,7 +41,7 @@ class ProjectCheck:
 
 
 class ICatalog(Protocol):
-    """Blocking reads of the signed catalog; they run on a worker thread."""
+    """Read the verified package catalog and fetch a package for the installer."""
 
     def cached(self) -> tuple[CatalogIndex, int] | None: ...
 

@@ -11,10 +11,12 @@ from typing import final
 
 import msgspec
 
+from application.interfaces.outbound.extension_store_protocol import ICatalog
 from application.use_cases.manage_extensions import ManageExtensions
 from bootstrap.app_config import AppConfig
 from bootstrap.settings_lease import SettingsLease
 from contracts.extension_dto import CatalogRelease, ExtensionManifest
+from infrastructure.extensions.bundled_catalog import BundledCatalog
 from infrastructure.extensions.catalog_client import CatalogClient
 from infrastructure.extensions.extension_runner import ExtensionRunner
 from infrastructure.extensions.manifest_reader import compatible, valid_setting, version_key
@@ -40,10 +42,18 @@ class ExtensionServices:
         self.slots = asyncio.Semaphore(_DAEMON_RUNS)
         self.registry = ExtensionRegistryStore(lambda: settings.connection)
         self._storage = PackageStorage(self._folder)
-        catalog = None
+        catalog: ICatalog | None = None
+        bundled = config.bundled_extensions_dir
         if config.catalog_url and config.catalog_root is not None:
             catalog = CatalogClient(
                 config.catalog_url, config.catalog_root, self._folder / "catalog")
+        elif bundled is not None:
+            catalog = BundledCatalog(bundled)
+        else:
+            resources = Path(__file__).with_name("starter_extensions")
+            if resources.is_dir():
+                catalog = BundledCatalog(resources)
+        self.catalog_bundled = isinstance(catalog, BundledCatalog)
         self.manage = ManageExtensions(
             catalog, self._storage, self.registry, compatible=_fits, version=version_key,
             accepts=valid_setting, encode=_canonical)

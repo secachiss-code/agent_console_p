@@ -31,12 +31,15 @@ def _password(_service: str, _name: str) -> str:
 
 @final
 class WorkspaceRig:
-    def __init__(self, base: Path, name: str = "project") -> None:
+    def __init__(
+        self, base: Path, name: str = "project", *, bundled_extensions_dir: Path | None = None,
+    ) -> None:
         self.root = base / name
         self.root.mkdir(exist_ok=True)
         path = base / "data" / "settings.db"
         path.parent.mkdir(exist_ok=True)
-        config = AppConfig(settings_path=path, read_password=_password)
+        config = AppConfig(settings_path=path, read_password=_password,
+                           bundled_extensions_dir=bundled_extensions_dir)
         self.settings = SettingsLease.open(path, config.read_password)
         with self.settings.connection as settings:
             self.project = register_root(settings, self.root, path)

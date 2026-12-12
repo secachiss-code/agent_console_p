@@ -55,7 +55,7 @@ class ExtensionRpc:
         return dto.ExtensionList(
             extensions=tuple(views), catalog_configured=self._manage.catalog is not None,
             catalog_received_at_ms=cached[1] if cached else None, platform=current_platform(),
-            obstacle=self._services.obstacle())
+            obstacle=self._services.obstacle(), catalog_bundled=self._services.catalog_bundled)
 
     async def refresh(self, principal: Principal, raw: object) -> dto.ExtensionList:
         self._projects.authorize(principal)

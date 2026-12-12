@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import stat
 from collections.abc import Iterable
 from pathlib import Path
 
@@ -18,6 +19,7 @@ def copy_inputs(root: Path, records: Iterable[FileRecord], target: Path) -> froz
             fd = os.open(root / record.path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
             with os.fdopen(fd, "rb") as stream:
                 source = stream.read(record.size + 1 if record.size else -1)
+                executable = bool(os.fstat(fd).st_mode & stat.S_IXUSR)
         except OSError:
             changed.add(record.path)
             continue
@@ -27,6 +29,8 @@ def copy_inputs(root: Path, records: Iterable[FileRecord], target: Path) -> froz
         copy = target / record.path
         copy.parent.mkdir(parents=True, exist_ok=True)
         _ = copy.write_bytes(source)
+        if executable:
+            copy.chmod(0o755)
     return frozenset(changed)
 
 

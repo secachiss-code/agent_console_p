@@ -65,6 +65,20 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="aconsole-e2e-") as folder:
         base = Path(folder)
         root, settings_path = _prepare(base)
+        if "--bundled" in sys.argv[2:]:
+            _ = (root / "app.py").write_text(
+                "import os\n\nnumber: int = 'wrong'  # FIXME\n", encoding="utf-8")
+            _ = (root / "bench.py").write_text("print(sum(range(1000)))\n", encoding="utf-8")
+            _ = (root / ".pre-commit-config.yaml").write_text(
+                "repos:\n  - repo: local\n    hooks:\n"
+                + "      - id: no-fixme\n        name: Reject FIXME\n"
+                + "        language: pygrep\n        entry: FIXME\n        types: [python]\n",
+                encoding="utf-8",
+            )
+            print(json.dumps({"root": str(root)}), flush=True)
+            return asyncio.run(serve_until_signal(AppConfig(
+                settings_path=settings_path, client_dir=client, project_root=root,
+                read_password=_password, local_agents=True)))
         catalog = CatalogRig(base)
         broken = "#!/usr/bin/python3 -IS\nimport sys\nsys.exit('no licence')\n"
         archives: list[Path] = [package(base), package(base, ident="broken", source=broken)]
