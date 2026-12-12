@@ -24,8 +24,8 @@
 
 - `core/` — ядро без бизнес-сценариев. `errors/` — AconsoleError, ErrorCategory, ErrorCode (AIP-193). `tools/` — IdGenerator, PathSanitizer, JsonSerializer, JsonTextParser.
 - `domain/` — домен без внешних библиотек и без импорта остальных слоёв. `enums/domain_enums.py` — общий словарь статусов. `entities/` — WorkSession, PlanTopology, PlanNode, NodeAttempt, ApprovalRecord и связанные StateBlock, FreezeContractItem, SessionApprovalRule. `graph/` — алгоритмы H-DAG. `policies/` — ScopePolicy, GateProfileValidator, QuotaPolicy. `quality/` — ActionableFinding.
-- `application/` — сценарии. `interfaces/inbound/` и `interfaces/outbound/` — порты. `use_cases/` — по одному классу на сценарий; в фазе 1 каталог заготовлен.
-- `infrastructure/` — реализации исходящих портов. Сейчас заготовка `persistence/`.
+- `application/` — сценарии. `interfaces/inbound/` и `interfaces/outbound/` — порты. `use_cases/` — по одному классу на сценарий.
+- `infrastructure/` — реализации исходящих портов: `agents`, `ast`, `git`, `index`, `persistence`, `pty`, `research`, `runtime`, `security`, `vault`.
 - `contracts/` — схемы msgspec и каталоги RPC/MCP. Из этих файлов `scripts/gen_ts_contracts.py` пишет TypeScript в клиент.
 - `bootstrap/` — корень композиции: `daemon`, `app_container`, `wire_core`, реестр эшелонов E0–E3.
 - `presentation/` — граница MVP. `interfaces/` — протоколы IViewChannel, IPresenter, IMcpTool, IEventRing. `client/` — бывший каталог `ui/`: Vite, `allowJs: false`, экраны в `src/{contracts,transport,store,presenters,views}`.
@@ -40,9 +40,9 @@
 
 ## scripts
 
-Скрипты разработки. `main.py` при старте и остановке вызывает `clear_cache.py`. Тесты импортируют модули проверок из этого каталога.
+Скрипты разработки. `clear_cache.py` запускается вручную. Тесты импортируют модули проверок из этого каталога.
 
-- `ci.sh` — прогон CI. Шаги те же, что у задания GitHub Actions, и журнал размечен командами `::group::` и `::error::`: GIL, ruff, basedpyright, import-linter, гранулярность, запрет сырого SQL, запрет JS в клиенте, `tsc --noEmit --strict`, pytest.
+- `ci.sh` — прогон CI. Шаги те же, что у задания GitHub Actions, и журнал размечен командами `::group::` и `::error::`: asyncio-preflight, GIL, ruff, basedpyright, import-linter, гранулярность, запрет сырого SQL, запрет JS в клиенте, `tsc --noEmit --strict`, pytest, клиентские тесты и e2e, сборка, релизные ворота G0–G10.
 - `check.sh` — локальные ворота. Вызывает `ci.sh` и при успехе перезаписывает `.project/docs/iterations/ITER-F1.md`.
 - `check_granularity.py` — один публичный класс на файл и потолок 200 строк в Python-исходниках `src`.
 - `check_no_raw_sql.py` — сырой SQL только вне этого правила; каталог `persistence/` пропускается.

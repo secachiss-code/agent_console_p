@@ -18,6 +18,7 @@
 | `aconsole_prototype/` | Приложение: исходники, тесты, скрипты, `pyproject.toml`, собранные пакеты |
 | `data/` | Базы прототипа. Состав — в разделе «Базы» |
 | `LICENSE.md` | Лицензия |
+| `run.sh` | Запуск демона из корня: `PYTHON_GIL=0`, `ACONSOLE_*`, `--restart` |
 | `.venv/` | Локальное окружение CPython 3.15t. В git не входит |
 | `.gitignore` | В том числе кэши инструментов и содержимое `aconsole_prototype/pack/` |
 
@@ -44,7 +45,7 @@
 | `aconsole_prototype/src/core/` | Shared Kernel: ошибки AIP-193, IdGenerator, PathSanitizer, JsonSerializer | ARCH-01, FGate 1+6 |
 | `aconsole_prototype/src/domain/` | Чистый домен: 5 автоматов, H-DAG, политики, ActionableFinding | ARCH-02, ARCH-04, FGate 1+6 |
 | `aconsole_prototype/src/application/` | Порты inbound/outbound, каталог сценариев | FGate 1+6, стиль MediatR |
-| `aconsole_prototype/src/infrastructure/` | Реализации портов. Сейчас каркас `persistence/` | ARCH-03 |
+| `aconsole_prototype/src/infrastructure/` | Реализации портов: `agents`, `ast`, `git`, `index`, `persistence`, `pty`, `research`, `runtime`, `security`, `vault` | ARCH-03 |
 | `aconsole_prototype/src/contracts/` | Схемы msgspec, каталоги RPC и MCP, источник генерации TypeScript | CTR-01…CTR-05 |
 | `aconsole_prototype/src/bootstrap/` | Composition root и эшелоны E0–E3 | ARCH-05 |
 | `aconsole_prototype/src/presentation/interfaces/` | Контракты MVP: IViewChannel, IPresenter, IMcpTool, IEventRing | FGate 1+6, Note UI |
@@ -53,10 +54,10 @@
 | `aconsole_prototype/scripts/ci.sh` | Прогон CI в формате журнала GitHub Actions | FGate 1+6, пункт F1-10 в `description.html` |
 | `aconsole_prototype/scripts/check.sh` | Тот же прогон и запись `.project/docs/iterations/ITER-F1.md` | F1-10 |
 | `aconsole_prototype/scripts/build.sh` | Wheel и сборка клиента в `pack/` | каталог `pack/` |
-| `aconsole_prototype/scripts/clear_cache.py` | Снятие кэша. Автовызов из `aconsole_prototype/main.py` | — |
+| `aconsole_prototype/scripts/clear_cache.py` | Снятие кэша инструментов вручную | — |
 | `aconsole_prototype/pack/` | Собранные пакеты. В git остаётся только `.gitkeep` | — |
 | `aconsole_prototype/pyproject.toml` | Пакет `aconsole`, зависимости, ruff, basedpyright, pytest, import-linter, сборка wheel | — |
-| `aconsole_prototype/main.py` | Запуск демона. На старте и в `finally` вызывает `clear_cache.run` | — |
+| `aconsole_prototype/main.py` | Запуск демона через `bootstrap.daemon.main` | — |
 
 Зависимости идут к `domain` и `core`. `presentation` и `infrastructure` друг друга не импортируют. `domain` не импортирует внешние слои и сторонние библиотеки. Оба правила записаны в import-linter. `bootstrap` собирает граф объектов.
 

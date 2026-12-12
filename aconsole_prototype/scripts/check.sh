@@ -13,15 +13,19 @@ cat > "$REPO/.project/docs/iterations/ITER-F1.md" <<'EOF'
 
 Phase 1 gate for AConsole 0.2.x. `aconsole_prototype/scripts/ci.sh` runs, in order:
 
-1. free-threaded GIL check
-2. ruff
-3. basedpyright (typeCheckingMode = all)
-4. lint-imports
-5. aconsole_prototype/scripts/check_granularity.py
-6. aconsole_prototype/scripts/check_no_raw_sql.py
-7. aconsole_prototype/scripts/check_no_js.py
-8. tsc --noEmit --strict
-9. pytest --parallel-threads=auto
+1. asyncio-preflight
+2. free-threaded GIL check
+3. ruff
+4. basedpyright (typeCheckingMode = all)
+5. lint-imports
+6. aconsole_prototype/scripts/check_granularity.py
+7. aconsole_prototype/scripts/check_no_raw_sql.py
+8. aconsole_prototype/scripts/check_no_js.py
+9. tsc --noEmit --strict
+10. pytest (free-threaded, SQLCipher, release G1)
+11. client tests and e2e
+12. build
+13. release gates G0–G10
 
 A zero exit closes Gate 0 and Gate 1+6: one free-threaded CPython 3.15t
 environment, a pure `domain/` package, five aggregates, msgspec contracts

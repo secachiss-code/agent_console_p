@@ -9,7 +9,7 @@
 | `pyproject.toml` | Сборка пакета `aconsole`, зависимости и настройки проверок |
 | `DESCRIPTION.md` | Полное описание этого каталога, включая роль `INDEX.md` |
 | `INDEX.md` | Этот файл: где какой слой и какой документ его задаёт |
-| `main.py` | Запуск демона. Сам вызывает `scripts/clear_cache.py` на старте и на остановке |
+| `main.py` | Запуск демона через `bootstrap.daemon.main` |
 | `src/` | Исходники демона и клиента. Импорт — имя папки слоя |
 | `tests/` | Модульные и приёмочные тесты |
 | `scripts/` | Сборка, генерация и проверки CI |
@@ -29,7 +29,7 @@
 | `src/application/interfaces/inbound/` | ICommandHandler, IQueryHandler, IExecutionOrchestrator | FGate 1+6 |
 | `src/application/interfaces/outbound/` | ILogger, IUnitOfWork, IGitRunner, ICheckProvider, ICiProfileRunner, IResearchBridge | FGate 1+6, I18 |
 | `src/application/use_cases/` | Сценарии. I18 запускает проверенный CI-профиль | FGate 1+6, I18 |
-| `src/infrastructure/persistence/` | Каркас хранилища. Файлы баз — `../data/` | ARCH-03, Gate 2, Note DB Architecture |
+| `src/infrastructure/persistence/` | Хранилище: settings, state, миграции. Файлы баз — `../data/` | ARCH-03, Gate 2, Note DB Architecture |
 | `src/contracts/` | DTO и каталоги RPC/MCP на msgspec | CTR-01…CTR-05, FGate 3+9 |
 | `src/bootstrap/` | daemon, контейнер, проводка ядра, эшелоны E0–E3 | ARCH-05 |
 | `src/presentation/interfaces/mvp_protocol.py` | IViewChannel, IPresenter, IMcpTool, IEventRing | Note UI, FGate 1+6 |
@@ -65,9 +65,9 @@
 | `scripts/check_no_js.py` | Нет `.js` / `.jsx` / `.tsx` в `presentation/client/src` |
 | `scripts/gen_ts_contracts.py` | `src/contracts` → `presentation/client/src/contracts` |
 | `scripts/build.sh` | Wheel в `pack/` и `vite build` в `pack/presentation/` |
-| `scripts/clear_cache.py` | Снятие кэша. Вызов прописан в `main.py` |
+| `scripts/clear_cache.py` | Снятие кэша инструментов вручную |
 
-Порядок `ci.sh`: GIL, ruff, basedpyright, import-linter, granularity, no-raw-sql, no-js, tsc, pytest. Нулевой код закрывает Gate 0 и Gate 1+6.
+Порядок `ci.sh`: asyncio-preflight, GIL, ruff, basedpyright, import-linter, granularity, no-raw-sql, no-js, tsc, pytest, клиентские тесты и e2e, сборка, релизные ворота G0–G10. Нулевой код закрывает Gate 0 и Gate 1+6.
 
 ## pack
 
