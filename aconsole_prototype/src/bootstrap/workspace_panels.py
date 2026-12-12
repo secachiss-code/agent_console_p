@@ -5,7 +5,7 @@ from dataclasses import asdict
 
 from application.use_cases.read_app_snapshot import Principal
 from bootstrap.workspace_services import WorkspaceServices
-from contracts.command_dto import WorkspacePanelParams
+from contracts.browser_command_dto import WorkspacePanelParams
 from core.errors.aconsole_error import AconsoleError
 from core.errors.error_category import ErrorCategory
 from core.errors.error_code import ErrorCode

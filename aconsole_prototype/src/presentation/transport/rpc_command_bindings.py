@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 
+from contracts import browser_command_dto as browser_dto
 from contracts import command_dto as dto
 from contracts.rpc_catalog import RpcCatalog
 from presentation.transport import rpc_command_arguments as args
@@ -69,9 +70,9 @@ COMMAND_ROUTES: tuple[CommandRoute, ...] = (
                  args.field_args("tab_id")),
 )
 EXTRA_COMMAND_ROUTES: tuple[CommandRoute, ...] = (
-    CommandRoute("workspace.open", dto.OpenWorkspaceParams, "open_workspace",
+    CommandRoute("workspace.open", browser_dto.OpenWorkspaceParams, "open_workspace",
                  args.field_args("root")),
-    CommandRoute("profile.register", dto.RegisterProfileParams, "register_profile",
+    CommandRoute("profile.register", browser_dto.RegisterProfileParams, "register_profile",
                  args.field_args("name", "executable")),
     CommandRoute("session.create", dto.CreateSessionParams, "create_session",
                  args.field_args("request_id", "title", "profile_id")),

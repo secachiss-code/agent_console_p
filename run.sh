@@ -65,15 +65,37 @@ fi
 
 host="${ACONSOLE_HOST:-127.0.0.1}"
 port_busy() { (exec 3<>"/dev/tcp/$host/$ACONSOLE_PORT") 2>/dev/null; }
+# Демон запускается этим скриптом как «python …/aconsole_prototype/main.py» или командой aconsoled.
+is_aconsole() {
+  local arg
+  while IFS= read -r -d '' arg; do
+    [[ $arg == */aconsole_prototype/main.py || $arg == */aconsoled || $arg == aconsoled ]] && return 0
+  done 2>/dev/null <"/proc/$1/cmdline"
+  return 1
+}
 
 if port_busy; then
   if (( restart )); then
-    printf 'Останавливаю процесс на порту %s…\n' "$ACONSOLE_PORT"
-    fuser -k "$ACONSOLE_PORT/tcp" >/dev/null 2>&1 || true
+    read -ra pids <<<"$(fuser "$ACONSOLE_PORT/tcp" 2>/dev/null || true)"
+    if (( ${#pids[@]} == 0 )); then
+      printf 'Не удалось определить процесс на порту %s. Возможно, он запущен под другим пользователем.\n' \
+        "$ACONSOLE_PORT" >&2
+      exit 1
+    fi
+    for pid in "${pids[@]}"; do
+      if ! is_aconsole "$pid"; then
+        printf 'Порт %s занят не AConsole (PID %s): %s\n' "$ACONSOLE_PORT" "$pid" \
+          "$(tr '\0' ' ' 2>/dev/null <"/proc/$pid/cmdline" || true)" >&2
+        printf 'Останови его сам или выбери другой порт: ACONSOLE_PORT=8766 %s\n' "$0" >&2
+        exit 1
+      fi
+    done
+    printf 'Останавливаю AConsole на порту %s…\n' "$ACONSOLE_PORT"
+    kill -KILL "${pids[@]}" 2>/dev/null || true
     for _ in {1..50}; do port_busy || break; sleep 0.1; done
     if port_busy; then
-      printf 'Порт %s всё ещё занят. Возможно, процесс запущен под другим пользователем: sudo fuser -k %s/tcp\n' \
-        "$ACONSOLE_PORT" "$ACONSOLE_PORT" >&2
+      printf 'Порт %s всё ещё занят.\n' \
+        "$ACONSOLE_PORT" >&2
       exit 1
     fi
   else

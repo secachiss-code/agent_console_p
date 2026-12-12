@@ -1,9 +1,8 @@
 import { liveRpcMethods, type LiveRpcMethod } from "../contracts/catalog";
+import type { OpenWorkspaceParams, RegisterProfileParams } from "../contracts/browser_command";
 import type {
   AcceptCommitParams,
   AcquireWriterParams,
-  OpenWorkspaceParams,
-  RegisterProfileParams,
   ActivateFeatureParams,
   CreateSessionParams,
   RemoveApprovalRuleParams,

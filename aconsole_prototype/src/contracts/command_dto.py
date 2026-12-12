@@ -178,33 +178,5 @@ class ActivateFeatureParams(msgspec.Struct, frozen=True, kw_only=True):
     profile_id: str | None = None
 
 
-class OpenWorkspaceParams(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):
-    root: str
-
-
-class SessionRefParams(msgspec.Struct, frozen=True, kw_only=True):
-    session_id: str
-
-
-class RenameSessionParams(msgspec.Struct, frozen=True, kw_only=True):
-    session_id: str
-    title: str
-
-
-class ForgetProjectParams(msgspec.Struct, frozen=True, kw_only=True):
-    root: str
-
-
-class RegisterProfileParams(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):
-    name: str
-    executable: str
-
-
 class PtyStatusParams(msgspec.Struct, frozen=True, kw_only=True):
     session_id: str
-
-
-class WorkspacePanelParams(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):
-    session_id: str
-    panel: str
-    selection: str | None = None

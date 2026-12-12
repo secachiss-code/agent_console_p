@@ -4,7 +4,10 @@ from pathlib import Path
 
 import msgspec
 
-_CLIENT = Path(__file__).resolve().parents[3] / "src" / "presentation" / "client"
+from bootstrap import __version__
+
+_SRC = Path(__file__).resolve().parents[3] / "src"
+_CLIENT = _SRC / "presentation" / "client"
 
 
 class _Manifest(msgspec.Struct):
@@ -21,7 +24,9 @@ def test_browser_test_commands_are_declared_in_the_manifest() -> None:
     manifest = msgspec.json.decode((_CLIENT / "package.json").read_bytes(), type=_Manifest)
     assert manifest.name == "aconsole-presentation"
     assert manifest.private is True
-    assert manifest.version == "0.2.8"
+    assert manifest.version == __version__ == "0.2.9"
+    codex = _SRC / "infrastructure" / "agents" / "codex_account_limits.py"
+    assert f'"version": "{__version__}"' in codex.read_text(encoding="utf-8")
     assert manifest.type == "module"
     assert manifest.scripts == {
         "dev": "vite",

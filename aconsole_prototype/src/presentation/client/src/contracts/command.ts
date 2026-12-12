@@ -175,34 +175,6 @@ export interface ActivateFeatureParams {
   readonly profile_id?: string | null;
 }
 
-export interface OpenWorkspaceParams {
-  readonly root: string;
-}
-
-export interface SessionRefParams {
-  readonly session_id: string;
-}
-
-export interface RenameSessionParams {
-  readonly session_id: string;
-  readonly title: string;
-}
-
-export interface ForgetProjectParams {
-  readonly root: string;
-}
-
-export interface RegisterProfileParams {
-  readonly name: string;
-  readonly executable: string;
-}
-
 export interface PtyStatusParams {
   readonly session_id: string;
-}
-
-export interface WorkspacePanelParams {
-  readonly session_id: string;
-  readonly panel: string;
-  readonly selection?: string | null;
 }

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import os
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import final
@@ -14,6 +13,7 @@ from bootstrap.browser_approvals import BrowserApprovals
 from bootstrap.browser_errors import invalid as _invalid
 from bootstrap.browser_terminal_approvals import abandon, follow_exit, prepare_launch
 from bootstrap.browser_terminal_entry import BrowserTerminal
+from bootstrap.browser_terminal_profile import launch_profile
 from bootstrap.browser_terminal_status import BrowserTerminalLimits
 from bootstrap.settings_lease import SettingsLease
 from contracts import command_dto as dto
@@ -21,12 +21,8 @@ from contracts.cli_limits_dto import RunningCliLimits
 from contracts.pty_frame import MAX_PAYLOAD_BYTES, PtyFrame, PtyFrameKind
 from core.errors.aconsole_error import AconsoleError
 from infrastructure.agents.claude_quota_capture import prepare_claude_capture
-from infrastructure.persistence.terminal_profile_store import (
-    profile_executable,
-    save_profile,
-    session_profile,
-)
-from infrastructure.pty.local_pty_launch import LocalPtyLaunch, local_path
+from infrastructure.persistence.terminal_profile_store import session_profile
+from infrastructure.pty.local_pty_launch import LocalPtyLaunch
 from infrastructure.pty.pty_error import PtyError
 from infrastructure.pty.pty_manager import PtyManager
 from infrastructure.pty.pty_session import PtySession
@@ -82,18 +78,8 @@ class BrowserTerminals:
                 if raw.profile_id not in (None, existing.profile):
                     raise _invalid("Stop the running agent before changing the profile.")
                 return existing.status()
-            settings = self._settings.connection
-            profile = raw.profile_id or session_profile(settings, principal.project_id,
-                                                        raw.session_id)
-            executable = profile_executable(settings, profile) if profile else None
-            if executable is not None and self._execution is None:
-                executable = local_path(executable)
-            if executable is None or not (executable.is_absolute() and executable.is_file()
-                                          and os.access(executable, os.X_OK)):
-                raise _invalid("Choose a registered agent with an available executable.")
-            assert profile is not None
-            with settings:
-                save_profile(settings, principal.project_id, raw.session_id, profile)
+            profile, executable = launch_profile(self._settings, principal.project_id, raw,
+                                                 local=self._execution is None)
             terminal_id: UUID | None = None
             launch = LocalPtyLaunch(root, executable) if self._execution is None else None
             capture = prepare_claude_capture(launch)
