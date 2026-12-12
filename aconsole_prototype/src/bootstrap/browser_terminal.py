@@ -11,9 +11,10 @@ from application.use_cases.read_app_snapshot import Principal
 from bootstrap.browser_approvals import BrowserApprovals
 from bootstrap.browser_errors import invalid as _invalid
 from bootstrap.browser_terminal_approvals import abandon, follow_exit, prepare_launch
-from bootstrap.browser_terminal_entry import BrowserTerminal
+from bootstrap.browser_terminal_entry import BrowserTerminal, stopped_status
 from bootstrap.browser_terminal_profile import SessionHome, launch_profile
 from bootstrap.browser_terminal_status import BrowserTerminalLimits
+from bootstrap.project_access import open_access
 from bootstrap.settings_lease import SettingsLease
 from bootstrap.terminal_exits import TerminalExits
 from bootstrap.usage_tracker import UsageTracker
@@ -81,13 +82,14 @@ class BrowserTerminals:
                 return existing.status()
             profile, executable = await launch_profile(
                 self._settings, home, raw, local=self._execution is None)
+            await home.begin()
             terminal_id: UUID | None = None
             launch = LocalPtyLaunch(home.root, executable) if self._execution is None else None
             capture = prepare_claude_capture(launch)
             usage = UsageTracker(home.usage, raw.session_id, launch, capture)
-            launch, agent = await prepare_launch(
-                self._approvals, launch, capture, principal.project_id, raw.session_id, profile,
-                usage)
+            access = await open_access(home.state, raw.session_id, launch, profile, executable)
+            launch, agent = await prepare_launch(self._approvals, launch, capture,
+                principal.project_id, raw.session_id, profile, usage, access)
 
             def emit(chunk: bytes) -> None:
                 if terminal_id is not None:
@@ -100,6 +102,7 @@ class BrowserTerminals:
                 if self._execution is not None:
                     return self._execution.agent(
                         home.root, (str(executable),), emit,
+                        access=access.folder if access else None,
                         deadline=asyncio.get_running_loop().time() + 20.0)
                 if launch is None:
                     raise RuntimeError("Local CLI execution is unavailable")
@@ -111,15 +114,13 @@ class BrowserTerminals:
                 session = self._manager.get_session(raw.session_id, handle.pty_id)
                 session.resize(cols, rows)
             except (OSError, RuntimeError, LookupError, ValueError, AconsoleError) as error:
-                if capture is not None:
-                    capture.close()
-                abandon(self._approvals, agent)
+                abandon(self._approvals, agent, capture, access)
                 _ = await self._manager.stop(raw.session_id)
                 raise _invalid(f"Could not start {profile}: {error}") from error
-
             terminal = self._sessions[raw.session_id] = BrowserTerminal(
-                principal.project_id, profile, handle.pty_id, session, launch, capture)
-            self._exits.add(follow_exit(self._approvals, agent, session, capture, usage),
+                principal.project_id, profile, handle.pty_id, session, launch, capture,
+                access.kind if access else "none")
+            self._exits.add(follow_exit(self._approvals, agent, session, capture, usage, access),
                             principal.project_id, raw.session_id)
             return terminal.status()
 
@@ -127,9 +128,8 @@ class BrowserTerminals:
         if not isinstance(raw, dto.PtyStatusParams):
             raise _invalid("Invalid terminal status request.")
         home = await self._resolve(principal, raw.session_id)
-        if (entry := self._sessions.get(raw.session_id)) is not None:
-            return entry.status()
-        return {"running": False, "profile_id": home.profile, "pty_id": None, "exit_code": None}
+        entry = self._sessions.get(raw.session_id)
+        return stopped_status(home.profile) if entry is None else entry.status()
 
     def subscribe(self, principal: Principal, raw: object) -> PtySubscription:
         if not isinstance(raw, dto.PtySubscribeParams):
@@ -163,8 +163,8 @@ class BrowserTerminals:
                     if entry.project_id == project_id and session_id in (None, key)]
             _ = await asyncio.gather(*(self._manager.stop(key) for key in keys))
             await self._exits.wait(project_id, session_id)
-            for key in keys if forget else ():
-                _ = self._sessions.pop(key, None)
+            if forget:
+                self._sessions = {k: v for k, v in self._sessions.items() if k not in keys}
 
     def running_limits(self, principal: Principal, _raw: object) -> tuple[RunningCliLimits, ...]:
         return self._limits.list(principal.project_id, self._sessions.items())
@@ -195,6 +195,6 @@ class BrowserTerminals:
     def _output(self, project: str, terminal: UUID, chunk: bytes) -> None:
         if self._gateway is not None:
             for offset in range(0, len(chunk), MAX_PAYLOAD_BYTES):
-                part = chunk[offset:offset + MAX_PAYLOAD_BYTES]
-                _ = self._gateway.publish_pty(
-                    PtyFrame(PtyFrameKind.OUTPUT, terminal, part), project_id=project)
+                frame = PtyFrame(PtyFrameKind.OUTPUT, terminal,
+                                 chunk[offset:offset + MAX_PAYLOAD_BYTES])
+                _ = self._gateway.publish_pty(frame, project_id=project)

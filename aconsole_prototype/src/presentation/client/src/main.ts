@@ -1,5 +1,6 @@
 import { CreateSessionPresenter, isDeletedSession } from "./presenters/create_session_presenter";
 import { ApprovalQueue, type ApprovalCoverage } from "./store/approval_queue";
+import { DiagnosticsLink } from "./store/project_state_follower";
 import { SessionStore, type SessionRecord } from "./store/session_store";
 import {
   WsClient,
@@ -179,13 +180,19 @@ export class ClientApplication {
         ? bootstrap.store
         : new SessionStore();
     this.view = new ClientView(root);
+    const diagnostics = new DiagnosticsLink();
     this.shellValue = new ShellView(this.view.shellHost, {
       store: this.storeValue,
       navHost: this.view.workspaceHost,
-      panels: bootstrap.setup === true ? liveWorkspacePanels(() => this.clientValue) : undefined,
+      panels: bootstrap.setup === true ? liveWorkspacePanels(() => this.clientValue, diagnostics,
+        () => { void this.settingsMenu?.open("extensions"); }) : undefined,
       createTerminal: bootstrap.setup === true
         ? (host, workspace) => new SessionTerminalView(
             host, this.clientValue, workspace.sessionId, bootstrap.profiles ?? [],
+            bootstrap.projectRoot ? (filter) => {
+              diagnostics.open(filter);
+              this.shellValue.selectPanel("index");
+            } : undefined,
           )
         : undefined,
     });

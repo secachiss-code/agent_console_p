@@ -47,8 +47,8 @@ if TYPE_CHECKING:
 
 _APP = Path(__file__).resolve().parents[2]
 _REPO = _APP.parent
-_HEAD_REVISION = "0012"
-_OLD_REVISIONS = tuple(f"{number:04d}" for number in range(1, 12))
+_HEAD_REVISION = "0013"
+_OLD_REVISIONS = tuple(f"{number:04d}" for number in range(1, 13))
 _SETTINGS_KEY = "g2-settings-key"
 _SETTINGS_WRONG_KEY = "g2-settings-wrong-key"
 _PARALLEL_KEY = "g2-parallel-settings-key"
@@ -951,6 +951,14 @@ def _seed_at_revision(connection: sqlite3.Connection, revision: str) -> None:
             "UPDATE work_sessions SET profile_id = ? WHERE session_id = ?",
             ("profile-" + revision, ids["session"]),
         ).close()
+    elif revision == "0012":
+        connection.execute(
+            " ".join((
+                "INSERT INTO usage_sources (agent_kind, provider_session_id, work_session_id,",
+                "state, updated_at_epoch_ms) VALUES ('codex', ?, ?, 'read', ?)",
+            )),
+            ("provider-" + revision, ids["session"], _NOW_MS),
+        ).close()
     else:
         raise AssertionError(f"unexpected revision {revision}")
 
@@ -1033,6 +1041,14 @@ def _verify_seed(connection: sqlite3.Connection, revision: str) -> list[str]:
             "SELECT profile_id FROM work_sessions WHERE session_id = ?",
             (ids["session"],),
             "profile-" + revision,
+        )
+    elif revision == "0012":
+        checks.append("usage-source")
+        _require_value(
+            connection,
+            "SELECT provider_session_id FROM usage_sources WHERE work_session_id = ?",
+            (ids["session"],),
+            "provider-" + revision,
         )
     else:
         raise AssertionError(f"unexpected revision {revision}")

@@ -1,7 +1,9 @@
+import { DiagnosticsLink } from "../store/project_state_follower";
 import type { WsClient } from "../transport/ws_client";
 import { ConceptView, type ConceptRevisionView } from "./concept_view";
 import { DiffView, type CheckpointDiff } from "./diff_view";
 import { renderIndexOverview, type IndexOverview } from "./index_overview_view";
+import { IndexPanel } from "./index_panel";
 import { IndexView, type CodeSearchHit } from "./index_view";
 import { PlanView, type PlanSnapshot } from "./plan_view";
 import type { ShellViewOptions, WorkspaceKey, WorkspacePanelId } from "./shell_view";
@@ -61,13 +63,16 @@ const empty = {
   index: "No matching code found.",
 } as const;
 
-export function liveWorkspacePanels(client: () => WsClient): NonNullable<ShellViewOptions["panels"]> {
+export function liveWorkspacePanels(
+  client: () => WsClient, link = new DiagnosticsLink(), openExtensions: () => void = () => {},
+): NonNullable<ShellViewOptions["panels"]> {
   return {
     plan: (host, scope) => new LivePanel(host, client(), scope, "plan"),
     diff: (host, scope) => new LivePanel(host, client(), scope, "diff"),
     concepts: (host, scope) => new LivePanel(host, client(), scope, "concepts"),
     tokens: (host, scope) => new LivePanel(host, client(), scope, "tokens"),
-    index: (host, scope) => new LivePanel(host, client(), scope, "index"),
+    index: (host, scope) => new IndexPanel(host, client(), scope.sessionId, link, openExtensions,
+      (code) => new LivePanel(code, client(), scope, "index")),
   };
 }
 
@@ -315,7 +320,15 @@ class LivePanel {
         else new IndexView(this.content).render(hits);
         this.content.querySelectorAll(".index-status, .index-project, .index-diagnostics")
           .forEach((node) => node.remove());
-        this.content.querySelectorAll(".index-hit").forEach((card) => {
+        const stale = new Set(hits.filter((hit) => "outdated" in hit && hit.outdated === true)
+          .map((hit) => hit.path));
+        this.content.querySelectorAll<HTMLElement>(".index-hit").forEach((card) => {
+          if (stale.has(card.dataset.path ?? "")) {
+            const mark = card.ownerDocument.createElement("p");
+            mark.className = "index-outdated";
+            mark.textContent = "Файл изменился и не разобран: показан прежний текст и символы";
+            card.prepend(mark);
+          }
           const location = card.querySelector(".index-match-location");
           const snippet = card.querySelector(".index-snippet");
           if (location === null || snippet === null) return;

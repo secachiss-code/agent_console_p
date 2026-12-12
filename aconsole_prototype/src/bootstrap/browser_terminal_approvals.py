@@ -10,6 +10,7 @@ import msgspec
 from bootstrap.approval_card_dto import AgentLaunch
 from bootstrap.browser_approvals import BrowserApprovals
 from bootstrap.opencode_approval_watch import watch_opencode
+from bootstrap.project_access import ProjectAccess
 from bootstrap.usage_tracker import UsageTracker
 from infrastructure.agents.approval_hook_launch import (
     agent_kind,
@@ -20,6 +21,11 @@ from infrastructure.agents.approval_hook_launch import (
 from infrastructure.agents.claude_quota_capture import ClaudeQuotaCapture
 from infrastructure.agents.codex_hook_trust import ensure_codex_trust
 from infrastructure.agents.opencode_private_server import OpenCodeServer
+from infrastructure.agents.project_client_launch import (
+    claude_args,
+    codex_args,
+    opencode_config,
+)
 from infrastructure.pty.local_pty_launch import LocalPtyLaunch
 from infrastructure.pty.pty_session import PtySession
 
@@ -29,14 +35,17 @@ _servers: dict[str, OpenCodeServer] = {}
 async def prepare_launch(
     approvals: BrowserApprovals | None, launch: LocalPtyLaunch | None,
     capture: ClaudeQuotaCapture | None, project_id: str, session_id: str, profile: str,
-    usage: UsageTracker,
+    usage: UsageTracker, access: ProjectAccess | None,
 ) -> tuple[LocalPtyLaunch | None, AgentLaunch | None]:
     """Return the launch with hooks and the hook environment, and its approval handle."""
     if launch is None:
         await usage.unlinked(profile, "The agent runs isolated from AConsole hooks")
         return None, None
-    plain = replace(launch, args=capture.args) if capture else launch
     kind = agent_kind(launch.executable, profile)
+    env = access.environment() if access else ()
+    offer = () if access is None else claude_args(access.folder) if kind == "claude" \
+        else codex_args(access.folder, launch.executable) if kind == "codex" else ()
+    plain = replace(launch, args=(*offer, *(capture.args if capture else ())), extra_env=env)
 
     async def unlinked(why: str) -> None:
         if capture is None:
@@ -58,8 +67,9 @@ async def prepare_launch(
         await unlinked("The daemon has no address for hooks")
         return plain, None
     started = usage.codex_started if kind == "codex" else None
-    agent = approvals.register(project_id, session_id, kind, str(launch.cwd), started)
-    env = hook_environment(approvals.url, agent.token)
+    agent = approvals.register(project_id, session_id, kind, str(launch.cwd), started,
+                               access.prompt_context if access else None)
+    env = (*env, *hook_environment(approvals.url, agent.token))
     if kind == "claude":
         document = dict(capture.settings) if capture else {}
         document["hooks"] = claude_hooks()
@@ -70,7 +80,8 @@ async def prepare_launch(
             uncovered("Codex did not accept the AConsole hooks")
             await unlinked("Codex did not accept the AConsole hooks")
     else:
-        server = OpenCodeServer(replace(launch, extra_env=env), strict=approvals.strict)
+        server = OpenCodeServer(replace(launch, extra_env=env), strict=approvals.strict,
+                                config=opencode_config(access.folder) if access else None)
         if not await server.start():
             approvals.forget(agent)
             uncovered("The OpenCode server of this tab did not start")
@@ -82,10 +93,15 @@ async def prepare_launch(
         if own is not None:
             args = (*args, "--session", own)
         env = (*env, *server.environment())
-    return replace(launch, args=args, extra_env=env), agent
+    return replace(launch, args=(*offer, *args), extra_env=env), agent
 
 
-def abandon(approvals: BrowserApprovals | None, agent: AgentLaunch | None) -> None:
+def abandon(approvals: BrowserApprovals | None, agent: AgentLaunch | None,
+            capture: ClaudeQuotaCapture | None, access: ProjectAccess | None) -> None:
+    if capture is not None:
+        capture.close()
+    if access is not None:
+        access.close()
     if approvals is not None and agent is not None:
         approvals.forget(agent)
         server = _servers.pop(agent.token, None)
@@ -95,7 +111,7 @@ def abandon(approvals: BrowserApprovals | None, agent: AgentLaunch | None) -> No
 
 def follow_exit(
     approvals: BrowserApprovals | None, agent: AgentLaunch | None, session: PtySession,
-    capture: ClaudeQuotaCapture | None, usage: UsageTracker,
+    capture: ClaudeQuotaCapture | None, usage: UsageTracker, access: ProjectAccess | None,
 ) -> asyncio.Task[None]:
     """Serve the CLI until it exits: OpenCode requests and token usage.
 
@@ -114,10 +130,15 @@ def follow_exit(
             _ = await session.wait_closed()
             approvals.forget(agent)
 
+    async def revoke() -> None:
+        _ = await session.wait_closed()
+        if access is not None:
+            access.close()
+
     async def follow() -> None:
         try:
             _ = await asyncio.gather(
-                watch(), usage.follow(session.wait_closed()), return_exceptions=True)
+                revoke(), watch(), usage.follow(session.wait_closed()), return_exceptions=True)
         finally:
             if capture is not None:
                 capture.close()

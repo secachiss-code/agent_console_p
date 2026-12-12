@@ -16,6 +16,7 @@ HOOK_MARKER = "aconsole-approval-hook"
 _PRE_TIMEOUT_S = 30
 _PERMISSION_TIMEOUT_S = 900
 _SESSION_TIMEOUT_S = 10
+_PROMPT_TIMEOUT_S = 5
 _KINDS = ("claude", "codex", "opencode")
 
 
@@ -44,6 +45,9 @@ def claude_hooks() -> dict[str, object]:
         "PermissionRequest": [{"matcher": "*", "hooks": [{
             "type": "command", "command": hook_command("permission", "claude"),
             "timeout": _PERMISSION_TIMEOUT_S}]}],
+        "UserPromptSubmit": [{"hooks": [{
+            "type": "command", "command": hook_command("prompt", "claude"),
+            "timeout": _PROMPT_TIMEOUT_S}]}],
     }
 
 
@@ -54,7 +58,8 @@ def codex_hook_args() -> tuple[str, ...]:
     permission = _toml_hook("PermissionRequest", hook_command("permission", "codex"),
                             _PERMISSION_TIMEOUT_S)
     started = _toml_hook("SessionStart", hook_command("session", "codex"), _SESSION_TIMEOUT_S)
-    return ("-c", pre, "-c", permission, "-c", started)
+    prompt = _toml_hook("UserPromptSubmit", hook_command("prompt", "codex"), _PROMPT_TIMEOUT_S)
+    return ("-c", pre, "-c", permission, "-c", started, "-c", prompt)
 
 
 def hook_environment(url: str, token: str) -> tuple[tuple[str, str], ...]:

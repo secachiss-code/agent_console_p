@@ -1,12 +1,16 @@
-"""Build and refresh one project's code index from its working tree.
+"""Keep one project's file inventory and code index equal to its working tree.
 
-A pass scans the tree, parses changed files on a thread pool and writes each
-batch through the project writer. Parsing is CPU-bound Python (``ast``) and
-tree-sitter walks; on CPython 3.15t without the GIL the pool runs it on all
-cores in this process. Tree-sitter grammars that still need the GIL stay
-behind ``tree_sitter_gate.parse_lock`` (see ``docs/09_FREE_THREADING.md``).
-Only one pass runs at a time; a second request joins the running one. ``watch``
-repeats the pass while the project is open, so the index follows the files.
+``watch`` compares metadata every two seconds. Files that changed are read
+after half a second of rest; every few minutes, and whenever a person asks, a
+full pass compares the contents as well. Parsing is CPU-bound Python (``ast``)
+and tree-sitter walks; on CPython 3.15t without the GIL the pool runs it on
+all cores of this process, while grammars that still need the GIL stay behind
+``tree_sitter_gate.parse_lock`` (see ``docs/09_FREE_THREADING.md``).
+
+Records and symbols of one pass are committed together under the next revision.
+A file that stopped parsing keeps its previous symbols in ``code_files``; its
+inventory record already carries the new digest, so readers see them as
+outdated. Only one pass runs at a time.
 """
 
 from __future__ import annotations
@@ -15,51 +19,52 @@ import asyncio
 import os
 import sqlite3
 import time
-from collections.abc import Sequence
-from concurrent.futures import ThreadPoolExecutor
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import final
 
-from application.context.python_symbol_parser import ParseResult, parse_python
-from infrastructure.index.csharp_symbol_parser import parse_csharp
-from infrastructure.index.csharp_symbol_parser import resolve_local_imports as resolve_cs
-from infrastructure.index.file_scanner import TEXT_LANGUAGES, FileStamp, scan
+from domain.analysis.analysis_dto import FileRecord
+from domain.analysis.analysis_enums import FileState
+from infrastructure.index.file_parsing import ReadFile, language, read_changed
 from infrastructure.index.project_indexer_dto import IndexState, IndexStatus
-from infrastructure.index.rust_symbol_parser import parse_rust
-from infrastructure.index.rust_symbol_parser import resolve_local_imports as resolve_rs
-from infrastructure.index.typescript_symbol_parser import parse_typescript
+from infrastructure.index.tree_walk import TreeEntry, walk_tree
 from infrastructure.persistence.code_index_reads import index_counts, indexed_stamps
-from infrastructure.persistence.code_index_store import FileIndex, remove_file, replace_file
+from infrastructure.persistence.code_index_store import remove_file, replace_file
+from infrastructure.persistence.file_inventory_store import (
+    counters,
+    load_inventory,
+    save_inventory,
+)
 from infrastructure.persistence.sqlite_writer_thread import SqliteWriterThread
 
-_BATCH = 100
-_WATCH_S = 30.0
-_WATCH_SHARE = 20  # a pass may take at most 1/20 of the time
-_LANGUAGES = {".py": "python", ".rs": "rust", ".ts": "typescript", ".tsx": "typescript",
-              ".cs": "csharp"}
+POLL_S = 2.0
+_QUIET_S = 0.5
+_QUIET_TRIES = 10
+_FULL_S = 300.0
+_SHARE = 20  # watching may take at most 1/20 of the time
+_UNREAD = (FileState.UNREADABLE, FileState.TOO_LARGE)
 
-type _Parsed = tuple[FileStamp, bytes, ParseResult]
-
-
-def _language(path: str) -> str:
-    suffix = Path(path).suffix
-    return _LANGUAGES.get(suffix) or TEXT_LANGUAGES.get(suffix.lower(), "")
+type Published = Callable[[Mapping[str, FileRecord], int], None]
 
 
 @final
 class ProjectIndexer:
     """Owns the background index pass of one open project."""
-
     def __init__(
         self, project_id: str, root: Path, writer: SqliteWriterThread,
-        *, workers: int | None = None,
+        *, workers: int | None = None, published: Published | None = None,
     ) -> None:
         self._project = project_id
         self._root = root
         self._writer = writer
         self._workers = workers or os.process_cpu_count() or 1
-        self._status = IndexStatus(IndexState.IDLE)
+        self._published = published
+        self._status: IndexStatus = IndexStatus(IndexState.IDLE)
+        self._files: dict[str, FileRecord] | None = None
+        self._seen: dict[str, TreeEntry] = {}
+        self._walk_s = 0.0
+        self._full_at = 0.0
         self._task: asyncio.Task[IndexStatus] | None = None
         self._watch: asyncio.Task[None] | None = None
 
@@ -67,24 +72,26 @@ class ProjectIndexer:
     def status(self) -> IndexStatus:
         return self._status
 
-    def refresh(self) -> asyncio.Task[IndexStatus]:
+    @property
+    def watching(self) -> bool:
+        return self._watch is not None and not self._watch.done()
+
+    def refresh(self, *, full: bool = True) -> asyncio.Task[IndexStatus]:
         """Start a pass, or return the one that is already running."""
         if self._task is None or self._task.done():
-            self._task = asyncio.create_task(self._run(), name=f"index-{self._project}")
+            self._task = asyncio.create_task(self._run(full), name=f"index-{self._project}")
         return self._task
 
     def watch(self) -> None:
         """Index now and keep the index fresh until ``close``."""
-        if self._watch is None or self._watch.done():
+        if not self.watching:
             self._watch = asyncio.create_task(self._repeat(), name=f"index-watch-{self._project}")
-        else:
-            _ = self.refresh()
 
     async def _repeat(self) -> None:
         while True:
-            _ = await asyncio.shield(self.refresh())
-            spent = (self._status.duration_ms or 0) / 1000
-            await asyncio.sleep(max(_WATCH_S, spent * _WATCH_SHARE))
+            full = self._files is None or time.monotonic() - self._full_at > _FULL_S
+            _ = await asyncio.shield(self.refresh(full=full))
+            await asyncio.sleep(max(POLL_S, self._walk_s * _SHARE))
 
     async def close(self) -> None:
         for task in (self._watch, self._task):
@@ -92,72 +99,102 @@ class ProjectIndexer:
                 _ = task.cancel()
                 _ = await asyncio.gather(task, return_exceptions=True)
 
-    async def _run(self) -> IndexStatus:
+    async def _run(self, full: bool) -> IndexStatus:
         started = time.monotonic()
-        self._status = replace(self._status, state=IndexState.INDEXING, error=None)
+        before: IndexStatus = self._status
         try:
-            previous = await self._writer.submit(indexed_stamps)
-            delta = await asyncio.to_thread(scan, self._root, previous, broad=True)
-            parsed, skipped = await asyncio.to_thread(self._parse_all, delta.updated)
-            for offset in range(0, len(parsed), _BATCH):
-                batch = parsed[offset:offset + _BATCH]
-                await self._writer.submit(lambda connection, b=batch: self._write(connection, b))
-            if delta.removed:
-                removed = delta.removed
-                await self._writer.submit(lambda connection: self._remove(connection, removed))
-            files, symbols, stamp = await self._writer.submit(index_counts)
+            if full:
+                self._status = replace(before, state=IndexState.INDEXING, error=None)
+            known, first = self._files, self._files is None
+            if known is None:
+                known = await self._writer.submit(_saved_records)
+            entries = await asyncio.to_thread(walk_tree, self._root)
+            self._walk_s = time.monotonic() - started
+            paths = self._suspects(entries)
+            if paths and not first:
+                self._status = replace(before, state=IndexState.INDEXING, error=None)
+                entries = await self._settled(entries, paths)
+                paths = self._suspects(entries)
+            changed = await asyncio.to_thread(
+                read_changed, self._root, entries, known,
+                sorted(entries) if full else paths, self._workers)
+            removed = sorted(known.keys() - entries.keys())
+            await self._publish(known, changed, removed, first)
         except asyncio.CancelledError:
-            self._status = replace(self._status, state=IndexState.IDLE)
+            self._status = replace(before, state=IndexState.IDLE)
             raise
         except Exception as error:  # noqa: BLE001 - reported to the panel, not raised
-            self._status = replace(self._status, state=IndexState.FAILED, error=str(error))
+            self._status = replace(before, state=IndexState.FAILED, error=str(error))
             return self._status
-        self._status = IndexStatus(
-            IndexState.READY, files=files, symbols=symbols, parsed=len(parsed),
-            removed=len(delta.removed), skipped=skipped, updated_at_epoch_ms=stamp,
-            checked_at_epoch_ms=time.time_ns() // 1_000_000,
-            duration_ms=int((time.monotonic() - started) * 1000),
-        )
+        self._seen = entries
+        self._full_at = time.monotonic() if full else self._full_at
+        self._status = replace(
+            self._status, state=IndexState.READY, error=None,
+            checked_at_epoch_ms=time.time_ns() // 1_000_000)
+        if full or changed or removed:
+            parsed = sum(item.index is not None for item in changed)
+            self._status = replace(self._status, parsed=parsed, removed=len(removed),
+                                   duration_ms=int((time.monotonic() - started) * 1000))
         return self._status
 
-    def _parse_all(self, stamps: Sequence[FileStamp]) -> tuple[list[_Parsed], tuple[str, ...]]:
-        with ThreadPoolExecutor(self._workers, thread_name_prefix="index") as pool:
-            results = list(pool.map(self._parse_one, stamps))
-        parsed = [item for item in results if item is not None and item[2].is_valid]
-        skipped = tuple(stamp.path for stamp, item in zip(stamps, results, strict=True)
-                        if item is None or not item[2].is_valid)
-        records = {stamp.path: result for stamp, _, result in parsed}
-        rust = {path: item for path, item in records.items() if path.endswith(".rs")}
-        csharp = {path: item for path, item in records.items() if path.endswith(".cs")}
-        resolved = {**records, **resolve_rs(rust), **resolve_cs(csharp)}
-        return [(stamp, source, resolved[stamp.path]) for stamp, source, _ in parsed], skipped
+    def _suspects(self, entries: Mapping[str, TreeEntry]) -> list[str]:
+        return sorted(path for path, entry in entries.items() if self._seen.get(path) != entry)
 
-    def _parse_one(self, stamp: FileStamp) -> _Parsed | None:
-        try:
-            source = (self._root / stamp.path).read_bytes()
-        except OSError:
-            return None
-        path = stamp.path
-        if path.endswith(".py"):
-            result = parse_python(path, source.decode("utf-8", "replace"))
-        elif path.endswith(".rs"):
-            result = parse_rust(path, source)
-        elif path.endswith((".ts", ".tsx")):
-            result = parse_typescript(path, source)
-        elif path.endswith(".cs"):
-            result = parse_csharp(path, source)
-        else:
-            result = ParseResult(path, (), (), ())
-        return stamp, source, result
+    async def _settled(
+        self, entries: dict[str, TreeEntry], paths: Sequence[str],
+    ) -> dict[str, TreeEntry]:
+        """Wait until the changed files rest; a file that never does is read anyway."""
+        for _ in range(_QUIET_TRIES):
+            await asyncio.sleep(_QUIET_S)
+            fresh = await asyncio.to_thread(walk_tree, self._root)
+            rested = all(fresh.get(path) == entries.get(path) for path in paths)
+            entries, paths = fresh, self._suspects(fresh)
+            if rested:
+                break
+        return entries
 
-    def _write(self, connection: sqlite3.Connection, batch: Sequence[_Parsed]) -> None:
-        for stamp, source, result in batch:
-            replace_file(connection, self._project, FileIndex.from_parse(
-                stamp.path, result, language=_language(stamp.path),
-                source=source, content_snippet=source.decode("utf-8", "replace"),
-                body_hash=stamp.digest,
-            ))
+    async def _publish(
+        self, known: dict[str, FileRecord], changed: Sequence[ReadFile], removed: Sequence[str],
+        first: bool,
+    ) -> None:
+        if not (first or changed or removed):
+            return
 
-    def _remove(self, connection: sqlite3.Connection, paths: Sequence[str]) -> None:
-        for path in paths:
-            remove_file(connection, self._project, path)
+        def commit(connection: sqlite3.Connection) -> tuple[int, tuple[int, int, int | None]]:
+            for item in changed:
+                if item.index is not None:
+                    replace_file(connection, self._project, item.index)
+            for path in removed:
+                remove_file(connection, self._project, path)
+            records = known.values() if first else ()
+            revision = save_inventory(
+                connection, (*records, *(item.record for item in changed)), removed) \
+                if changed or removed or counters(connection)[0] == 0 else counters(connection)[0]
+            return revision, index_counts(connection)
+
+        revision, (files, symbols, stamp) = await self._writer.submit(commit)
+        gone = frozenset(removed)
+        records = {path: record for path, record in known.items() if path not in gone}
+        records.update((item.record.path, item.record) for item in changed)
+        self._files = records
+        self._status = replace(
+            self._status, files=files, symbols=symbols, updated_at_epoch_ms=stamp,
+            revision=revision,
+            skipped=_paths(records, FileState.SYNTAX_ERROR), unread=_paths(records, *_UNREAD))
+        if self._published is not None:
+            self._published(records, revision)
+
+
+def _saved_records(connection: sqlite3.Connection) -> dict[str, FileRecord]:
+    """The saved inventory; an index built before revision 0013 counts as parsed."""
+    saved = load_inventory(connection)
+    if saved:
+        return saved
+    return {path: FileRecord(path, stamp.digest, stamp.size, FileState.PARSED
+                             if language(path) in ("python", "rust", "typescript", "csharp")
+                             else FileState.TEXT)
+            for path, stamp in indexed_stamps(connection).items()}
+
+
+def _paths(files: Mapping[str, FileRecord], *states: FileState) -> tuple[str, ...]:
+    return tuple(sorted(path for path, record in files.items() if record.state in states))

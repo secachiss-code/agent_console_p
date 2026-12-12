@@ -33,6 +33,8 @@ class ToolRequest:
     """The agent asks the person something; only the CLI can show and return the answer."""
     internal: bool = False
     """The agent's own bookkeeping (plans, questions); it touches nothing itself."""
+    own: bool = False
+    """A read-only project method of AConsole itself."""
 
     @property
     def summary(self) -> str:

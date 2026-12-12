@@ -12,6 +12,7 @@ from contracts.browser_command_dto import WorkspacePanelParams
 from infrastructure.git.workspace_git_reads import search_tracked
 from infrastructure.index.project_indexer_dto import IndexState, IndexStatus
 from infrastructure.persistence.code_index_reads import index_counts, index_overview, line_hits
+from infrastructure.persistence.file_inventory_store import outdated_paths
 from infrastructure.persistence.project_db_registry import ProjectResources
 from infrastructure.persistence.visible_projects_reads import all_hits
 
@@ -36,7 +37,9 @@ async def index_panel(
                 f"Not searched: {describe_missing(missing)}." if missing else ""}
     project = resources.project_id
     with resources.reads.connection() as connection:
-        found = line_hits(connection, project, query)
+        stale = outdated_paths(connection)
+        found = tuple({**hit, "outdated": hit["path"] in stale}
+                      for hit in line_hits(connection, project, query))
     return {"data": found or await search_tracked(services.root(), project, query),
             "status": status}
 

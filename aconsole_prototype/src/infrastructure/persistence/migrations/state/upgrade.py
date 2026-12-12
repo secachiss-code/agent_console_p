@@ -19,6 +19,7 @@ revision used by H24 without rewriting ``0008``. ``upgrade(path, "0010")``
 adds the ``review_diff`` kind used by K10 without rewriting ``0009`` rows.
 ``upgrade(path, "0011")`` adds the agent profile of a session.
 ``upgrade(path, "0012")`` adds provider sessions with their usage read position.
+``upgrade(path, "0013")`` adds the file inventory, check runs and baselines.
 """
 
 from __future__ import annotations

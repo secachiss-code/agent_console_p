@@ -14,6 +14,7 @@ import json
 import os
 import secrets
 import socket
+from collections.abc import Mapping
 from typing import final
 
 from infrastructure.agents.opencode_permission_client import OpenCodePermissions
@@ -31,9 +32,11 @@ _READY_S = 40.0
 
 @final
 class OpenCodeServer:
-    def __init__(self, launch: LocalPtyLaunch, *, strict: bool = False) -> None:
+    def __init__(self, launch: LocalPtyLaunch, *, strict: bool = False,
+                 config: Mapping[str, object] | None = None) -> None:
+        """``config`` adds the project methods and skills of AConsole to the tab."""
         self.strict = strict
-        self._overlay = STRICT_OVERLAY if strict else PERMISSION_OVERLAY
+        self._overlay = {**(STRICT_OVERLAY if strict else PERMISSION_OVERLAY), **(config or {})}
         self._launch = launch
         self.port = _free_port()
         self.password = secrets.token_urlsafe(24)

@@ -1,0 +1,55 @@
+#!/usr/bin/python3 -I
+"""Run one project script under cProfile and report its functions."""
+
+import cProfile
+import json
+import os
+import pstats
+import runpy
+import shlex
+import sys
+import time
+
+LIMIT = 200
+
+
+def relative(name, root):
+    return name[len(root) + 1:] if name.startswith(root + "/") else name
+
+
+def main():
+    request = json.load(sys.stdin)
+    if request["protocol"] != 1:
+        sys.exit("unsupported protocol")
+    root, settings = request["root"], request["settings"]
+    script = settings.get("script", "").strip()
+    if script not in request["paths"]:
+        sys.exit(f"no such scenario in the project: {script!r}")
+    # The scenario may print: its output must not mix with the report.
+    report = os.fdopen(os.dup(1), "w")
+    os.dup2(2, 1)
+    os.chdir(root)
+    arguments = shlex.split(settings.get("arguments", ""))
+    sys.argv = [script, *arguments]
+    sys.path[:0] = [os.path.join(root, os.path.dirname(script)), root]
+    profile, started = cProfile.Profile(), time.perf_counter()
+    try:
+        profile.runcall(runpy.run_path, os.path.join(root, script), run_name="__main__")
+    except SystemExit as stop:
+        if stop.code not in (None, 0):
+            sys.exit(f"the scenario exited with {stop.code}")
+    duration = (time.perf_counter() - started) * 1000
+    rows = sorted(pstats.Stats(profile, stream=sys.stderr).stats.items(),
+                  key=lambda row: -row[1][3])
+    functions = [
+        {"name": name, "path": relative(path, root), "line": line, "calls": calls,
+         "total_ms": total * 1000, "own_ms": own * 1000}
+        for (path, line, name), (_, calls, own, total, _) in rows
+        if "runpy" not in path and "cProfile" not in path][:LIMIT]
+    json.dump({"protocol": 1, "profile": {
+        "scenario": shlex.join(sys.argv), "duration_ms": duration, "functions": functions}},
+        report)
+    report.close()
+
+
+main()

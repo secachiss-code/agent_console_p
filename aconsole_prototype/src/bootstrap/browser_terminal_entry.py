@@ -14,6 +14,12 @@ _QUIET_AFTER_INPUT_S = 0.6
 _IDLE_AFTER_S = 3.0
 
 
+def stopped_status(profile: str | None) -> dict[str, object]:
+    """The status of a session without a terminal in this daemon."""
+    return {"running": False, "profile_id": profile, "pty_id": None, "exit_code": None,
+            "project_state": None}
+
+
 @dataclass(slots=True)
 class BrowserTerminal:
     project_id: str
@@ -22,13 +28,16 @@ class BrowserTerminal:
     session: PtySession
     launch: LocalPtyLaunch | None
     claude: ClaudeQuotaCapture | None = None
+    project_state: str = "none"
+    """``full`` (methods and skills), ``commands`` (shell only) or ``none``."""
     _last_input: float = 0.0
     _last_output: float = 0.0
 
     def status(self) -> dict[str, object]:
         child = self.session.child
         return {"pty_id": str(self.pty_id), "profile_id": self.profile,
-                "running": self.running, "exit_code": None if child is None else child.returncode}
+                "running": self.running, "project_state": self.project_state,
+                "exit_code": None if child is None else child.returncode}
 
     @property
     def running(self) -> bool:

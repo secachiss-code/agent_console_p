@@ -19,6 +19,7 @@ from typing import final
 from bootstrap.approval_card_dto import (
     AgentLaunch,
     ApprovalCard,
+    Context,
     Coverage,
     Decision,
     Deliver,
@@ -60,9 +61,9 @@ class BrowserApprovals:
         return self.settings.mode in DEFAULT_MODES
 
     def register(self, project_id: str, session_id: str, agent: str, root: str,
-                 started: Started | None = None) -> AgentLaunch:
+                 started: Started | None = None, context: Context | None = None) -> AgentLaunch:
         launch = AgentLaunch(secrets.token_urlsafe(24), project_id, session_id, agent, root,
-                             started)
+                             started, context)
         self.launches[launch.token] = launch
         self.cover(project_id, session_id, agent, "active")
         return launch
@@ -93,6 +94,8 @@ class BrowserApprovals:
             if launch.started is not None and isinstance(ident, str) and ident:
                 await launch.started(ident, path if isinstance(path, str) else None)
             return {}
+        if launch is not None and phase == "prompt":
+            return {"context": await launch.context()} if launch.context is not None else {}
         if launch is None or not isinstance(payload, dict) or phase not in ("pre", "permission"):
             return {"decision": "none"}
         request = from_hook(launch.agent, payload, launch.root)
@@ -138,6 +141,9 @@ class BrowserApprovals:
                 and not verdict.source.startswith("rule:"):
             # Allowing it here would return an empty answer instead of the person's.
             return _NONE, "", verdict
+        # Only a launch that AConsole gave its methods to: the name alone proves nothing.
+        if request.own and launch.context is not None and not verdict.source.startswith("rule:"):
+            return ("allow", "Reads the AConsole project state"), "", verdict
         if verdict.effect is Effect.DENY:
             return ("deny", verdict.reason), verdict.source, verdict
         if verdict.effect is Effect.ALLOW:

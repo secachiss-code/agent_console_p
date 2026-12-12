@@ -10,14 +10,17 @@ from typing import final
 from application.use_cases.read_app_snapshot import Principal
 from bootstrap.app_config import AppConfig
 from bootstrap.browser_access import BrowserAccess
+from bootstrap.browser_analysis_rpc import AnalysisRpc
 from bootstrap.browser_approval_rpc import ApprovalRpc
 from bootstrap.browser_approvals import BrowserApprovals
 from bootstrap.browser_errors import invalid as _invalid
+from bootstrap.browser_extension_rpc import ExtensionRpc
 from bootstrap.browser_gateway import browser_gateway, catchup
 from bootstrap.browser_projects import BrowserProjects
 from bootstrap.browser_terminal import BrowserTerminals
 from bootstrap.browser_terminal_profile import SessionHome
 from bootstrap.browser_workspace import BrowserWorkspace
+from bootstrap.extension_services import ExtensionServices
 from bootstrap.settings_lease import SettingsLease
 from contracts import browser_command_dto as browser_dto
 from contracts import command_dto as dto
@@ -45,9 +48,12 @@ class BrowserHome:
         self._approvals = BrowserApprovals(settings)
         self._terminals = BrowserTerminals(self._terminal_home, settings, execution,
                                            local=config.local_agents, approvals=self._approvals)
+        self._extensions = ExtensionServices(
+            config, settings, execution.profile if execution is not None else None)
         self._projects = BrowserProjects(
             config, settings, self._access,
-            lambda project, root: BrowserWorkspace(project, root, config, settings, self._socket),
+            lambda project, root: BrowserWorkspace(
+                project, root, config, settings, self._socket, self._extensions),
             self._terminals.stop_sessions,
         )
         router = RpcRouter()
@@ -76,6 +82,8 @@ class BrowserHome:
                         self._bind(BrowserWorkspace.subscribe))
         self._terminals.register(router)
         ApprovalRpc(self._approvals).register(router)
+        AnalysisRpc(self._projects).register(router)
+        ExtensionRpc(self._extensions, self._projects, settings).register(router)
         router.register("workspace.readPanel", browser_dto.WorkspacePanelParams,
                         self._bind(BrowserWorkspace.read_panel))
         self.gateway, self._socket = browser_gateway(
@@ -139,4 +147,7 @@ class BrowserHome:
         try:
             await self._terminals.close_before(deadline)
         finally:
-            await self._projects.close_before(deadline)
+            try:
+                await self._projects.close_before(deadline)
+            finally:
+                await self._extensions.close()

@@ -16,7 +16,8 @@ def main() -> None:
     _OUT.mkdir(parents=True, exist_ok=True)
     written: list[str] = []
     for source_name in ("snapshot_dto.py", "command_dto.py", "browser_command_dto.py",
-                        "stream_dto.py", "mcp_dto.py", "cli_limits_dto.py"):
+                        "stream_dto.py", "mcp_dto.py", "cli_limits_dto.py",
+                        "project_state_dto.py", "analysis_command_dto.py"):
         structs, enums = parse_contract_file(_CONTRACTS / source_name)
         stem = source_name.removesuffix("_dto.py")
         text = _render_module(structs, enums)

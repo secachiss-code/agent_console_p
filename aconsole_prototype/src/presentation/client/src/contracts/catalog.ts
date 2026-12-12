@@ -48,6 +48,17 @@ export const liveRpcMethods = [
   "session.delete",
   "project.list",
   "project.forget",
+  "analysis.status",
+  "analysis.findings",
+  "analysis.runs",
+  "analysis.fileContext",
+  "analysis.run",
+  "analysis.resetBaseline",
+  "extension.list",
+  "extension.refresh",
+  "extension.install",
+  "extension.uninstall",
+  "extension.configure",
 ] as const;
 
 export type LiveRpcMethod = (typeof liveRpcMethods)[number];

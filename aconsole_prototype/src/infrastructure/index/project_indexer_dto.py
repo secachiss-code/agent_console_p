@@ -28,3 +28,7 @@ class IndexStatus:
     """When the files were last compared with the index, changed or not."""
     duration_ms: int | None = None
     error: str | None = None
+    revision: int = 0
+    """The published file inventory these counters describe."""
+    unread: tuple[str, ...] = ()
+    """Files and folders whose contents could not be read or are too large."""

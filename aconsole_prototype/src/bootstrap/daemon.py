@@ -79,6 +79,7 @@ def _config_from_env() -> AppConfig | None:
         return None
     client_dir = os.environ.get("ACONSOLE_CLIENT_DIR")
     project_root = os.environ.get("ACONSOLE_PROJECT_ROOT")
+    catalog_root = os.environ.get("ACONSOLE_CATALOG_ROOT")
     return AppConfig(
         settings_path=Path(settings_path),
         host=os.environ.get("ACONSOLE_HOST", "127.0.0.1"),
@@ -87,6 +88,8 @@ def _config_from_env() -> AppConfig | None:
         project_root=Path(project_root) if project_root else None,
         epoch=event_epoch(),
         local_agents=os.environ.get("ACONSOLE_LOCAL_AGENTS") == "1",
+        catalog_url=os.environ.get("ACONSOLE_CATALOG_URL") or None,
+        catalog_root=Path(catalog_root) if catalog_root else None,
     )
 
 

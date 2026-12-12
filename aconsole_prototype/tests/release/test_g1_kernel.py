@@ -54,12 +54,14 @@ _UI_CONTRACTS = _APP / "src" / "presentation" / "client" / "src" / "contracts"
 _PASSWORD = "g1-kernel-fixture-key"
 
 _EXPECTED_CONTRACT_FILES = (
+    "analysis_command.ts",
     "browser_command.ts",
     "catalog.ts",
     "cli_limits.ts",
     "command.ts",
     "index.ts",
     "mcp.ts",
+    "project_state.ts",
     "snapshot.ts",
     "stream.ts",
 )

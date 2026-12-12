@@ -1,0 +1,32 @@
+id = "python-profiler"
+title = "Python Profiler"
+publisher = "AConsole"
+version = "1.0.0"
+api = 1
+platform = "linux-x86_64"
+entry = "bin/run"
+languages = ["python"]
+description = "Профилирование сценария проекта через cProfile. Доступны стандартная библиотека и файлы проекта."
+
+[[checks]]
+id = "profile"
+title = "Профилирование сценария"
+kind = "profile"
+scope = "project"
+trigger = "manual"
+files = ["**/*.py"]
+inputs = ["**/*.json", "**/*.toml", "**/*.csv", "**/*.txt"]
+timeout_s = 300
+
+[[checks.settings]]
+name = "script"
+title = "Файл сценария относительно корня проекта"
+type = "string"
+default = ""
+required = true
+
+[[checks.settings]]
+name = "arguments"
+title = "Аргументы командной строки"
+type = "string"
+default = ""

@@ -1556,3 +1556,46 @@ select {
 .index-overview dl { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.3rem 1rem; margin: 0; font-size: 0.87rem; }
 .index-overview dt { overflow-wrap: anywhere; }
 .index-overview dd { margin: 0; color: var(--muted); text-align: right; }
+
+.index-outdated { margin: 0 0 0.3rem; color: var(--warn); font-size: 0.82rem; }
+
+/* ---- project state: beacons, diagnostics, extensions -------------------- */
+.project-beacons { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.terminal-toolbar .project-beacon { border-color: var(--muted); cursor: pointer; }
+.terminal-toolbar .project-beacon[data-level="error"] { border-color: var(--error); color: var(--error); }
+.terminal-toolbar .project-beacon[data-level="warning"] { border-color: var(--warn); color: var(--warn); }
+.terminal-toolbar .project-beacon[data-level="failure"] { border-style: dashed; border-color: var(--error); }
+.project-beacon-note { color: var(--muted); font-size: 0.82rem; }
+.index-tabs { display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0.6rem 0.85rem; }
+.settings-body .index-tabs { margin: 0; }
+.index-tabs button, .extension-actions button, .diagnostics button {
+  padding: 0.3rem 0.7rem; border: 1px solid var(--line); border-radius: 0.35rem;
+  background: var(--panel-strong); color: var(--text); cursor: pointer;
+}
+.index-tabs button[aria-pressed="true"] { border-color: var(--accent); }
+.diagnostics > button { margin: 0.6rem 0.85rem; }
+.diagnostics-checks, .diagnostics-list, .extension-cards { display: grid; gap: 0.45rem; margin: 0; padding: 0; list-style: none; }
+.diagnostics-checks, .diagnostics-list { margin: 0 0.85rem 0.6rem; font-size: 0.86rem; }
+.diagnostics .index-progress { margin-top: 0.6rem; }
+.diagnostics-checks li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.8rem; }
+.diagnostics-checks li > span { color: var(--muted); }
+.diagnostics-checks .diagnostics-reason { color: var(--error); overflow-wrap: anywhere; }
+.diagnostics-list > li { display: grid; gap: 0.25rem; padding: 0.45rem 0.6rem; border-left: 3px solid var(--line); border-radius: 0.3rem; background: var(--panel); }
+.diagnostics-list > li[data-severity="error"], .diagnostics-list > li:is([data-state="failed"], [data-state="timed_out"], [data-state="unavailable"]) { border-left-color: var(--error); }
+.diagnostics-list > li[data-severity="warning"] { border-left-color: var(--warn); }
+.diagnostics-list p { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.diagnostics-list button { justify-self: start; }
+.diagnostics-head { display: flex; flex-wrap: wrap; gap: 0.2rem 0.8rem; }
+.diagnostics-head span { color: var(--muted); }
+.diagnostics-head .diagnostics-mark { color: var(--accent); }
+.extension-filters { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.extension-filters input { flex: 1 1 10rem; }
+.extension-card { display: grid; gap: 0.5rem; padding: 0.7rem 0.8rem; border: 1px solid var(--line); border-radius: 0.55rem; font-size: 0.86rem; }
+.extension-card p { margin: 0; }
+.extension-head, .extension-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.8rem; }
+.extension-head span { color: var(--muted); }
+.extension-card .extension-error { color: var(--error); overflow-wrap: anywhere; }
+.extension-card dl { display: grid; grid-template-columns: minmax(8rem, auto) 1fr; gap: 0.25rem 0.8rem; margin: 0.4rem 0 0; }
+.extension-card dt { color: var(--muted); }
+.extension-card dd { margin: 0; overflow-wrap: anywhere; }
+:is(.index-tabs, .extension-card, .diagnostics, .project-beacons) :is(button, input, select, summary):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

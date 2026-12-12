@@ -1,5 +1,6 @@
 import type { WsClient } from "../transport/ws_client";
 import { LEVEL_NAMES } from "./approval_panel";
+import { ExtensionsView } from "./extensions_view";
 
 interface ApprovalSettings {
   enabled: boolean;
@@ -51,7 +52,8 @@ const MODES = [
   ["deny", "Запрещать по умолчанию", "Без правила действие отклоняется без карточки. Правила Allow, Deny и Ask действуют."],
   ["risk", "По критичности", "Без правила разрешаются действия до выбранного порога, об остальных AConsole спросит."],
 ] as const;
-const SECTIONS = [["actions", "Agent actions"], ["rules", "Rules"], ["log", "Decision log"]] as const;
+const SECTIONS = [["actions", "Agent actions"], ["rules", "Rules"], ["log", "Decision log"],
+  ["extensions", "Extensions"]] as const;
 
 function isConfig(raw: unknown): raw is ApprovalConfig {
   return typeof raw === "object" && raw !== null && "settings" in raw && "rules" in raw;
@@ -66,6 +68,7 @@ export class SettingsMenu {
   private readonly status: HTMLElement;
   private section: string = "actions";
   private config: ApprovalConfig | null = null;
+  private extensions: ExtensionsView | null = null;
 
   constructor(head: HTMLElement, root: HTMLElement, private readonly client: WsClient) {
     this.doc = root.ownerDocument;
@@ -79,6 +82,7 @@ export class SettingsMenu {
 
     this.dialog = this.el("dialog", "settings-dialog");
     this.dialog.setAttribute("aria-label", "Settings");
+    this.dialog.addEventListener("close", () => { this.extensions?.dispose(); });
     this.dialog.addEventListener("click", (event) => {
       if (event.target === this.dialog) this.dialog.close();
     });
@@ -132,6 +136,13 @@ export class SettingsMenu {
       button.addEventListener("click", () => { this.section = id; void this.load(); });
       return button;
     }));
+    this.extensions?.dispose();
+    this.extensions = null;
+    if (this.section === "extensions") {
+      this.body.replaceChildren();
+      this.extensions = new ExtensionsView(this.body, this.client);
+      return;
+    }
     const config = this.config;
     if (config === null) {
       this.body.replaceChildren();

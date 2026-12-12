@@ -41,6 +41,17 @@ _NEW_METHODS = (
     "session.delete",
     "project.list",
     "project.forget",
+    "analysis.status",
+    "analysis.findings",
+    "analysis.runs",
+    "analysis.fileContext",
+    "analysis.run",
+    "analysis.resetBaseline",
+    "extension.list",
+    "extension.refresh",
+    "extension.install",
+    "extension.uninstall",
+    "extension.configure",
 )
 _UI = Path(__file__).resolve().parents[3] / "src" / "presentation" / "client" / "src" / "contracts"
 _CATALOG_ENTRY = re.compile(r'^  "([^"]+)",$', re.MULTILINE)

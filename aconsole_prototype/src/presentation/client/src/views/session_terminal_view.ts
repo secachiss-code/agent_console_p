@@ -1,5 +1,7 @@
 import "@xterm/xterm/css/xterm.css";
 import type { WsClient } from "../transport/ws_client";
+import type { DiagnosticsFilter } from "../store/project_state_follower";
+import { ProjectBeacons } from "./project_beacons";
 import { parseUuid, TerminalView } from "./terminal_view";
 
 interface TerminalStatus {
@@ -7,7 +9,14 @@ interface TerminalStatus {
   readonly profile_id: string | null;
   readonly running: boolean;
   readonly exit_code: number | null;
+  /** How the CLI reaches the project state: `full`, `commands`, `none`. */
+  readonly project_state: string | null;
 }
+
+const LIMITED: Readonly<Record<string, string>> = {
+  commands: "Состояние проекта агенту доступно только командой aconsole",
+  none: "Агент не видит состояние проекта AConsole",
+};
 
 function readStatus(raw: unknown): TerminalStatus {
   if (typeof raw !== "object" || raw === null ||
@@ -17,7 +26,8 @@ function readStatus(raw: unknown): TerminalStatus {
     !("exit_code" in raw) || (raw.exit_code !== null && typeof raw.exit_code !== "number")) {
     throw new Error("Invalid response from the terminal service");
   }
-  return { running: raw.running, pty_id: raw.pty_id, profile_id: raw.profile_id, exit_code: raw.exit_code };
+  return { running: raw.running, pty_id: raw.pty_id, profile_id: raw.profile_id, exit_code: raw.exit_code,
+    project_state: "project_state" in raw && typeof raw.project_state === "string" ? raw.project_state : null };
 }
 
 function errorMessage(error: unknown): string {
@@ -32,6 +42,8 @@ export class SessionTerminalView {
   private readonly start: HTMLButtonElement;
   private readonly stop: HTMLButtonElement;
   private readonly select: HTMLSelectElement;
+  private readonly access: HTMLElement;
+  private readonly beacons: ProjectBeacons | null;
   private readonly unsubscribe: () => void;
   private readonly onState: () => void;
   private readonly input: { dispose(): void };
@@ -48,6 +60,7 @@ export class SessionTerminalView {
     private readonly client: WsClient,
     private readonly session: string,
     profiles: readonly string[],
+    openDiagnostics?: (filter: DiagnosticsFilter) => void,
   ) {
     const doc = host.ownerDocument;
     const toolbar = doc.createElement("div");
@@ -72,7 +85,11 @@ export class SessionTerminalView {
     this.status = doc.createElement("span");
     this.status.setAttribute("role", "status");
     this.status.textContent = profiles.length ? "Agent stopped." : "Add an agent profile first.";
-    toolbar.append(agentLabel, this.start, this.stop, this.status);
+    this.access = doc.createElement("span");
+    this.access.className = "project-beacon-note";
+    this.beacons = openDiagnostics ? new ProjectBeacons(doc, client, session, openDiagnostics) : null;
+    toolbar.append(agentLabel, this.start, this.stop, this.status,
+      ...(this.beacons ? [this.beacons.element] : []), this.access);
     const screen = doc.createElement("div");
     screen.className = "session-terminal";
     host.append(toolbar, screen);
@@ -140,6 +157,7 @@ export class SessionTerminalView {
     this.input.dispose();
     this.unsubscribe();
     this.onState();
+    this.beacons?.dispose();
     this.terminal.dispose();
   }
 
@@ -181,6 +199,7 @@ export class SessionTerminalView {
     }
     if (!this.disposed) {
       this.running = result.running;
+      this.access.textContent = result.running ? LIMITED[result.project_state ?? ""] ?? "" : "";
       if (this.running) {
         this.status.textContent = `${result.profile_id ?? "Agent"} running.`;
         this.resizePty();
@@ -193,6 +212,7 @@ export class SessionTerminalView {
   private showStopped(result: TerminalStatus): void {
     if (this.disposed) return;
     this.running = false;
+    this.access.textContent = "";
     this.status.textContent = result.exit_code === null
       ? "Agent stopped." : `Agent exited (code ${result.exit_code}).`;
   }

@@ -14,6 +14,7 @@ from bootstrap.browser_approvals import BrowserApprovals
 from bootstrap.browser_terminal import BrowserTerminals
 from bootstrap.browser_terminal_profile import SessionHome
 from bootstrap.browser_workspace import BrowserWorkspace
+from bootstrap.extension_services import ExtensionServices
 from bootstrap.settings_lease import SettingsLease
 from contracts.browser_command_dto import WorkspacePanelParams
 from contracts.command_dto import CreateSessionParams, PtyCreateParams
@@ -39,7 +40,9 @@ class WorkspaceRig:
         self.settings = SettingsLease.open(path, config.read_password)
         with self.settings.connection as settings:
             self.project = register_root(settings, self.root, path)
-        self.space = BrowserWorkspace(self.project, self.root, config, self.settings, WsGateway())
+        self.extensions = ExtensionServices(config, self.settings)
+        self.space = BrowserWorkspace(
+            self.project, self.root, config, self.settings, WsGateway(), self.extensions)
         self.who = Principal(self.project, "local")
         self.approvals = BrowserApprovals(self.settings)
         self.approvals.port = lambda: 1

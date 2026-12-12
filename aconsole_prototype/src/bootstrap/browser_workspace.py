@@ -15,6 +15,7 @@ from bootstrap.browser_errors import invalid as _invalid
 from bootstrap.browser_gateway import catchup
 from bootstrap.browser_sessions import BrowserSessions, require_session
 from bootstrap.browser_terminal_profile import SessionHome
+from bootstrap.extension_services import ExtensionServices
 from bootstrap.feature_lifecycle import FeatureLifecycle
 from bootstrap.project_lifecycle import ProjectLifecycle
 from bootstrap.settings_lease import SettingsLease
@@ -26,16 +27,10 @@ from contracts.snapshot_dto import NodeSnapshot, SessionSnapshot, SnapshotEnvelo
 from domain.enums.domain_enums import SessionStatus
 from infrastructure.persistence.agent_profile_store import AgentProfileStore
 from infrastructure.persistence.approval_rule_repository import remove_rule
-from infrastructure.persistence.local_workspace import (
-    list_nodes,
-    list_sessions,
-)
+from infrastructure.persistence.local_workspace import list_nodes, list_sessions
 from infrastructure.persistence.project_db_registry import STATE_DB_NAME, ProjectDbRegistry
 from infrastructure.persistence.project_registry_store import ProjectRegistryStore
-from infrastructure.persistence.project_state_location import (
-    data_state_resolver,
-    state_dir_for,
-)
+from infrastructure.persistence.project_state_location import data_state_resolver, state_dir_for
 from infrastructure.persistence.session_create_uow import SqliteSessionCreateUnitOfWork
 from infrastructure.persistence.session_profile_store import store_profile, stored_profile
 from infrastructure.persistence.terminal_profile_store import session_profile
@@ -59,7 +54,7 @@ class _ProjectAccess:
 class BrowserWorkspace:
     def __init__(
         self, project_id: str, root: Path, config: AppConfig, settings: SettingsLease,
-        socket: WsGateway,
+        socket: WsGateway, extensions: ExtensionServices | None = None,
     ) -> None:
         """``root`` is passed in: a project opens before it enters the registry."""
         self._settings = settings
@@ -84,7 +79,10 @@ class BrowserWorkspace:
         self._create: CreateSession | None = None
         self._creating: set[asyncio.Task[SessionSnapshot]] = set()
         self._announced: set[str] = set()
-        self.services = WorkspaceServices(project_id, self._roots, settings, state_dir)
+        self.services = WorkspaceServices(
+            project_id, self._roots, settings, state_dir,
+            extensions or ExtensionServices(config, settings),
+            lambda: socket.publish_notice("analysis.changed", project_id=project_id))
 
     def is_open(self) -> bool:
         return self.projects.is_active(self.project_id)
@@ -101,7 +99,7 @@ class BrowserWorkspace:
 
     async def snapshot(self, principal: Principal, _params: object) -> SnapshotEnvelope:
         resources = await self.projects.activate(self.project_id, principal)
-        self.services.indexer(resources).watch()
+        self.services.analysis(resources).start()
         _ = self.services.usage(resources)
         return await capture(self._stream, self)
 
@@ -161,7 +159,9 @@ class BrowserWorkspace:
             await resources.writer.submit(
                 lambda connection: store_profile(connection, project, session_id, chosen))
 
-        return SessionHome(root, profile, remember, self.services.usage(resources))
+        analysis = self.services.analysis(resources)
+        return SessionHome(root, profile, remember, self.services.usage(resources),
+                           lambda: analysis.begin_session(session_id), analysis.read)
 
     async def read_panel(self, principal: Principal, raw: object) -> dict[str, object]:
         if not isinstance(raw, browser_dto.WorkspacePanelParams):

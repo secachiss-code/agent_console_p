@@ -1,0 +1,5 @@
+{
+  "name": "aconsole",
+  "description": "Reads the project state that AConsole maintains: inventory, checks, findings.",
+  "version": "1.0.0"
+}

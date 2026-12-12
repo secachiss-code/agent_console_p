@@ -1,0 +1,40 @@
+"""Copy the inputs of one run, keeping only bytes that match the inventory."""
+
+from __future__ import annotations
+
+import hashlib
+import os
+from collections.abc import Iterable
+from pathlib import Path
+
+from domain.analysis.analysis_dto import FileRecord
+
+
+def copy_inputs(root: Path, records: Iterable[FileRecord], target: Path) -> frozenset[str]:
+    """Return the paths that changed since the inventory; they are not in ``target``."""
+    changed: set[str] = set()
+    for record in records:
+        try:
+            fd = os.open(root / record.path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            with os.fdopen(fd, "rb") as stream:
+                source = stream.read(record.size + 1 if record.size else -1)
+        except OSError:
+            changed.add(record.path)
+            continue
+        if hashlib.sha256(source).hexdigest() != record.digest:
+            changed.add(record.path)
+            continue
+        copy = target / record.path
+        copy.parent.mkdir(parents=True, exist_ok=True)
+        _ = copy.write_bytes(source)
+    return frozenset(changed)
+
+
+def source_line(snapshot: Path, path: str, line: int, cache: dict[str, list[str]]) -> str:
+    if path not in cache:
+        try:
+            cache[path] = (snapshot / path).read_text("utf-8", "replace").splitlines()
+        except OSError:
+            cache[path] = []
+    lines = cache[path]
+    return lines[line - 1] if 0 < line <= len(lines) else ""

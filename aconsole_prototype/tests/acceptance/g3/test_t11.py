@@ -51,6 +51,9 @@ _PTY_METHODS = (
     "approval.pending", "approval.answer", "approval.config", "approval.saveSettings",
     "approval.addRule", "approval.deleteRule",
     "session.rename", "session.delete", "project.list", "project.forget",
+    "analysis.status", "analysis.findings", "analysis.runs", "analysis.fileContext",
+    "analysis.run", "analysis.resetBaseline", "extension.list", "extension.refresh",
+    "extension.install", "extension.uninstall", "extension.configure",
 )
 
 _SNAPSHOTS: tuple[tuple[str, dict[str, object]], ...] = (

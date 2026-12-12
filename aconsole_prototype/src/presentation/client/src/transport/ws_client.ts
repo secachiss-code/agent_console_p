@@ -35,7 +35,7 @@ import type {
 import type { EventDelta, SnapshotEnvelope } from "../contracts/snapshot";
 import type { ApplyOutcome, EventCursor } from "../store/session_store";
 
-type JsonValue =
+export type JsonValue =
   | null | boolean | number | string
   | readonly JsonValue[]
   | { readonly [key: string]: JsonValue };

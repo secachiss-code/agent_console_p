@@ -17,6 +17,9 @@ type Deliver = Callable[[str], Awaitable[bool]]
 type Started = Callable[[str, str | None], Awaitable[None]]
 """The CLI opened a provider session: its id and, when known, the path of its log."""
 
+type Context = Callable[[], Awaitable[str]]
+"""A note for the model about the project state; empty when nothing has changed."""
+
 
 @dataclass(frozen=True, slots=True)
 class AgentLaunch:
@@ -28,6 +31,7 @@ class AgentLaunch:
     agent: str
     root: str
     started: Started | None = field(default=None, compare=False)
+    context: Context | None = field(default=None, compare=False)
 
 
 @dataclass(slots=True)

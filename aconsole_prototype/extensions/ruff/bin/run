@@ -1,0 +1,45 @@
+#!/usr/bin/python3 -IS
+"""Translate the AConsole run protocol to ``ruff check`` and back."""
+
+import json
+import os
+import subprocess
+import sys
+
+RUFF = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ruff")
+# Running data as code, or a shell command built from text.
+SEVERE_SECURITY = {"S102", "S307", "S602", "S604", "S605", "S609"}
+
+
+def severity(check, code):
+    if check == "security":
+        return "error" if code in SEVERE_SECURITY else "warning"
+    return "error" if code.startswith(("F", "E9", "invalid")) else "warning"
+
+
+def main():
+    request = json.load(sys.stdin)
+    if request["protocol"] != 1:
+        sys.exit("unsupported protocol")
+    root, check = request["root"], request["check"]
+    select = "S" if check == "security" else request["settings"].get("select", "").strip()
+    command = [RUFF, "check", "--no-cache", "--no-fix", "--force-exclude", "--exit-zero",
+               "--output-format", "json"]
+    if select:
+        command += ["--select", select]
+    done = subprocess.run([*command, "--", *request["paths"]], cwd=root, capture_output=True)
+    if done.returncode != 0:
+        sys.exit(done.stderr.decode("utf-8", "replace").strip() or "ruff failed")
+    findings = []
+    for item in json.loads(done.stdout):
+        code = item.get("code") or "invalid-syntax"
+        place = item.get("location") or {}
+        findings.append({
+            "rule": code, "severity": severity(check, code),
+            "path": os.path.relpath(item["filename"], root),
+            "line": max(1, place.get("row", 1)), "column": max(1, place.get("column", 1)),
+            "message": item["message"]})
+    json.dump({"protocol": 1, "findings": findings}, sys.stdout)
+
+
+main()

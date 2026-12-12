@@ -49,6 +49,30 @@ def _shell(command: str) -> ToolRequest:
     return ToolRequest("claude", "Bash", ActionKind.SHELL, command=command)
 
 
+def test_own_methods_need_a_launch_that_received_them_and_obey_rules() -> None:
+    service, rpc = _service()
+    _mode(rpc, "deny")
+
+    async def note() -> str:
+        return ""
+
+    async def scenario() -> None:
+        ours = service.register("prj", "s1", "claude", "/p", context=note)
+        foreign = service.register("prj", "s2", "claude", "/p")
+        document: dict[str, JsonValue] = {"phase": "pre", "payload": {
+            "tool_name": "mcp__aconsole__project_status", "tool_input": {}}}
+        assert (await service.hook(ours.token, document))["decision"] == "allow"
+        assert (await service.hook(foreign.token, document))["decision"] == "deny"
+        other: dict[str, JsonValue] = {"phase": "pre", "payload": {
+            "tool_name": "mcp__aconsole__delete_all", "tool_input": {}}}
+        assert (await service.hook(ours.token, other))["decision"] == "deny"
+        _ = rpc.add_rule(Principal("prj"), ApprovalRuleParams(
+            effect="deny", kind="mcp", pattern="", agent="", scope="global"))
+        assert (await service.hook(ours.token, document))["decision"] == "deny"
+
+    asyncio.run(scenario())
+
+
 def test_pre_phase_allows_denies_and_never_waits() -> None:
     service, _ = _service()
 

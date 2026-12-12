@@ -12,11 +12,6 @@ inside the root, so a parser never receives a path that resolves outside the
 project. Any walk or read error aborts the whole scan instead of returning a
 partial inventory; the caller keeps the previous index because no delta is
 returned for an incomplete traversal.
-
-``broad`` is the inventory of the Index panel: documents, configuration and
-other text next to the parsed languages, without build output, secrets and
-files over 1 MiB. Agents change the tree while it is read, so a file that
-vanished or cannot be read is left out there instead of failing the scan.
 """
 
 from __future__ import annotations
@@ -31,7 +26,6 @@ from typing import NoReturn
 from core.errors.aconsole_error import AconsoleError
 from core.errors.error_category import ErrorCategory
 from core.errors.error_code import ErrorCode
-from domain.policies.approval_paths import is_secret
 
 SUPPORTED_SUFFIXES: frozenset[str] = frozenset({".py", ".cs", ".rs", ".ts", ".tsx"})
 EXCLUDED_DIRECTORIES: frozenset[str] = frozenset({".git", ".venv", "node_modules"})
@@ -45,11 +39,6 @@ TEXT_LANGUAGES: dict[str, str] = {
     ".hpp": "c++", ".cc": "c++", ".rb": "ruby", ".php": "php", ".lua": "lua", ".dart": "dart",
     ".pyi": "python", ".tsv": "table", ".csv": "table", ".proto": "protobuf",
 }
-_BROAD_EXCLUDED = EXCLUDED_DIRECTORIES | {
-    ".aconsole", "__pycache__", "venv", "env", "dist", "build", "target", "bin", "obj", "vendor",
-    ".next", ".nuxt", ".idea", ".vs", ".ruff_cache", ".pytest_cache", ".mypy_cache", ".hypothesis",
-    ".import_linter_cache", ".vite", ".cache", "coverage", "test-results"}
-_MAX_TEXT = 1 << 20
 
 _CHUNK_SIZE = 1 << 20
 _IO_ERROR_KIND = "scan_io_error"
@@ -73,10 +62,10 @@ class ScanDelta:
     removed: tuple[str, ...]
 
 
-def scan(root: Path, previous: Mapping[str, FileStamp], *, broad: bool = False) -> ScanDelta:
+def scan(root: Path, previous: Mapping[str, FileStamp]) -> ScanDelta:
     """Return the deterministic change set between ``root`` and ``previous``."""
     base = _base(root)
-    current = _broad_inventory(base) if broad else _inventory(base)
+    current = _inventory(base)
     updated = tuple(
         current[path]
         for path in sorted(current)
@@ -117,26 +106,6 @@ def _inventory(base: Path) -> dict[str, FileStamp]:
                 continue
             relative = path.relative_to(base).as_posix()
             found[relative] = _stamp(path, relative)
-    return found
-
-
-def _broad_inventory(base: Path) -> dict[str, FileStamp]:
-    found: dict[str, FileStamp] = {}
-    for directory, dirnames, filenames in os.walk(base, topdown=True, followlinks=False):
-        dirnames[:] = sorted(name for name in dirnames if name not in _BROAD_EXCLUDED
-                             and not Path(directory, name).is_symlink())
-        for name in sorted(filenames):
-            path, suffix = Path(directory, name), Path(name).suffix.lower()
-            relative = path.relative_to(base).as_posix()
-            if (suffix not in SUPPORTED_SUFFIXES and suffix not in TEXT_LANGUAGES) \
-                    or is_secret(relative) or path.is_symlink():
-                continue
-            try:
-                if path.stat().st_size > _MAX_TEXT:
-                    continue
-                found[relative] = _stamp(path, relative)
-            except (OSError, AconsoleError):
-                continue
     return found
 
 
