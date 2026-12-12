@@ -50,6 +50,7 @@ _PTY_METHODS = (
     "pty.create", "pty.resize", "pty.subscribe", "pty.stop", "pty.status", "pty.runningLimits",
     "approval.pending", "approval.answer", "approval.config", "approval.saveSettings",
     "approval.addRule", "approval.deleteRule",
+    "session.rename", "session.delete", "project.list", "project.forget",
 )
 
 _SNAPSHOTS: tuple[tuple[str, dict[str, object]], ...] = (

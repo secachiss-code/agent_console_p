@@ -44,6 +44,10 @@ export const liveRpcMethods = [
   "approval.saveSettings",
   "approval.addRule",
   "approval.deleteRule",
+  "session.rename",
+  "session.delete",
+  "project.list",
+  "project.forget",
 ] as const;
 
 export type LiveRpcMethod = (typeof liveRpcMethods)[number];

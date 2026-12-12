@@ -120,7 +120,7 @@ _APP = Path(__file__).resolve().parents[2]
 _REPO = _APP.parent
 _PACK = _APP / "pack"
 _CLIENT = _APP / "src" / "presentation" / "client"
-_VERSION = "0.2.7"
+_VERSION = "0.2.8"
 _WHEEL = f"aconsole-{_VERSION}-py3-none-any.whl"
 _PACKAGES = (
     "application",
@@ -789,7 +789,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_PATH);
   await page.getByRole("button", { name: "Smoke session", exact: true }).waitFor();
   await page.reload();
   await page.getByRole("button", { name: "Smoke session", exact: true }).waitFor();
-  const sessions = await page.locator('[data-role="session-list"] button').count();
+  const sessions = await page.locator('[data-role="session-list"] [data-role="session"]').count();
   await page.getByRole("button", { name: "Smoke session", exact: true }).click();
   await page.waitForSelector('[data-view="shell"]');
   const initialTerminalHidden = await page

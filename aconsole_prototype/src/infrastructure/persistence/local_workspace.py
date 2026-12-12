@@ -40,7 +40,7 @@ def register_root(
         (project_id, display_name, root_path, state_db_path, is_active,
         last_opened_at_epoch_ms, created_at_epoch_ms) VALUES (?, ?, ?, ?, 1, ?, ?)
         ON CONFLICT(root_path) DO UPDATE SET
-        state_db_path = excluded.state_db_path,
+        state_db_path = excluded.state_db_path, is_active = 1,
         last_opened_at_epoch_ms = excluded.last_opened_at_epoch_ms RETURNING project_id""",
         (project_id, root.name or str(root), str(root), str(state), now, now),
     )) as cursor:

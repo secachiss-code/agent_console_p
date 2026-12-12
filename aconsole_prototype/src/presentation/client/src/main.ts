@@ -11,6 +11,8 @@ import { ApprovalCards } from "./views/approval_cards";
 import { SettingsMenu } from "./views/settings_menu";
 import { liveWorkspacePanels } from "./views/live_workspace_panels";
 import { ShellView } from "./views/shell_view";
+import { ProjectSwitcher, readProjects, type ProjectActions } from "./views/project_switcher";
+import { SessionMenu, type SessionActions } from "./views/session_menu";
 import { showAgentChoices, showSetupForm, type DetectedAgent } from "./views/workspace_setup_view";
 
 /** A CLI process of a session; busy while the model is working on a turn. */
@@ -161,6 +163,7 @@ export class ClientApplication {
     this.view = new ClientView(root);
     this.shellValue = new ShellView(this.view.shellHost, {
       store: this.storeValue,
+      navHost: this.view.workspaceHost,
       panels: bootstrap.setup === true ? liveWorkspacePanels(() => this.clientValue) : undefined,
       createTerminal: bootstrap.setup === true
         ? (host, workspace) => new SessionTerminalView(
@@ -211,6 +214,38 @@ export class ClientApplication {
     this.view.setSelectHandler((projectId, sessionId): void => {
       this.openWorkspace(projectId, sessionId);
     });
+    if (bootstrap.setup === true) {
+      const rpc = (method: string, params: Record<string, unknown> = {}): Promise<unknown> =>
+        (this.clientValue.request as (m: string, p: unknown) => Promise<unknown>)(method, params);
+      this.view.setProjectActions({
+        list: async () => readProjects(await rpc("project.list")),
+        open: async (root) => { await rpc("workspace.open", { root }); window.location.reload(); },
+        forget: async (root) => { await rpc("project.forget", { root }); },
+      });
+      this.view.setSessionActions({
+        rename: async (sessionId, title) => { await rpc("session.rename", { session_id: sessionId, title }); },
+        stop: async (sessionId) => {
+          const status = await rpc("pty.status", { session_id: sessionId }) as { pty_id?: unknown };
+          if (typeof status.pty_id === "string") {
+            await rpc("pty.stop", { session_id: sessionId, pty_id: status.pty_id });
+          }
+          this.running = new Map([...this.running].filter(([id]) => id !== sessionId));
+          this.renderSessions();
+        },
+        archive: async (sessionId) => {
+          await rpc("session.archive", { session_id: sessionId });
+          this.reopenIfActive(sessionId);
+        },
+        restore: async (sessionId) => {
+          await rpc("session.restore", { session_id: sessionId });
+          this.reopenIfActive(sessionId);
+        },
+        remove: async (sessionId) => {
+          await rpc("session.delete", { session_id: sessionId });
+          if (this.storeValue.activeSessionId === sessionId) this.closeWorkspace();
+        },
+      });
+    }
     if (Array.isArray(bootstrap.profiles)) {
       const presenter = new CreateSessionPresenter({
         rpc: { request: (method, params) => this.clientValue.request(method, params) },
@@ -429,6 +464,20 @@ export class ClientApplication {
     this.view.renderSessions(rows, active, this.running);
   }
 
+  /** Re-bind the terminal after archive/restore so it shows the new state. */
+  private reopenIfActive(sessionId: string): void {
+    if (this.storeValue.activeSessionId !== sessionId) return;
+    this.shellValue.dispose();
+    this.openWorkspace(this.projectId, sessionId);
+  }
+
+  private closeWorkspace(): void {
+    this.shellValue.dispose();
+    this.storeValue.selectProject(this.projectId);
+    this.view.showEmptyWorkspace();
+    this.renderSessions();
+  }
+
   private openWorkspace(projectId: string, sessionId: string): void {
     if (this.disposed) {
       return;
@@ -485,6 +534,25 @@ class ClientView {
 
   readonly shellHost: HTMLElement;
 
+  /** Bottom of the sidebar: the grouped Terminal/Plan/Diff/... selector. */
+  readonly workspaceHost: HTMLElement;
+
+  private readonly archivedList: HTMLElement;
+
+  private readonly archivedBox: HTMLDetailsElement;
+
+  private readonly archivedCount: HTMLElement;
+
+  private readonly container: HTMLElement;
+
+  private readonly projectSwitch: HTMLButtonElement;
+
+  private switcher: ProjectSwitcher | null = null;
+
+  private sessionMenu: SessionMenu | null = null;
+
+  private pendingRender: (() => void) | null = null;
+
   private readonly documentValue: Document;
 
   private readonly projectName: HTMLElement;
@@ -516,6 +584,8 @@ class ClientView {
     const container = this.createElement("div");
     container.className = "client";
     container.dataset.view = "client";
+    container.dataset.skin = readSkin();
+    this.container = container;
 
     this.status = this.createElement("div");
     this.status.className = "client-connection";
@@ -543,7 +613,22 @@ class ClientView {
     brand.textContent = "AConsole";
     this.headActions = this.createElement("span");
     this.headActions.className = "sidebar-head-actions";
-    this.headActions.append(this.status);
+    const skin = this.createElement("button");
+    skin.type = "button";
+    skin.className = "skin-toggle";
+    const showSkin = (): void => {
+      const cards = container.dataset.skin === "cards";
+      skin.title = cards ? "Skin: cards — switch to panels" : "Skin: panels — switch to cards";
+      skin.setAttribute("aria-label", skin.title);
+      skin.textContent = cards ? "▦" : "▤";
+    };
+    skin.addEventListener("click", () => {
+      container.dataset.skin = container.dataset.skin === "cards" ? "panels" : "cards";
+      try { localStorage.setItem(SKIN_KEY, container.dataset.skin); } catch { /* private mode */ }
+      showSkin();
+    });
+    showSkin();
+    this.headActions.append(this.status, skin);
     head.append(brand, this.headActions);
 
     // The project is the parent row; its sessions hang under it.
@@ -554,7 +639,11 @@ class ClientView {
     const icon = this.createElement("span");
     icon.className = "project-icon";
     icon.setAttribute("aria-hidden", "true");
-    const text = this.createElement("div");
+    this.projectSwitch = this.createElement("button");
+    this.projectSwitch.type = "button";
+    this.projectSwitch.className = "project-switch";
+    this.projectSwitch.disabled = true;
+    const text = this.createElement("span");
     text.className = "project-text";
     this.projectName = this.createElement("strong");
     this.projectName.className = "project-name";
@@ -563,6 +652,11 @@ class ClientView {
     this.projectPath.className = "client-project-path";
     this.projectPath.hidden = true;
     text.append(this.projectName, this.projectPath);
+    const chevron = this.createElement("span");
+    chevron.className = "project-chevron";
+    chevron.setAttribute("aria-hidden", "true");
+    this.projectSwitch.append(icon, text, chevron);
+    this.projectSwitch.addEventListener("click", () => { this.switcher?.toggle(); });
     this.projectCount = this.createElement("span");
     this.projectCount.className = "project-count";
     this.addButton = this.createElement("button");
@@ -572,17 +666,33 @@ class ClientView {
     this.addButton.setAttribute("aria-label", "New session");
     this.addButton.hidden = true;
     this.addButton.addEventListener("click", () => { this.openDialogHandler?.(); });
-    row.append(icon, text, this.projectCount, this.addButton);
+    row.append(this.projectSwitch, this.projectCount, this.addButton);
 
     this.list = this.createElement("ul");
     this.list.className = "client-session-list";
     this.list.dataset.role = "session-list";
-    project.append(row, this.list);
+    this.archivedBox = this.createElement("details");
+    this.archivedBox.className = "client-archived";
+    this.archivedBox.hidden = true;
+    const archivedHead = this.createElement("summary");
+    archivedHead.textContent = "Archived ";
+    this.archivedCount = this.createElement("span");
+    this.archivedCount.className = "project-count";
+    archivedHead.append(this.archivedCount);
+    this.archivedList = this.createElement("ul");
+    this.archivedList.className = "client-session-list";
+    this.archivedList.dataset.role = "archived-list";
+    this.archivedBox.append(archivedHead, this.archivedList);
+    project.append(row, this.list, this.archivedBox);
+
+    this.workspaceHost = this.createElement("section");
+    this.workspaceHost.className = "sidebar-workspace";
+    this.workspaceHost.setAttribute("aria-label", "Workspace");
 
     this.limitsHost = this.createElement("section");
     this.limitsHost.className = "client-sidebar-limits";
     content.append(head, project);
-    sidebar.append(content, this.limitsHost);
+    sidebar.append(content, this.workspaceHost, this.limitsHost);
 
     this.shellHost = this.createElement("div");
     this.shellHost.className = "client-shell";
@@ -614,7 +724,26 @@ class ClientView {
     // The path is clipped from the left (rtl); the LRM keeps its slashes in place.
     this.projectPath.textContent = `\u200e${cut <= 0 ? "/" : trimmed.slice(0, cut)}\u200e`;
     this.projectPath.hidden = false;
-    this.projectName.parentElement?.setAttribute("title", projectRoot);
+    this.projectSwitch.title = `${projectRoot} — switch project`;
+  }
+
+  setProjectActions(actions: ProjectActions): void {
+    this.switcher = new ProjectSwitcher(this.documentValue, this.projectSwitch, actions);
+    this.projectSwitch.parentElement?.after(this.switcher.element);
+    this.projectSwitch.disabled = false;
+  }
+
+  setSessionActions(actions: SessionActions): void {
+    this.sessionMenu = new SessionMenu(this.documentValue, actions, (text) => {
+      this.detail.textContent = text;
+      this.detail.hidden = false;
+      setTimeout(() => { if (this.detail.textContent === text) this.detail.hidden = true; }, 6000);
+    }, () => {
+      const pending = this.pendingRender;
+      this.pendingRender = null;
+      pending?.();
+    });
+    this.container.append(this.sessionMenu.element);
   }
 
   /** "Add agent profile" lives inside the new-session dialog. */
@@ -624,6 +753,7 @@ class ClientView {
   }
 
   showEmptyWorkspace(): void {
+    this.shellHost.querySelector(".workspace-empty")?.remove();
     const prompt = this.createElement("div");
     prompt.className = "workspace-empty";
     const title = this.createElement("strong");
@@ -741,58 +871,101 @@ class ClientView {
     activeSessionId: string | null,
     running: ReadonlyMap<string, RunningAgent> = new Map(),
   ): void {
-    const items: HTMLElement[] = [];
-    for (const row of rows) {
-      const item = this.createElement("li");
-      item.className = "client-session";
-      item.dataset.sessionId = row.sessionId;
-      item.dataset.projectId = row.projectId;
-      const agent = running.get(row.sessionId);
-      item.dataset.running = String(agent !== undefined);
-      item.dataset.busy = String(agent?.busy === true);
-      if (row.sessionId === activeSessionId) {
-        item.dataset.active = "true";
-      }
-
-      const button = this.createElement("button");
-      button.type = "button";
-      button.className = "client-session-button";
-      button.dataset.role = "session";
-      button.dataset.sessionId = row.sessionId;
-      button.dataset.projectId = row.projectId;
-      button.dataset.status = row.status;
-      button.textContent = row.title;
-      button.title = agent === undefined
-        ? `${row.title} · stopped`
-        : `${row.title} · ${agent.profile} ${agent.busy ? "working" : "waiting for input"}`;
-      button.setAttribute(
-        "aria-current",
-        row.sessionId === activeSessionId ? "true" : "false",
-      );
-      button.addEventListener("click", (): void => {
-        this.selectHandler?.(row.projectId, row.sessionId);
-      });
-
-      item.append(button);
-      if (agent !== undefined) {
-        const meta = this.createElement("span");
-        meta.className = "client-session-meta";
-        meta.textContent = `${agent.profile} · ${agent.busy ? "working…" : "idle"}`;
-        item.append(meta);
-      }
-      items.push(item);
+    if (this.sessionMenu?.renaming === true) {
+      this.pendingRender = () => { this.renderSessions(rows, activeSessionId, running); };
+      return;
     }
-    this.projectCount.textContent = rows.length === 0 ? "" : String(rows.length);
-    if (items.length === 0) {
+    const live: HTMLElement[] = [];
+    const archived: HTMLElement[] = [];
+    for (const row of rows) {
+      const item = this.sessionItem(row, activeSessionId, running.get(row.sessionId));
+      (row.status === "archived" ? archived : live).push(item);
+    }
+    this.projectCount.textContent = live.length === 0 ? "" : String(live.length);
+    if (live.length === 0) {
       const empty = this.createElement("li");
       empty.className = "client-empty";
-      empty.textContent = "No sessions yet";
-      items.push(empty);
+      empty.textContent = archived.length === 0 ? "No sessions yet" : "No active sessions";
+      live.push(empty);
     }
-    this.list.replaceChildren(...items);
+    this.list.replaceChildren(...live);
+    this.archivedList.replaceChildren(...archived);
+    this.archivedCount.textContent = String(archived.length);
+    this.archivedBox.hidden = archived.length === 0;
+  }
+
+  private sessionItem(
+    row: SessionRecord,
+    activeSessionId: string | null,
+    agent: RunningAgent | undefined,
+  ): HTMLElement {
+    const item = this.createElement("li");
+    item.className = "client-session";
+    item.dataset.sessionId = row.sessionId;
+    item.dataset.projectId = row.projectId;
+    item.dataset.status = row.status;
+    item.dataset.running = String(agent !== undefined);
+    item.dataset.busy = String(agent?.busy === true);
+    if (row.sessionId === activeSessionId) {
+      item.dataset.active = "true";
+    }
+
+    const button = this.createElement("button");
+    button.type = "button";
+    button.className = "client-session-button";
+    button.dataset.role = "session";
+    button.dataset.sessionId = row.sessionId;
+    button.dataset.projectId = row.projectId;
+    button.dataset.status = row.status;
+    button.textContent = row.title;
+    button.title = agent === undefined
+      ? `${row.title} · ${row.status === "archived" ? "archived" : "stopped"}`
+      : `${row.title} · ${agent.profile} ${agent.busy ? "working" : "waiting for input"}`;
+    button.setAttribute(
+      "aria-current",
+      row.sessionId === activeSessionId ? "true" : "false",
+    );
+    button.addEventListener("click", (): void => {
+      this.selectHandler?.(row.projectId, row.sessionId);
+    });
+    button.addEventListener("dblclick", (): void => {
+      this.sessionMenu?.rename({
+        sessionId: row.sessionId, title: row.title, archived: row.status === "archived",
+        running: agent !== undefined, item, anchor: button,
+      });
+    });
+
+    item.append(button);
+    if (agent !== undefined) {
+      const meta = this.createElement("span");
+      meta.className = "client-session-meta";
+      meta.textContent = `${agent.profile} · ${agent.busy ? "working…" : "idle"}`;
+      item.append(meta);
+    }
+    if (this.sessionMenu !== null) {
+      const menu = this.sessionMenu;
+      const more = this.createElement("button");
+      more.type = "button";
+      more.className = "client-session-more";
+      more.setAttribute("aria-label", `Manage ${row.title}`);
+      more.setAttribute("aria-haspopup", "menu");
+      more.setAttribute("aria-expanded", String(menu.openFor === row.sessionId));
+      more.title = "Rename, stop, archive or delete";
+      more.addEventListener("click", (event) => {
+        event.stopPropagation();
+        menu.open({
+          sessionId: row.sessionId, title: row.title, archived: row.status === "archived",
+          running: agent !== undefined, item, anchor: more,
+        });
+      });
+      item.append(more);
+    }
+    return item;
   }
 
   dispose(): void {
+    this.switcher?.dispose();
+    this.sessionMenu?.dispose();
     this.selectHandler = null;
     this.openDialogHandler = null;
     this.profileHandler = null;
@@ -821,6 +994,17 @@ class ClientView {
     tag: K,
   ): HTMLElementTagNameMap[K] {
     return this.documentValue.createElement(tag);
+  }
+}
+
+const SKIN_KEY = "aconsole.skin";
+
+/** "panels" (flat, edge to edge) or "cards" (every area its own card). */
+function readSkin(): "panels" | "cards" {
+  try {
+    return localStorage.getItem(SKIN_KEY) === "cards" ? "cards" : "panels";
+  } catch {
+    return "panels";
   }
 }
 

@@ -38,6 +38,12 @@ export const PANEL_LABELS: Readonly<Record<PanelId, string>> = {
   index: "Index",
 };
 
+/** Selector groups: what belongs to the session, and what to the whole project. */
+export const PANEL_GROUPS: readonly { readonly label: string; readonly ids: readonly PanelId[] }[] = [
+  { label: "Session", ids: ["terminal", "plan", "diff"] },
+  { label: "Project", ids: ["concepts", "index", "tokens"] },
+];
+
 /**
  * The stable identity of one workspace.
  *
@@ -82,6 +88,8 @@ export interface ShellViewOptions {
   readonly panels?: Partial<Record<WorkspacePanelId, ShellPanelFactory>> & {
     readonly terminal?: TerminalFactory;
   };
+  /** Where the panel selector lives; the shell itself when omitted. */
+  readonly navHost?: HTMLElement;
   readonly onPanelChange?: (panel: PanelId) => void;
   readonly onWorkspaceChange?: (workspace: WorkspaceKey) => void;
 }
@@ -351,6 +359,7 @@ export class ShellView {
     }
     this.disposeTerminal();
     this.entries.clear();
+    this.structureValue?.nav.remove();
     this.structureValue = null;
     this.workspaceValue = null;
     this.activePanelValue = "terminal";
@@ -422,6 +431,20 @@ export class ShellView {
     composer.className = "shell-composer";
     composer.dataset.area = "composer";
 
+    const groups = new Map<PanelId, HTMLElement>();
+    for (const group of PANEL_GROUPS) {
+      const box = this.createElement("div");
+      box.className = "shell-nav-group";
+      box.setAttribute("role", "group");
+      box.setAttribute("aria-label", group.label);
+      const label = this.createElement("span");
+      label.className = "shell-nav-label";
+      label.textContent = group.label;
+      box.append(label);
+      nav.append(box);
+      for (const id of group.ids) groups.set(id, box);
+    }
+
     for (const id of PANEL_IDS) {
       const host = this.createElement("section");
       host.className = "shell-panel";
@@ -440,12 +463,17 @@ export class ShellView {
           this.selectPanel(id);
         }
       });
-      nav.append(button);
+      (groups.get(id) ?? nav).append(button);
 
       this.entries.set(id, { id, button, host, view: null });
     }
 
-    shell.append(nav, panels, settings, composer);
+    if (this.options.navHost === undefined) {
+      shell.append(nav);
+    } else {
+      this.options.navHost.append(nav);
+    }
+    shell.append(panels, settings, composer);
     this.root.append(shell);
     this.structureValue = { shell, nav, panels, settings, composer };
     return this.structureValue;

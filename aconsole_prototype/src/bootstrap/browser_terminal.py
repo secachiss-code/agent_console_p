@@ -170,6 +170,17 @@ class BrowserTerminals:
             _ = await self._manager.stop(raw.session_id)
             return entry.status()
 
+    async def stop_sessions(
+        self, project_id: str, session_id: str | None = None, *, forget: bool = True,
+    ) -> None:
+        """Stop the CLI of one session, or of every session of a project."""
+        async with self._launch_lock:
+            keys = [key for key, entry in self._sessions.items()
+                    if entry.project_id == project_id and session_id in (None, key)]
+            _ = await asyncio.gather(*(self._manager.stop(key) for key in keys))
+            for key in keys if forget else ():
+                _ = self._sessions.pop(key, None)
+
     def running_limits(self, principal: Principal, _raw: object) -> tuple[RunningCliLimits, ...]:
         return self._limits.list(principal.project_id, self._sessions.items())
 

@@ -33,6 +33,29 @@ def save_selection(settings: ProjectRegistryQuery, root: Path) -> None:
     ).close()
 
 
+def list_projects(settings: ProjectRegistryQuery) -> tuple[tuple[str, str, str, int], ...]:
+    """Visible projects, most recently opened first: id, name, root, last opened (ms)."""
+    with closing(settings.execute(
+        """SELECT project_id, display_name, root_path, last_opened_at_epoch_ms
+        FROM projects_registry WHERE is_active = 1 ORDER BY last_opened_at_epoch_ms DESC""",
+    )) as cursor:
+        rows: list[object] = cursor.fetchall()
+    found: list[tuple[str, str, str, int]] = []
+    for row in rows:
+        if _row(row) and len(row) == 4:
+            project, name, root, opened = row
+            if isinstance(project, str) and isinstance(name, str) and isinstance(root, str):
+                found.append((project, name, root, opened if isinstance(opened, int) else 0))
+    return tuple(found)
+
+
+def hide_project(settings: ProjectRegistryQuery, root: str) -> None:
+    """Drop a project from the switcher; opening its folder again shows it."""
+    settings.execute(
+        "UPDATE projects_registry SET is_active = 0 WHERE root_path = ?", (root,),
+    ).close()
+
+
 def insert_profile(settings: ProjectRegistryQuery, name: str, executable: Path) -> bool:
     with closing(settings.execute(
         """INSERT INTO agent_profiles

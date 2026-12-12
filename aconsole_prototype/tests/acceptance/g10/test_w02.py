@@ -37,6 +37,10 @@ _NEW_METHODS = (
     "approval.saveSettings",
     "approval.addRule",
     "approval.deleteRule",
+    "session.rename",
+    "session.delete",
+    "project.list",
+    "project.forget",
 )
 _UI = Path(__file__).resolve().parents[3] / "src" / "presentation" / "client" / "src" / "contracts"
 _CATALOG_ENTRY = re.compile(r'^  "([^"]+)",$', re.MULTILINE)

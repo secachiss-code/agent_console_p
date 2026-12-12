@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import os
+import shutil
+import sqlite3
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import final
@@ -27,6 +30,11 @@ from domain.entities.work_session import WorkSession
 from domain.enums.domain_enums import SessionStatus
 from infrastructure.persistence.agent_profile_store import AgentProfileStore
 from infrastructure.persistence.approval_rule_repository import remove_rule
+from infrastructure.persistence.browser_session_store import (
+    delete_session,
+    set_status,
+    set_title,
+)
 from infrastructure.persistence.local_workspace import (
     list_nodes,
     list_sessions,
@@ -43,7 +51,7 @@ from infrastructure.persistence.project_state_location import (
 )
 from infrastructure.persistence.session_create_uow import SqliteSessionCreateUnitOfWork
 from infrastructure.persistence.session_repository import load_session
-from infrastructure.persistence.terminal_profile_store import save_profile
+from infrastructure.persistence.terminal_profile_store import forget_profile, save_profile
 from infrastructure.persistence.worktree_preparer import DirectoryWorktreePreparer
 from presentation.transport.event_ring import EventRing
 from presentation.transport.ws_gateway import WsGateway
@@ -134,6 +142,70 @@ class BrowserWorkspace:
                 event = self._ring.append("session.created", body.decode())
                 _ = self._socket.publish_event(event, project_id=self.project_id, session_id=None)
         return {"project_id": self.project_id, "session": session}
+
+    async def rename_session(self, principal: Principal, raw: object) -> dict[str, object]:
+        if not isinstance(raw, dto.RenameSessionParams):
+            raise _invalid("Invalid rename parameters")
+        title = raw.title.strip()
+        if not title or len(title) > 120 or not title.isprintable():
+            raise _invalid("Enter a session title between 1 and 120 characters.")
+        project = self.project_id
+        return await self._update(
+            principal, raw.session_id, "session.renamed", {"title": title},
+            lambda connection: set_title(connection, project, raw.session_id, title),
+        )
+
+    async def archive_session(self, principal: Principal, raw: object) -> dict[str, object]:
+        return await self._set_status(principal, raw, "archived", "session.archived")
+
+    async def restore_session(self, principal: Principal, raw: object) -> dict[str, object]:
+        return await self._set_status(principal, raw, "active", "session.restored")
+
+    async def delete_session(self, principal: Principal, raw: object) -> dict[str, object]:
+        """Remove the session row, its approvals and handovers, and its own directory."""
+        if not isinstance(raw, dto.SessionRefParams):
+            raise _invalid("Invalid delete parameters")
+        project, session_id = self.project_id, raw.session_id
+        async with self._stream.sequencer:
+            resources = await self.projects.activate(project, principal)
+            session = _require_session(resources, session_id)
+            await resources.writer.submit(
+                lambda connection: delete_session(connection, project, session_id),
+            )
+            with self._settings.connection as settings:
+                forget_profile(settings, project, session_id)
+            folder = Path(session.worktree_path)
+            if folder.name == session_id and folder.parent.name == "worktrees":
+                shutil.rmtree(folder, ignore_errors=True)
+            self._publish("session.deleted", {"session_id": session_id})
+        return {"project_id": project, "session_id": session_id, "deleted": True}
+
+    async def _set_status(
+        self, principal: Principal, raw: object, status: str, event: str,
+    ) -> dict[str, object]:
+        if not isinstance(raw, dto.SessionRefParams):
+            raise _invalid("Invalid session parameters")
+        project = self.project_id
+        return await self._update(
+            principal, raw.session_id, event, {"status": status},
+            lambda connection: set_status(connection, project, raw.session_id, status),
+        )
+
+    async def _update(
+        self, principal: Principal, session_id: str, event: str, fields: dict[str, object],
+        change: Callable[[sqlite3.Connection], None],
+    ) -> dict[str, object]:
+        async with self._stream.sequencer:
+            resources = await self.projects.activate(self.project_id, principal)
+            _ = _require_session(resources, session_id)
+            await resources.writer.submit(change)
+            self._publish(event, {"session_id": session_id, **fields})
+        return {"project_id": self.project_id, "session_id": session_id, **fields}
+
+    def _publish(self, kind: str, data: dict[str, object]) -> None:
+        body = msgspec.json.encode({"project_id": self.project_id, **data})
+        event = self._ring.append(kind, body.decode())
+        _ = self._socket.publish_event(event, project_id=self.project_id, session_id=None)
 
     async def check_terminal_session(self, principal: Principal, session_id: str) -> None:
         resources = await self.projects.activate(self.project_id, principal)

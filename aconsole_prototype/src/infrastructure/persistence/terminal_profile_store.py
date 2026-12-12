@@ -39,6 +39,12 @@ def save_profile(settings: ProjectRegistryQuery, project: str, session: str, pro
     ).close()
 
 
+def forget_profile(settings: ProjectRegistryQuery, project: str, session: str) -> None:
+    settings.execute(
+        "DELETE FROM system_settings WHERE key = ?", (_key(project, session),),
+    ).close()
+
+
 def _key(project: str, session: str) -> str:
     return f"browser.session_profile.{project}.{session}"
 

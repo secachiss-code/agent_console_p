@@ -179,6 +179,19 @@ export interface OpenWorkspaceParams {
   readonly root: string;
 }
 
+export interface SessionRefParams {
+  readonly session_id: string;
+}
+
+export interface RenameSessionParams {
+  readonly session_id: string;
+  readonly title: string;
+}
+
+export interface ForgetProjectParams {
+  readonly root: string;
+}
+
 export interface RegisterProfileParams {
   readonly name: string;
   readonly executable: string;

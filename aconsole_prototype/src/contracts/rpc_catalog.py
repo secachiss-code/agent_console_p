@@ -46,6 +46,10 @@ class RpcCatalog:
         "approval.saveSettings",
         "approval.addRule",
         "approval.deleteRule",
+        "session.rename",
+        "session.delete",
+        "project.list",
+        "project.forget",
     )
     DEAD: tuple[str, ...] = (
         "git/operation",

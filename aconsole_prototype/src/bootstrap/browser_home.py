@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import os
 from collections.abc import Awaitable, Callable
 from pathlib import Path
@@ -23,7 +24,9 @@ from core.errors.aconsole_error import AconsoleError
 from core.errors.error_category import ErrorCategory
 from core.errors.error_code import ErrorCode
 from infrastructure.persistence.browser_setup_store import (
+    hide_project,
     insert_profile,
+    list_projects,
     save_selection,
     selected_root,
 )
@@ -59,6 +62,16 @@ class BrowserHome:
         router.register("events.catchup", dto.CatchupParams, self.events)
         router.register("session.create", dto.CreateSessionParams,
                         self._bind(BrowserWorkspace.create_session))
+        router.register("session.rename", dto.RenameSessionParams,
+                        self._bind(BrowserWorkspace.rename_session))
+        router.register("session.archive", dto.SessionRefParams, self._stopping(
+            BrowserWorkspace.archive_session, forget=False))
+        router.register("session.restore", dto.SessionRefParams,
+                        self._bind(BrowserWorkspace.restore_session))
+        router.register("session.delete", dto.SessionRefParams, self._stopping(
+            BrowserWorkspace.delete_session, forget=True))
+        router.register("project.list", None, self.list_projects)
+        router.register("project.forget", dto.ForgetProjectParams, self.forget_project)
         router.register("approval.removeRule", dto.RemoveApprovalRuleParams,
                         self._bind(BrowserWorkspace.remove_rule))
         router.register("feature.activate", dto.ActivateFeatureParams,
@@ -108,6 +121,39 @@ class BrowserHome:
 
         return route
 
+    def _stopping(self, operation: WorkspaceOperation, *, forget: bool) -> Handler:
+        """Stop the session's CLI before ``operation`` changes or removes the session."""
+        bound = self._bind(operation)
+
+        async def route(principal: Principal, raw: object) -> object:
+            self._authorize(principal)
+            if isinstance(raw, dto.SessionRefParams):
+                await self._terminals.stop_sessions(
+                    principal.project_id, raw.session_id, forget=forget)
+            result = bound(principal, raw)
+            return await result if inspect.isawaitable(result) else result
+
+        return route
+
+    def list_projects(self, principal: Principal, _raw: object) -> list[dict[str, object]]:
+        self._authorize(principal)
+        return [
+            {"project_id": project, "name": name, "root": root, "last_opened_ms": opened,
+             "current": project == self._access.project_id, "exists": Path(root).is_dir()}
+            for project, name, root, opened in list_projects(self._settings.connection)
+        ]
+
+    def forget_project(self, principal: Principal, raw: object) -> dict[str, object]:
+        """Hide a project from the switcher; its state database stays on disk."""
+        self._authorize(principal)
+        if not isinstance(raw, dto.ForgetProjectParams):
+            raise _invalid("Invalid project.")
+        if raw.root == self._access.project_root:
+            raise _invalid("Switch to another project before removing this one from the list.")
+        with self._settings.connection as settings:
+            hide_project(settings, raw.root)
+        return {"root": raw.root, "forgotten": True}
+
     async def open(self, principal: Principal, raw: object) -> dict[str, str]:
         if not isinstance(raw, dto.OpenWorkspaceParams):
             raise _invalid("Invalid project folder.")
@@ -115,7 +161,12 @@ class BrowserHome:
         async with self._pending:
             self._authorize(principal)
             if self._workspace is not None:
-                raise _invalid("A project is already open.")
+                if self._access.project_root == str(root):
+                    return {"project_id": self._workspace.project_id}
+                previous = self._workspace
+                await self._terminals.stop_sessions(previous.project_id)
+                self._workspace = None
+                await previous.close_before(asyncio.get_running_loop().time() + 5.0)
             with self._settings.connection as settings:
                 project_id = register_root(settings, root, self._config.settings_path)
                 workspace = BrowserWorkspace(project_id, self._config, self._settings, self._socket)

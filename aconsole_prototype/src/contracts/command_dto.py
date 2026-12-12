@@ -182,6 +182,19 @@ class OpenWorkspaceParams(msgspec.Struct, frozen=True, kw_only=True, forbid_unkn
     root: str
 
 
+class SessionRefParams(msgspec.Struct, frozen=True, kw_only=True):
+    session_id: str
+
+
+class RenameSessionParams(msgspec.Struct, frozen=True, kw_only=True):
+    session_id: str
+    title: str
+
+
+class ForgetProjectParams(msgspec.Struct, frozen=True, kw_only=True):
+    root: str
+
+
 class RegisterProfileParams(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):
     name: str
     executable: str
