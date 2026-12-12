@@ -86,7 +86,7 @@
       [
         "json",
         {
-          "outputFile": "/tmp/opencode/g10-e2e.json"
+          "outputFile": "test-results/g10-e2e.json"
         }
       ]
     ],
@@ -130,12 +130,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 4274,
+                  "duration": 1972,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-12-08T17:25:04.469Z",
+                  "startTime": "2026-12-12T18:42:01.789Z",
                   "annotations": [],
                   "attachments": []
                 }
@@ -164,12 +164,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 466,
+                  "duration": 247,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-12-08T17:25:09.729Z",
+                  "startTime": "2026-12-12T18:42:03.952Z",
                   "annotations": [],
                   "attachments": []
                 }
@@ -198,12 +198,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 347,
+                  "duration": 304,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-12-08T17:25:10.211Z",
+                  "startTime": "2026-12-12T18:42:04.233Z",
                   "annotations": [],
                   "attachments": []
                 }
@@ -221,8 +221,8 @@
   ],
   "errors": [],
   "stats": {
-    "startTime": "2026-12-08T17:25:00.061Z",
-    "duration": 10590.441,
+    "startTime": "2026-12-12T18:41:59.934Z",
+    "duration": 4705.798,
     "expected": 3,
     "skipped": 0,
     "unexpected": 0,

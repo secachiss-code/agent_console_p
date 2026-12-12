@@ -1,116 +1,50 @@
 G10 release gate report
-date: 2026-12-08
-base revision: b0bf5c8deb670d074e179d93644651bc9b16d325 (main, B06)
-candidate code/test tree: b3290958efa511577acd2bc231eeda904f190ae9
-candidate build id: 8850c3224386c64ef11de22b6d0696929628d802e48edcb6130012a23447efcd
-tree scope: staged code and test files before this evidence directory; the
-            .project documentation and evidence files are outside the
-            candidate tree.
+date: 2026-12-12
+version: 0.2.11
+candidate commit: 22759ee5f8de38f7fd73932e511ef93ac1dd5432
+candidate tree: b9ee04c5120b31950b20218cfdbae56023ec1810
 cwd: aconsole_prototype
+
 environment
 python: 3.15.1 free-threading build
 interpreter: /run/host/home/sas/Projects/sp_aconsole_prototype/.venv/bin/python
 Py_GIL_DISABLED: 1
 pytest: 9.2.0
-pytest-run-parallel: 0.10.0
 node: v24.22.0
 npm: 11.19.1
 playwright: 1.65.1
 ruff: 0.17.6
-basedpyright: 1.40.2 (based on pyright 1.1.414)
+basedpyright: 1.40.2
 platform: Linux 7.0.0-38-generic
 
 product artifacts
-wheel: pack/aconsole-0.2.0-py3-none-any.whl
-wheel sha256: c3bd0ab1613bf559cf39cff8d8780a062ff635434a2bb507f158ed1a791495ec
-bundle: pack/presentation (index.html, assets/index-CeEFwpP-.css,
-        assets/index-DMybALtw.js)
-bundle sha256: a080384a9bd82f9105adb6410a34b5705a3fa1b5c8a55164d03f0203a8b0bf95
-SHA256SUMS: pack/SHA256SUMS (all lines rechecked)
-build id is shared by pack/BUILD_ID and pack/presentation/BUILD_ID.
+wheel: pack/aconsole-0.2.11-py3-none-any.whl
+wheel sha256: 5ac2b08afb2619a4d92f73a0a8c9f2992f728462a35bfd57f0b410ab1e252b5a
+bundle: pack/presentation (index.html, assets/index-CEli0uGo.css,
+        assets/index-CPI0DLvH.js)
+bundle sha256: 8549e95994fdf6297f9dac7dd1e9e73a307c2c3ea188fe4c82faec1ebb782ef2
+build id: f68556ef433a375d6b384301cd1038b1aa8d0f2f24a025f6ba0489411e93bffa
+build id is shared by pack/BUILD_ID and pack/presentation/BUILD_ID; all lines of
+pack/SHA256SUMS were rechecked by the smoke test.
 
 gate command matrix
 1) bash scripts/ci.sh
-   exit: 1
-   passed: asyncio-preflight, GIL probe, ruff, basedpyright, lint-imports
-   failed: granularity on the pre-existing repository baseline
-   The first failure is scripts/check_granularity.py: existing large modules
-   and cast usages from earlier gates (rpc_router.py, code_index_store.py,
-   plan_uow.py, canvas_exporter.py, vault_*.py, rust/typescript/csharp parsers,
-   and others). This is the known baseline in WARNING.md, not a G10 finding.
-   CI stops before tsc and pytest; those sections are recorded below.
-
-2) manual continuation of ci.sh
-   python scripts/check_no_js.py
    exit: 0
-   python scripts/check_no_raw_sql.py
-   exit: 1, the same five pre-existing files listed in WARNING.md
-   tsc --noEmit --strict --project src/presentation/client/tsconfig.json
-   exit: 0
-   env PYTHON_GIL=1 python -m pytest <four SQLCipher settings tests>
-   exit: 0, 9 passed
-   env PYTHON_GIL=0 python -m pytest --parallel-threads=auto <CI ignores>
-   exit: 139, segfault in G7 acceptance
-   Fatal Python error: Segmentation fault while GIL was disabled
-   current thread:
-     infrastructure/index/rust_symbol_parser.py:157 _visit
-     infrastructure/index/rust_symbol_parser.py:144 collect
-     infrastructure/index/rust_symbol_parser.py:93 parse_rust
-     tests/acceptance/g7/test_i04.py:110
-       test_grouped_self_and_glob_are_distinct_references
-   crash log: .project/docs/plan/evidence/g10-free-threaded-crash.txt
-   This is a candidate failure in the free-threaded parallel profile; the
-   same G7 file passes in the normal serial run and in the isolated G7 release
-   test. It must be fixed before G10 can close.
+   passed: asyncio-preflight, free-threaded GIL probe, ruff, basedpyright
+           (0 errors), lint-imports (3 contracts kept), granularity with
+           scripts/granularity-baseline.txt, no-raw-sql, no-js,
+           tsc --noEmit --strict, pytest-free-threaded (853 passed),
+           pytest-sqlcipher (9 passed), release G1 (5 passed),
+           client tests (24 files, 140 passed), client e2e (3 passed),
+           build (wheel, bundle, build id, SHA256SUMS), release gates G0-G10.
 
-3) bash scripts/build.sh
-   exit: 0
-   output: wheel aconsole 0.2.0; vite build; build id and checksums
-   build_id=8850c3224386c64ef11de22b6d0696929628d802e48edcb6130012a23447efcd
-
-4) env PYTHON_GIL=1 python -m pytest tests/acceptance tests/release -q
-   exit: 1
-   collected: 714
-   result: 712 passed, 2 failed
-   failures are the known G1 process-contamination pair from WARNING.md:
-     tests/release/test_g1_kernel.py::test_gil_is_disabled_for_the_kernel_gate
-     tests/release/test_g1_kernel.py::test_e0_starts_without_project_and_creates_no_e1_e3_resources
-   tests/release/test_release_smoke.py::test_g10_release_smoke passed in this
-   run and also in the isolated evidence run below.
-
-5) cd src/presentation/client && npm run test
-   exit: 0
-   23 files passed, 135 tests passed
-
-6) cd src/presentation/client && G10_E2E_REPORT=... npm run test:e2e
-   exit: 0
-   3 tests passed in 10.6 s (chromium)
-   report: .project/docs/plan/evidence/g10-e2e.json
-   covered: real WebSocket snapshot/hello/catchup, stale-cursor resync and
-   reconnect, five work panels and keyboard return to terminal, approval
-   500 ms arming/focus/geometry/card replacement, PNG receipt and refusal,
-   and the five panel renderers.
-
-7) isolated release gates on the same candidate
-   G0 exit 0: 1 passed
-   G1 exit 0: 5 passed (PYTHON_GIL=0)
-   G2 exit 0: 1 passed
-   G3 exit 0: 1 passed
-   G4 exit 0: 2 passed
-   G5 exit 0: 1 passed
-   G6 exit 0: 1 passed
-   G7 exit 0: 1 passed
-   G8 exit 0: 1 passed
-   G9 exit 0: 1 passed
-
-8) G10 smoke
+2) G10 smoke, isolated evidence run
    command:
-     G10_EVIDENCE_DIR=/tmp/opencode/g10-final \
-     env PYTHON_GIL=1 python -m pytest tests/release/test_release_smoke.py -q -o addopts=''
-   exit: 0, 1 passed in 11.02 s
-   provenance: .project/docs/plan/evidence/g10-provenance.json
-   installed wheel imports from a fresh venv outside the checkout: all seven
-   packages and version 0.2.0.
+     G10_EVIDENCE_DIR=/tmp/opencode/g10-0.2.11 PYTHON_GIL=1 \
+     python -m pytest tests/release/test_release_smoke.py -q -o addopts=''
+   exit: 0, 1 passed in 20.75 s
+   installed the wheel into a fresh venv outside the checkout; all seven
+   packages import from site-packages and report version 0.2.11.
    installed aconsoled: /health ready, HTTP index and both assets match the
    bundle, /build.json has the same build id, SIGTERM exit 0, port released.
    installed bundle in Chromium: connection Ready, one session, terminal,
@@ -123,33 +57,54 @@ gate command matrix
    scoped diff read -> real WS resync/reconnect cursor 7 -> snapshot 9 ->
    catchup 9 -> resources released.
 
-11 gate statuses
-G0  PASS*   release baseline test and static checks pass; ci.sh is blocked by
-            the pre-existing granularity/raw-SQL baseline documented above.
-G1  PASS*   isolated G1 has 5 passed with PYTHON_GIL=0; the combined pytest
-            command fails only by the documented process contamination.
-G2  PASS    isolated release gate 1 passed
+3) isolated release gates on the same candidate
+   G0 exit 0: 1 passed
+   G1 exit 0: 5 passed (PYTHON_GIL=0)
+   G2 exit 0: 1 passed (state revision 0011 is covered)
+   G3 exit 0: 1 passed
+   G4 exit 0: 2 passed
+   G5 exit 0: 1 passed
+   G6 exit 0: 1 passed
+   G7 exit 0: 1 passed
+   G8 exit 0: 1 passed
+   G9 exit 0: 1 passed
+   G10 exit 0: 1 passed (tests/release/test_release_smoke.py)
+
+gate statuses
+G0  PASS    release baseline test and static checks pass
+G1  PASS    isolated G1 has 5 passed with PYTHON_GIL=0
+G2  PASS    isolated release gate 1 passed; migration 0011 is in the chain
 G3  PASS    isolated release gate 1 passed
 G4  PASS    isolated release gate 2 passed
 G5  PASS    isolated release gate 1 passed
 G6  PASS    isolated release gate 1 passed
-G7  PASS*   serial acceptance and isolated release gate pass; the mandatory
-            free-threaded parallel run segfaults in rust_symbol_parser.
+G7  PASS    isolated release gate 1 passed; parallel free-threaded pytest
+            passed 853 tests, the former rust parser segfault did not recur
 G8  PASS    isolated release gate 1 passed
 G9  PASS    isolated release gate 1 passed
-G10 OPEN    product packaging, installed daemon, installed browser, smoke
-            route and Playwright e2e pass on one build id; the gate stays open
-            because bash scripts/ci.sh exits 1 on the known baseline and the
-            free-threaded parallel pytest profile exits 139.
+G10 PASS    packaging, installed daemon, installed browser, smoke route and
+            Playwright e2e pass on one build id; scripts/ci.sh exits 0
 
-missing / blocking results for closure
-1. Free-threaded parallel pytest segfault (G7 rust parser) must be fixed or
-   proven to be a broken environment with a replacement run.
-2. ci.sh granularity and no-raw-SQL baseline must be resolved or explicitly
-   accepted by the release owner; the current WARNING.md documents the red
-   baseline but does not make the CI command green.
-3. The combined pytest command retains the two known G1 process-contamination
-   failures. They are green when G1 is run in its own process.
+0.2.11 checks covered by this report
+- project switch publishes the new project before the old one is released;
+  ProjectReleases survives a lost browser connection and shutdown waits for it
+- repeated session.create after deletion is refused with session_deleted
+- the session agent profile is stored in work_sessions.profile_id (state 0011)
+  in the same transaction as the session row
+- a failed session.created publication is announced by the replay
+- an approval delivery failure, cancellation or 15 s hang still finishes the
+  request; before the deadline the card stays open for another try
+- run.sh --restart sends SIGTERM, waits up to ACONSOLE_STOP_TIMEOUT and uses
+  SIGKILL only if the daemon misses the deadline
+
+history
+The 0.2.0 report recorded an OPEN gate because ci.sh stopped on the
+pre-existing granularity/raw-SQL baseline and the parallel free-threaded
+pytest profile segfaulted in rust_symbol_parser._visit. Both were resolved
+before 0.2.10: CI compares granularity with the explicit baseline file and
+no-raw-SQL passes on the current tree; the tree-sitter walk is serialized by
+parse_lock. The old crash log remains at
+.project/docs/plan/evidence/g10-free-threaded-crash.txt.
 
 evidence paths
 .project/docs/plan/evidence/g10.txt

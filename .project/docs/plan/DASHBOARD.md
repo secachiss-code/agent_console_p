@@ -3,7 +3,7 @@
 Снимок генерируется из vertices.tsv и журнала progress.jsonl.
 Базовый CI ядра уже прошёл. В дашборде учитываются работы по релизному плану.
 
-Готово **167 / 167** карточек, **10 / 11** ворот.
+Готово **167 / 167** карточек, **11 / 11** ворот.
 
 Сумма оценок правок **1815 мин**. Нижняя оценка критического пути **315 мин** без ожидания, тестов и внешних прогонов.
 
@@ -21,7 +21,7 @@
 | [G7](../04_TEST_DESIGN.md#g7) | 14/14 | done | — |
 | [G8](../04_TEST_DESIGN.md#g8) | 12/12 | done | — |
 | [G9](../04_TEST_DESIGN.md#g9) | 16/16 | done | — |
-| [G10](../04_TEST_DESIGN.md#g10) | 30/30 | failed | — |
+| [G10](../04_TEST_DESIGN.md#g10) | 30/30 | done | — |
 
 | Слой | Вершина | Задача | Статус | Ждёт | Последнее доказательство |
 |---:|---|---|---|---|---|
@@ -202,4 +202,4 @@
 | 23 | [B05](G10.md#b05) | Завершить ресурсы в обратном порядке | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g10/test_b05.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
 | 24 | [B08](G10.md#b08) | Привязать существующий клиент к стартовому snapshot | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 src/presentation/client/tests/g10/B08.test.ts: vitest client-tests 135 passed (ci.sh 2026-12-09) |
 | 25 | [B06](G10.md#b06) | Собрать дистрибутив из чистого дерева | done | — | 2026-12-09T20:23:11Z claude-opus-5.5 tests/acceptance/g10/test_b06.py: проверка 2026-12-09 на 236a2bc: pytest-free-threaded 738 passed, pytest-sqlcipher 9 passed, release G1 5 passed, release G0, G2–G9 passed |
-| 26 | [G10](../04_TEST_DESIGN.md#g10) | Прогон ворот | failed | — | 2026-12-09T20:23:11Z claude-opus-5.5 G10 не закрыт: в установленном клиенте нет маршрута approval → Gate Blast → откат (CHANGELOG 0.2.1); client-e2e и browser smoke требуют Chromium Playwright, которого нет в среде проверки; остальные ворота G0–G9 на 236a2bc проходят |
+| 26 | [G10](../04_TEST_DESIGN.md#g10) | Прогон ворот | done | — | 2026-12-12T18:44:00Z deepseek-v4.1-flash scripts/ci.sh exit 0 на 0.2.11 (22759ee): pytest-free-threaded 853 passed, pytest-sqlcipher 9 passed, release G1 5 passed, client 140 passed, e2e 3 passed, build id f68556e, release gates G0–G10 и smoke passed; CHANGELOG 0.2.11 |

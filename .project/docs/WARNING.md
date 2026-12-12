@@ -1,6 +1,13 @@
 # WARNING
 
-## Состояние на 0.2.3
+## Состояние на 0.2.14
+
+- `scripts/ci.sh` проходит целиком: asyncio-preflight, GIL, ruff, basedpyright, import-linter, гранулярность по baseline, запрет сырого SQL, запрет JS, `tsc --noEmit --strict`, pytest без GIL (911), SQLCipher (9), release G1 (5), клиентские тесты (148), e2e (6), сборка, стартовые пакеты в песочнице, e2e собранного кандидата и релизные ворота G0–G10.
+- `check_granularity.py` с [baseline](../../aconsole_prototype/scripts/granularity-baseline.txt) зелёный. Без baseline он показывает накопленный долг; таблица ниже — срез 0.2.3 и остаётся ориентиром.
+- `check_no_raw_sql.py` на текущем дереве зелёный. Раздел T10 ниже — историческое свидетельство той ревизии.
+- Полный pytest в одном процессе сохраняет известное загрязнение release G1; CI запускает G1 отдельным процессом и в профиле без GIL.
+
+## Исторический срез 0.2.3
 
 Ниже сохранены результаты исходной ревизии 0.2.0. Изменения 0.2.1–0.2.3 перечислены в [истории изменений](../CHANGELOG.md).
 
@@ -12,7 +19,7 @@
 
 ## Большие модули
 
-`scripts/check_granularity.py` в репозитории остаётся красным на уже существующих файлах. Проверка общая для `src/`, поэтому её статус не относится к отдельной карточке. T04 (`read_app_snapshot.py`, `snapshot_dto.py`, `test_t04.py`) в нарушения не попадает.
+`scripts/check_granularity.py` без `--baseline` остаётся красным на уже существующих файлах; CI сравнивает вывод с baseline и проходит. Проверка общая для `src/`, поэтому её статус не относится к отдельной карточке. T04 (`read_app_snapshot.py`, `snapshot_dto.py`, `test_t04.py`) в нарушения не попадает.
 
 | Файл | Нарушение |
 |---|---|
@@ -51,7 +58,7 @@ python scripts/check_granularity.py 2>&1 \
   || true
 ```
 
-`check_no_raw_sql.py` тоже сканирует весь `src/` и в общем baseline уже красный на посторонних файлах: `application/use_cases/route_model_profile.py`, `application/use_cases/schedule_ready_node.py`, `infrastructure/agents/cursor_event_dto.py`, `infrastructure/agents/cursor_screen.py` и `infrastructure/git/trusted_git_runner.py`. В файлах T10 замечаний нет: SQL вынесен в `infrastructure/persistence/approval_rule_sql.py`, который скрипт пропускает по пути `persistence`. Для приёмки карточки вывод обеих проверок фильтруют по файлам T10; общий `exit 1` остаётся из-за существующего baseline. Это же ограничение зафиксировано в `.project/docs/plan/evidence/t10.txt`.
+`check_no_raw_sql.py` тоже сканирует весь `src/`; на ревизии T10 общий baseline был красным на посторонних файлах: `application/use_cases/route_model_profile.py`, `application/use_cases/schedule_ready_node.py`, `infrastructure/agents/cursor_event_dto.py`, `infrastructure/agents/cursor_screen.py` и `infrastructure/git/trusted_git_runner.py`. В файлах T10 замечаний нет: SQL вынесен в `infrastructure/persistence/approval_rule_sql.py`, который скрипт пропускает по пути `persistence`. Для приёмки карточки вывод обеих проверок фильтруют по файлам T10; на ревизии T10 общий `exit 1` оставался из-за посторонних файлов. Начиная с 0.2.10 проверка проходит целиком, в том числе на 0.2.14. Это ограничение зафиксировано в `.project/docs/plan/evidence/t10.txt`.
 
 ## B05: SIGTERM, гранулярность и общий pytest
 

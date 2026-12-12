@@ -4,7 +4,7 @@
 
 ## Реализация 0.2.x
 
-[Архитектура, аудит, DAG-H и тест-дизайн](docs/00_INDEX.md) · [Дашборд](docs/plan/DASHBOARD.md) · [Предупреждения](docs/WARNING.md) · [История изменений](CHANGELOG.md).
+[Архитектура, аудит, DAG-H и тест-дизайн](docs/00_INDEX.md) · [Живое состояние и расширения](docs/10_PROJECT_STATE.md) · [Дашборд](docs/plan/DASHBOARD.md) · [Предупреждения](docs/WARNING.md) · [История изменений](CHANGELOG.md).
 
 ## Как работать агенту
 
@@ -16,9 +16,9 @@
 |---|---|
 | `.project/` | Контейнер работы: этот индекс, инструкция агенту `PROJECT.md`, полное описание, досье версий, реестр `docs/` |
 | `aconsole_prototype/` | Приложение: исходники, тесты, скрипты, `pyproject.toml`, собранные пакеты |
-| `data/` | Базы прототипа. Состав — в разделе «Базы» |
+| `data/` | Базы прототипа и установленные расширения. Состав — в разделах «Базы» и «Расширения» |
 | `LICENSE.md` | Лицензия |
-| `run.sh` | Запуск демона из корня: `PYTHON_GIL=0`, `ACONSOLE_*`, `--restart` |
+| `run.sh` | Запуск демона из корня: `PYTHON_GIL=0`, `ACONSOLE_*`; `--restart` шлёт SIGTERM, ждёт `ACONSOLE_STOP_TIMEOUT` и только затем SIGKILL |
 | `.venv/` | Локальное окружение CPython 3.15t. В git не входит |
 | `.gitignore` | В том числе кэши инструментов и содержимое `aconsole_prototype/pack/` |
 
@@ -30,11 +30,16 @@
 
 | Путь | Контур |
 |---|---|
-| `data/settings.db` | Контур 1, SQLCipher, E0: настройки, реестр проектов, профили агентов, квоты |
-| `data/projects/<id>/state.db` | Контур 2, SQLite WAL, E1: сессии, H-DAG, квитанции, граф кода, база знаний |
+| `data/settings.db` | Контур 1, SQLCipher, E0: настройки, реестр проектов, профили агентов, квоты, установленные расширения и включённые проверки |
+| `data/projects/<id>/state.db` | Контур 2, SQLite WAL, E1: сессии, H-DAG, квитанции, граф кода, база знаний, ревизии, запуски и отчёты анализа |
+| `data/extensions/` | Рабочий каталог расширений E0: `packages/<sha256>`, кеш TUF-каталога и helper песочницы. Создаётся демоном, в git не входит |
 | `$XDG_RUNTIME_DIR/aconsole/cache.db` | Контур 3, tmpfs, потолок 64 МиБ: AST-скелеты, кэш линтеров и ворот. На диск `data/` не пишется |
 
 Базы проектов создаются при первом открытии проекта из веб-клиента или через `ACONSOLE_PROJECT_ROOT`.
+
+## Расширения
+
+Исходники стартовых пакетов — `aconsole_prototype/extensions/`. Пакеты собирает `aconsole_prototype/scripts/build_extensions.py`, каталог подписывает `extension_catalog.py`; устройство, протокол и хранение — [docs/10_PROJECT_STATE.md](docs/10_PROJECT_STATE.md).
 
 ## Приложение
 
@@ -43,19 +48,24 @@
 | Путь | Что там | Откуда требование |
 |---|---|---|
 | `aconsole_prototype/src/core/` | Shared Kernel: ошибки AIP-193, IdGenerator, PathSanitizer, JsonSerializer | ARCH-01, FGate 1+6 |
-| `aconsole_prototype/src/domain/` | Чистый домен: 5 автоматов, H-DAG, политики, ActionableFinding | ARCH-02, ARCH-04, FGate 1+6 |
-| `aconsole_prototype/src/application/` | Порты inbound/outbound, каталог сценариев | FGate 1+6, стиль MediatR |
-| `aconsole_prototype/src/infrastructure/` | Реализации портов: `agents`, `ast`, `git`, `index`, `persistence`, `pty`, `research`, `runtime`, `security`, `vault` | ARCH-03 |
-| `aconsole_prototype/src/contracts/` | Схемы msgspec, каталоги RPC и MCP, источник генерации TypeScript | CTR-01…CTR-05 |
-| `aconsole_prototype/src/bootstrap/` | Composition root и эшелоны E0–E3 | ARCH-05 |
+| `aconsole_prototype/src/domain/` | Чистый домен: 5 автоматов, H-DAG, политики разрешений и квот, ActionableFinding | ARCH-02, ARCH-04, FGate 1+6 |
+| `aconsole_prototype/src/application/` | Порты inbound/outbound, сценарии, управление расширениями, чтение состояния и подготовка контекста (`context/`) | FGate 1+6, стиль MediatR, CHANGELOG 0.2.14 |
+| `aconsole_prototype/src/infrastructure/` | Реализации портов: `agents`, `ast`, `attachments`, `extensions`, `git`, `index`, `persistence`, `pty`, `quality`, `research`, `runtime`, `security`, `vault` | ARCH-03 |
+| `aconsole_prototype/src/contracts/` | Схемы msgspec, каталоги RPC и MCP, DTO анализа и расширений, источник генерации TypeScript | CTR-01…CTR-05 |
+| `aconsole_prototype/src/bootstrap/` | Composition root, эшелоны E0–E3, службы расширений, анализ проекта, доступ CLI и фоновое закрытие проектов | ARCH-05, CHANGELOG 0.2.14 |
 | `aconsole_prototype/src/presentation/interfaces/` | Контракты MVP: IViewChannel, IPresenter, IMcpTool, IEventRing | FGate 1+6, Note UI |
-| `aconsole_prototype/src/presentation/client/` | Passive View: Vite, strict TypeScript, xterm.js | Note UI, Gate 10 |
-| `aconsole_prototype/tests/unit/` | Модульные тесты слоёв core, domain, contracts, bootstrap | Gate 0, Gate 1+6 |
+| `aconsole_prototype/src/presentation/transport/` | WebSocket, RPC, PTY-мультиплексор и приём hook-событий | CTR-01, FGate 3+9, Gate 9 |
+| `aconsole_prototype/src/presentation/mcp/` | Lean MCP и фильтрация инструментов по режиму | FGate 8, Gate 8 |
+| `aconsole_prototype/src/presentation/client/` | Passive View: Vite, strict TypeScript, xterm.js, диагностика и расширения | Note UI, Gate 10, CHANGELOG 0.2.14 |
+| `aconsole_prototype/extensions/` | Исходники стартовых пакетов Ruff и профилировщика Python | CHANGELOG 0.2.14 |
+| `aconsole_prototype/tests/unit/` | Модульные тесты слоёв core, domain, contracts, bootstrap, infrastructure, включая анализ и запуск расширений | Gate 0, Gate 1+6, CHANGELOG 0.2.14 |
 | `aconsole_prototype/scripts/ci.sh` | Прогон CI в формате журнала GitHub Actions | FGate 1+6, пункт F1-10 в `description.html` |
 | `aconsole_prototype/scripts/check.sh` | Тот же прогон и запись `.project/docs/iterations/ITER-F1.md` | F1-10 |
 | `aconsole_prototype/scripts/build.sh` | Wheel и сборка клиента в `pack/` | каталог `pack/` |
+| `aconsole_prototype/scripts/build_extensions.py` | ZIP-пакеты стартовых анализаторов в `pack/extensions/` | CHANGELOG 0.2.14 |
+| `aconsole_prototype/scripts/extension_catalog.py` | Ключи, сборка и подпись TUF-каталога, продление метаданных | `docs/10_PROJECT_STATE.md` |
 | `aconsole_prototype/scripts/clear_cache.py` | Снятие кэша инструментов вручную | — |
-| `aconsole_prototype/pack/` | Собранные пакеты. В git остаётся только `.gitkeep` | — |
+| `aconsole_prototype/pack/` | Wheel, статика клиента и ZIP-пакеты расширений. В git остаётся только `.gitkeep` | — |
 | `aconsole_prototype/pyproject.toml` | Пакет `aconsole`, зависимости, ruff, basedpyright, pytest, import-linter, сборка wheel | — |
 | `aconsole_prototype/main.py` | Запуск демона через `bootstrap.daemon.main` | — |
 

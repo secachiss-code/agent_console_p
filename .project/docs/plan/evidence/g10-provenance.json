@@ -1,14 +1,14 @@
 {
   "artifacts": {
-    "build_id": "8850c3224386c64ef11de22b6d0696929628d802e48edcb6130012a23447efcd",
-    "presentation_sha256": "a080384a9bd82f9105adb6410a34b5705a3fa1b5c8a55164d03f0203a8b0bf95",
+    "build_id": "f68556ef433a375d6b384301cd1038b1aa8d0f2f24a025f6ba0489411e93bffa",
+    "presentation_sha256": "8549e95994fdf6297f9dac7dd1e9e73a307c2c3ea188fe4c82faec1ebb782ef2",
     "sha256sums": "/run/host/home/sas/Projects/sp_aconsole_prototype/aconsole_prototype/pack/SHA256SUMS",
-    "version": "0.2.0",
-    "wheel": "aconsole-0.2.0-py3-none-any.whl",
-    "wheel_sha256": "c3bd0ab1613bf559cf39cff8d8780a062ff635434a2bb507f158ed1a791495ec"
+    "version": "0.2.11",
+    "wheel": "aconsole-0.2.11-py3-none-any.whl",
+    "wheel_sha256": "5ac2b08afb2619a4d92f73a0a8c9f2992f728462a35bfd57f0b410ab1e252b5a"
   },
   "browser": {
-    "build_id": "8850c3224386c64ef11de22b6d0696929628d802e48edcb6130012a23447efcd",
+    "build_id": "f68556ef433a375d6b384301cd1038b1aa8d0f2f24a025f6ba0489411e93bffa",
     "connection": "Ready",
     "errors": [],
     "panels": [
@@ -22,13 +22,13 @@
     "sessions": 1
   },
   "candidate": {
-    "build_id": "8850c3224386c64ef11de22b6d0696929628d802e48edcb6130012a23447efcd",
+    "build_id": "f68556ef433a375d6b384301cd1038b1aa8d0f2f24a025f6ba0489411e93bffa",
     "cwd": "/run/host/home/sas/Projects/sp_aconsole_prototype/aconsole_prototype",
-    "git_head": "b0bf5c8deb670d074e179d93644651bc9b16d325",
-    "git_tree": "c644f0cb972fc7cf7821255cb33658a2e08c3131"
+    "git_head": "22759ee5f8de38f7fd73932e511ef93ac1dd5432",
+    "git_tree": "b9ee04c5120b31950b20218cfdbae56023ec1810"
   },
   "daemon": {
-    "build_id": "8850c3224386c64ef11de22b6d0696929628d802e48edcb6130012a23447efcd",
+    "build_id": "f68556ef433a375d6b384301cd1038b1aa8d0f2f24a025f6ba0489411e93bffa",
     "entrypoint": "aconsoled",
     "exit_code": 0,
     "health": "ok",
@@ -49,15 +49,15 @@
   "gate": "G10",
   "installed": {
     "packages": {
-      "application": "/tmp/pytest-of-sas/pytest-16/test_g10_release_smoke0/runtime/venv/lib/python3.15t/site-packages/application/__init__.py",
-      "bootstrap": "/tmp/pytest-of-sas/pytest-16/test_g10_release_smoke0/runtime/venv/lib/python3.15t/site-packages/bootstrap/__init__.py",
-      "contracts": "/tmp/pytest-of-sas/pytest-16/test_g10_release_smoke0/runtime/venv/lib/python3.15t/site-packages/contracts/__init__.py",
-      "core": "/tmp/pytest-of-sas/pytest-16/test_g10_release_smoke0/runtime/venv/lib/python3.15t/site-packages/core/__init__.py",
-      "domain": "/tmp/pytest-of-sas/pytest-16/test_g10_release_smoke0/runtime/venv/lib/python3.15t/site-packages/domain/__init__.py",
-      "infrastructure": "/tmp/pytest-of-sas/pytest-16/test_g10_release_smoke0/runtime/venv/lib/python3.15t/site-packages/infrastructure/__init__.py",
-      "presentation": "/tmp/pytest-of-sas/pytest-16/test_g10_release_smoke0/runtime/venv/lib/python3.15t/site-packages/presentation/__init__.py"
+      "application": "/tmp/pytest-of-sas/pytest-117/test_g10_release_smoke0/runtime/venv/lib/python3.15t/site-packages/application/__init__.py",
+      "bootstrap": "/tmp/pytest-of-sas/pytest-117/test_g10_release_smoke0/runtime/venv/lib/python3.15t/site-packages/bootstrap/__init__.py",
+      "contracts": "/tmp/pytest-of-sas/pytest-117/test_g10_release_smoke0/runtime/venv/lib/python3.15t/site-packages/contracts/__init__.py",
+      "core": "/tmp/pytest-of-sas/pytest-117/test_g10_release_smoke0/runtime/venv/lib/python3.15t/site-packages/core/__init__.py",
+      "domain": "/tmp/pytest-of-sas/pytest-117/test_g10_release_smoke0/runtime/venv/lib/python3.15t/site-packages/domain/__init__.py",
+      "infrastructure": "/tmp/pytest-of-sas/pytest-117/test_g10_release_smoke0/runtime/venv/lib/python3.15t/site-packages/infrastructure/__init__.py",
+      "presentation": "/tmp/pytest-of-sas/pytest-117/test_g10_release_smoke0/runtime/venv/lib/python3.15t/site-packages/presentation/__init__.py"
     },
-    "version": "0.2.0"
+    "version": "0.2.11"
   },
   "journey": {
     "approval": {
@@ -67,8 +67,8 @@
       "status": "approved"
     },
     "checkpoint_diff": {
-      "checkpoint_oid": "6b22c4e1457a3c2b5aebf8689656a5c52d69744b",
-      "checkpoint_ref": "refs/aconsole/checkpoints/01a256b32e22722a8327c62d9e0b7bae",
+      "checkpoint_oid": "eb6701f42a201535a714c891bb36a8ecfcbf4c23",
+      "checkpoint_ref": "refs/aconsole/checkpoints/01a26b91d25470458b95bd96f0d32226",
       "diff_bytes": 131,
       "diff_path": "reports/checkpoint.diff"
     },
@@ -77,9 +77,9 @@
       "attempt_status": "passed",
       "exit_code": 0,
       "job_id": "job_1",
-      "receipt_id": "rcp_01a256b32e1a70ff8380a7974e5eafd8",
+      "receipt_id": "rcp_01a26b91d24b72ebb1bfa2345a65c5a2",
       "status": "passed",
-      "verified_oid": "8bea67cc7769488e860ba26a112b827d011810a7"
+      "verified_oid": "e9eb810ff5402c606ce689532f5f328d403e14cf"
     },
     "plan": {
       "attempts_used": 1,
@@ -89,13 +89,13 @@
       "fence": 1,
       "l2_seq": 1,
       "l2_step": "spec",
-      "node_id": "nod_01a256b32e09732d9d417d3c81e08f22",
+      "node_id": "nod_01a26b91d23874ac804b59fa07f99d35",
       "phase": "frozen",
       "plan_id": "pln_g10_smoke"
     },
     "project": {
       "id": "prj_g10_smoke",
-      "root": "/tmp/pytest-of-sas/pytest-16/test_g10_release_smoke0/journey/project"
+      "root": "/tmp/pytest-of-sas/pytest-117/test_g10_release_smoke0/journey/project"
     },
     "pty": {
       "bytes": 36,
@@ -115,7 +115,7 @@
       ]
     },
     "session": {
-      "id": "ses_01a256b32d0871e7ab91cca8695049be",
+      "id": "ses_01a26b91d120719391f3917ac51babc0",
       "status": "active"
     },
     "stop": {
