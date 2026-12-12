@@ -17,8 +17,9 @@
  * An absent response or a row with no counters is an explicit empty state,
  * never an invented 0% cache share. The cache read percentage is taken from
  * the server when present, otherwise it follows the D16 rule
- * `cache_read / fresh_input * 100`; a zero denominator has no share and is
- * shown as an em dash.
+ * `cache_read / total_input * 100`, where the total includes cache reads and
+ * writes; a zero denominator has no share and is shown as an em dash. A zero
+ * row marked `confirmed` comes from a source that was read and is shown as 0.
  */
 
 export const USAGE_DIMENSIONS = [
@@ -1051,8 +1052,8 @@ function normalizeUsage(
   const derivedTotal = totalInputTokens + totalOutputTokens;
   const cacheReadPct = cachePct.present
     ? cachePct.value
-    : freshInputTokens > 0
-      ? round2(cacheReadTokens * 100 / freshInputTokens)
+    : totalInputTokens > 0
+      ? round2(cacheReadTokens * 100 / totalInputTokens)
       : null;
 
   const explicitEmpty =
@@ -1113,7 +1114,7 @@ function normalizeUsage(
     mcpBytes: mcpBytes.value ?? 0,
     costUsdEst: cost.value,
     cacheReadPct,
-    empty: explicitEmpty || !hasData,
+    empty: explicitEmpty || (!hasData && record["confirmed"] !== true),
     stale,
   };
 }

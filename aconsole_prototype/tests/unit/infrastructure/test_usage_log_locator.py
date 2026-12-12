@@ -1,45 +1,35 @@
 from __future__ import annotations
 
-import json
-import os
-import time
 from pathlib import Path
 
 import pytest
 
-from infrastructure.agents.usage_log_locator import codex_rollout, daemon_path
-from infrastructure.pty.local_pty_launch import LocalPtyLaunch
+from infrastructure.agents.usage_log_dto import UsageLogKind, UsageSource
+from infrastructure.agents.usage_log_locator import daemon_path, log_path
+from infrastructure.agents.usage_source_error import UsageSourceError
 
 
-def _rollout(home: Path, name: str, cwd: str, created: str) -> Path:
-    folder = home / ".codex" / "sessions" / "2026" / "12" / "09"
-    folder.mkdir(parents=True, exist_ok=True)
-    path = folder / f"rollout-{name}.jsonl"
-    meta = {"type": "session_meta", "payload": {"id": name, "cwd": cwd, "timestamp": created}}
-    _ = path.write_text(json.dumps(meta) + "\n", encoding="utf-8")
-    return path
+def _codex(home: Path, ident: str, path: str | None = None) -> UsageSource:
+    return UsageSource(kind=UsageLogKind.CODEX_ROLLOUT, provider_session_id=ident,
+                       session_id="ses", path=path, executable=str(home / "bin" / "codex"))
 
 
 @pytest.mark.thread_unsafe
-def test_rollout_is_matched_by_project_cwd_and_start_time(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_rollout_is_found_by_its_exact_id(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     home = tmp_path / ".containers" / "containers" / "agent-codex"
-    executable = home / "bin" / "codex"
-    project = tmp_path / "project"
-    project.mkdir()
+    folder = home / ".codex" / "sessions" / "2026" / "12" / "09"
+    folder.mkdir(parents=True)
     monkeypatch.delenv("CODEX_HOME", raising=False)
-    now = time.time()
-    created = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
-    old = _rollout(home, "old", str(project), "2026-01-01T00:00:00Z")
-    other = _rollout(home, "other", "/elsewhere", created)
-    mine = _rollout(home, "mine", str(project), created)
-    os.utime(old, (now - 3600, now - 3600))
-    launch = LocalPtyLaunch(project, executable)
+    # Two launches of the same second in one folder: only the id tells them apart.
+    logs = {ident: folder / f"rollout-2026-12-09T10-00-00-{ident}.jsonl" for ident in ("a1", "b2")}
+    for log in logs.values():
+        _ = log.write_text("{}\n", encoding="utf-8")
 
-    assert codex_rollout(launch, now, frozenset()) == str(mine)
-    assert codex_rollout(launch, now, frozenset({str(mine)})) is None
-    assert str(other) != str(mine)
+    assert log_path(_codex(home, "a1")) == logs["a1"]
+    assert log_path(_codex(home, "b2", str(logs["b2"]))) == logs["b2"]
+    with pytest.raises(UsageSourceError) as caught:
+        _ = log_path(_codex(home, "c3"))
+    assert caught.value.missing
 
 
 def test_host_paths_are_seen_under_run_host() -> None:

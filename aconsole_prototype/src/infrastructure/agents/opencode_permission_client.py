@@ -63,12 +63,12 @@ class OpenCodePermissions:
 
     def reachable(self, directory: str) -> bool:
         query = urllib.parse.urlencode({"location[directory]": directory})
-        return isinstance(self._request("GET", f"/api/permission/request?{query}"), dict)
+        return isinstance(self.request("GET", f"/api/permission/request?{query}"), dict)
 
     def pending(self, directory: str) -> list[dict[str, JsonValue]] | None:
         """Open requests of ``directory``; ``None`` when the server gave no valid list."""
         query = urllib.parse.urlencode({"location[directory]": directory})
-        document = self._request("GET", f"/api/permission/request?{query}")
+        document = self.request("GET", f"/api/permission/request?{query}")
         data = document.get("data") if isinstance(document, dict) else None
         return [item for item in data if isinstance(item, dict)] if isinstance(data, list) \
             else None
@@ -78,9 +78,9 @@ class OpenCodePermissions:
                 f"{urllib.parse.quote(request_id)}/reply")
         body: JsonValue = {"decision": decision, "message": message} if message \
             else {"decision": decision}
-        return self._request("POST", path, body) is not None
+        return self.request("POST", path, body) is not None
 
-    def _request(self, method: str, path: str, body: JsonValue = None) -> JsonValue | None:
+    def request(self, method: str, path: str, body: JsonValue = None) -> JsonValue | None:
         for attempt in range(2):
             if self._files and (not self._url or attempt):
                 self._load()

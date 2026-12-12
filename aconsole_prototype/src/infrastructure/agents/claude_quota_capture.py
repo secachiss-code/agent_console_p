@@ -14,6 +14,8 @@ from contracts.cli_limits_dto import CliQuotaWindow
 from infrastructure.agents.usage_log_locator import daemon_path
 from infrastructure.pty.local_pty_launch import LocalPtyLaunch
 
+_SESSION = msgspec.json.Decoder(dict[str, str | None])
+
 
 @final
 class ClaudeQuotaCapture:
@@ -36,15 +38,18 @@ class ClaudeQuotaCapture:
         except (OSError, msgspec.DecodeError):
             return ()
 
-    def transcript(self) -> str | None:
-        """Return the transcript path reported by the statusline, in the daemon's view."""
-        try:
-            raw = msgspec.json.decode(self._file.with_name("session.json").read_bytes(),
-                                      type=dict[str, str | None])
-        except (OSError, msgspec.DecodeError):
-            return None
-        path = raw.get("transcript_path")
-        return str(daemon_path(path, on_host=self._on_host)) if path else None
+    def sessions(self) -> tuple[tuple[str, str], ...]:
+        """Every session this CLI reported: its id and transcript in the daemon's view."""
+        found: list[tuple[str, str]] = []
+        for file in sorted(self._file.parent.glob("session-*.json")):
+            try:
+                raw = _SESSION.decode(file.read_bytes())
+            except (OSError, msgspec.DecodeError):
+                continue
+            ident, path = raw.get("session_id"), raw.get("transcript_path")
+            if ident and path:
+                found.append((ident, str(daemon_path(path, on_host=self._on_host))))
+        return tuple(found)
 
     def close(self) -> None:
         self._directory.cleanup()

@@ -6,6 +6,7 @@ launch token, and prints the CLI's decision document. A daemon that cannot be
 reached prints nothing, so the CLI falls back to its own permission flow. In
 the ``pre`` phase of Codex the daemon may wait for a person; when that wait
 breaks off, the tool call is denied, because Codex might not ask by itself.
+The ``session`` phase only tells the daemon which provider session started.
 """
 
 import json
@@ -29,8 +30,8 @@ def _ask(phase: str, agent: str, payload: object) -> dict[str, object]:
     request = urllib.request.Request(url, data=body, method="POST", headers={
         "Content-Type": "application/json", "X-Aconsole-Token": token})
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    waits = phase == "permission" or agent == "codex"
-    timeout = 880 if waits else 20
+    waits = phase != "session" and (phase == "permission" or agent == "codex")
+    timeout = 880 if waits else 20 if phase == "pre" else 5
     started = time.monotonic()
     try:
         with opener.open(request, timeout=timeout) as response:  # pyright: ignore[reportAny]
@@ -49,6 +50,8 @@ def main() -> None:
     except ValueError:
         return
     answer = _ask(phase, agent, payload)
+    if phase == "session":
+        return
     decision = answer.get("decision")
     reason = answer.get("reason")
     message = reason if isinstance(reason, str) and reason else "AConsole policy"

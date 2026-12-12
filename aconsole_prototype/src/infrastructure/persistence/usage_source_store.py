@@ -1,67 +1,162 @@
-"""Remember which provider logs belong to each browser session.
+"""Keep provider sessions of one project with their confirmed read position.
 
-A CLI tab can close before its usage is read, and the daemon can restart; the
-log paths therefore live in ``system_settings`` next to the session profile.
+Every function runs on the project writer, inside one transaction per call of
+``submit``; ``save_batch`` therefore commits usage events and the position
+they were read up to together, or neither of them.
 """
 
 from __future__ import annotations
 
+import sqlite3
+from collections.abc import Iterable
 from contextlib import closing
 from time import time_ns
 
 import msgspec
 
-from infrastructure.agents.usage_log_dto import UsageLogSource
+from application.use_cases.token_usage_validation import validated
+from infrastructure.agents.usage_log_dto import (
+    StoredUsageSource,
+    UsageBatch,
+    UsageCursor,
+    UsageLogKind,
+    UsageLogSource,
+    UsageSource,
+)
 from infrastructure.persistence.project_registry_store import ProjectRegistryQuery
+from infrastructure.persistence.token_usage_telemetry import insert_event
 
-_PREFIX = "usage_sources"
+_LEGACY_PREFIX = "usage_sources"
+_CURSOR = msgspec.json.Decoder(UsageCursor)
+_LEGACY = msgspec.json.Decoder(tuple[UsageLogSource, ...])
+_COLUMNS = """SELECT agent_kind, provider_session_id, work_session_id, log_path, executable,
+    cursor_json, state, detail, is_complete FROM usage_sources"""
 
 
-def save_sources(
-    settings: ProjectRegistryQuery, project: str, session: str,
-    sources: tuple[UsageLogSource, ...],
-) -> bool:
-    """Add ``sources`` to the session's list; return whether anything changed."""
-    known = load_sources(settings, project, session)
-    merged = (*known, *(source for source in sources if source not in known))
-    if len(merged) == len(known):
-        return False
-    settings.execute(
-        """INSERT INTO system_settings (key, value_json, updated_at_epoch_ms) VALUES (?, ?, ?)
-        ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json,
-        rev = system_settings.rev + 1, updated_at_epoch_ms = excluded.updated_at_epoch_ms""",
-        (_key(project, session), msgspec.json.encode(merged).decode(), time_ns() // 1_000_000),
+def bind_source(connection: sqlite3.Connection, source: UsageSource) -> None:
+    """Bind a provider session; a resumed one keeps its position and may change its owner."""
+    connection.execute(
+        """INSERT INTO usage_sources (agent_kind, provider_session_id, work_session_id, log_path,
+        executable, state, updated_at_epoch_ms) VALUES (?, ?, ?, ?, ?, 'linked', ?)
+        ON CONFLICT(agent_kind, provider_session_id) DO UPDATE SET
+        work_session_id = excluded.work_session_id, is_complete = 0,
+        log_path = COALESCE(excluded.log_path, usage_sources.log_path),
+        executable = COALESCE(excluded.executable, usage_sources.executable),
+        updated_at_epoch_ms = excluded.updated_at_epoch_ms""",
+        (source.kind.value, source.provider_session_id, source.session_id, source.path,
+         source.executable, _now()),
     ).close()
-    return True
 
 
-def load_sources(
-    settings: ProjectRegistryQuery, project: str, session: str | None = None,
+def mark_unlinked(
+    connection: sqlite3.Connection, session: str, agent: str, detail: str,
+) -> None:
+    """Record a CLI whose usage AConsole cannot attribute, once per agent and session."""
+    connection.execute(
+        """INSERT INTO usage_sources (agent_kind, provider_session_id, work_session_id, state,
+        detail, is_complete, updated_at_epoch_ms) VALUES (?, ?, ?, 'unlinked', ?, 1, ?)
+        ON CONFLICT(agent_kind, provider_session_id) DO UPDATE SET detail = excluded.detail,
+        updated_at_epoch_ms = excluded.updated_at_epoch_ms""",
+        (agent, f"unlinked:{session}", session, detail, _now()),
+    ).close()
+
+
+def save_batch(
+    connection: sqlite3.Connection, project: str, source: UsageSource, batch: UsageBatch,
+    *, complete: bool,
+) -> int:
+    """Store the events and the position behind them; return how many events were new."""
+    inserted = sum(insert_event(connection, validated(project, event)) for event in batch.events)
+    connection.execute(
+        """UPDATE usage_sources SET cursor_json = ?, state = 'read', detail = '',
+        is_complete = ?, updated_at_epoch_ms = ?
+        WHERE agent_kind = ? AND provider_session_id = ?""",
+        (msgspec.json.encode(batch.cursor).decode(), int(complete), _now(),
+         source.kind.value, source.provider_session_id),
+    ).close()
+    return inserted
+
+
+def save_failure(
+    connection: sqlite3.Connection, source: UsageSource, state: str, detail: str,
+) -> None:
+    connection.execute(
+        """UPDATE usage_sources SET state = ?, detail = ?, updated_at_epoch_ms = ?
+        WHERE agent_kind = ? AND provider_session_id = ?""",
+        (state, detail, _now(), source.kind.value, source.provider_session_id),
+    ).close()
+
+
+def find_source(
+    connection: sqlite3.Connection, kind: UsageLogKind, provider_session: str,
+) -> StoredUsageSource | None:
+    return next(iter(_load(
+        connection, f"{_COLUMNS} WHERE agent_kind = ? AND provider_session_id = ?",
+        (kind.value, provider_session))), None)
+
+
+def unread_sources(connection: sqlite3.Connection) -> tuple[StoredUsageSource, ...]:
+    """Bindings whose last read did not follow the exit of their CLI."""
+    return tuple(_load(
+        connection, f"{_COLUMNS} WHERE is_complete = 0 ORDER BY agent_kind, provider_session_id"))
+
+
+def import_legacy(
+    connection: sqlite3.Connection, sources: Iterable[UsageLogSource],
+) -> None:
+    """Take over the Claude transcripts saved in settings; the CLI itself had named them.
+
+    Codex rollouts were guessed there from the folder and the start time, so
+    they are not confirmed bindings and stay out.
+    """
+    for old in sources:
+        if old.kind is UsageLogKind.CLAUDE_TRANSCRIPT:
+            name = old.path.rsplit("/", 1)[-1].removesuffix(".jsonl")
+            connection.execute(
+                """INSERT INTO usage_sources (agent_kind, provider_session_id, work_session_id,
+                log_path, state, updated_at_epoch_ms) VALUES (?, ?, ?, ?, 'linked', ?)
+                ON CONFLICT(agent_kind, provider_session_id) DO NOTHING""",
+                (old.kind.value, name, old.session_id, old.path, _now()),
+            ).close()
+
+
+def legacy_sources(
+    settings: ProjectRegistryQuery, project: str,
 ) -> tuple[UsageLogSource, ...]:
-    """Return the sources of one session, or of every session in ``project``."""
-    if session is not None:
-        query, params = "SELECT value_json FROM system_settings WHERE key = ?", (
-            _key(project, session),)
-    else:
-        query, params = (
-            "SELECT value_json FROM system_settings WHERE key LIKE ? ESCAPE '\\' ORDER BY key",
-            (_escape(f"{_PREFIX}:{project}:") + "%",),
-        )
-    with closing(settings.execute(query, params)) as cursor:
+    """Bindings written to ``system_settings`` before state revision 0012."""
+    prefix = f"{_LEGACY_PREFIX}:{project}:"
+    with closing(settings.execute(
+        "SELECT value_json FROM system_settings WHERE substr(key, 1, ?) = ? ORDER BY key",
+        (len(prefix), prefix),
+    )) as cursor:
         rows: list[tuple[object, ...]] = cursor.fetchall()
     found: list[UsageLogSource] = []
     for (value,) in rows:
         if isinstance(value, str):
             try:
-                found.extend(msgspec.json.decode(value, type=tuple[UsageLogSource, ...]))
+                found.extend(_LEGACY.decode(value))
             except msgspec.DecodeError:
                 continue
     return tuple(found)
 
 
-def _key(project: str, session: str) -> str:
-    return f"{_PREFIX}:{project}:{session}"
+def _load(
+    connection: sqlite3.Connection, query: str, params: tuple[str, ...] = (),
+) -> list[StoredUsageSource]:
+    with closing(connection.execute(query, params)) as cursor:
+        rows: list[tuple[object, ...]] = cursor.fetchall()
+    found: list[StoredUsageSource] = []
+    for kind, provider, session, path, executable, position, state, detail, complete in rows:
+        found.append(StoredUsageSource(
+            UsageSource(
+                kind=UsageLogKind(str(kind)), provider_session_id=str(provider),
+                session_id=str(session), path=None if path is None else str(path),
+                executable=None if executable is None else str(executable)),
+            _CURSOR.decode(str(position)), str(state), str(detail), complete == 1))
+    return found
 
 
-def _escape(text: str) -> str:
-    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+def _now() -> int:
+    return time_ns() // 1_000_000
+
+

@@ -295,7 +295,7 @@ function periodRows(): readonly UsageTotals[] {
 }
 
 describe("W13 token usage aggregates", () => {
-  it("switches provider/session/project/period slices and keeps 25% from data", () => {
+  it("switches provider/session/project/period slices and takes the share of all input", () => {
     const root = rootElement();
     const view = new UsageView(asRoot(root));
 
@@ -311,10 +311,10 @@ describe("W13 token usage aggregates", () => {
     expect(sliceKeys(root)).toEqual([CLAUDE, CODEX]);
     expect(sliceValue(root, CLAUDE, "fresh_input_tokens")).toBe("100");
     expect(sliceValue(root, CLAUDE, "cache_read_tokens")).toBe("25");
-    expect(sliceValue(root, CLAUDE, "cache_read_pct")).toBe("25%");
-    expect(sliceRaw(root, CLAUDE, "cache_read_pct")).toBe("25");
-    expect(byClass(root, "usage-cache-share")[0]!.dataset.value).toBe("25");
-    expect(root.textContent).toContain("25%");
+    expect(sliceValue(root, CLAUDE, "cache_read_pct")).toBe("19.23%");
+    expect(sliceRaw(root, CLAUDE, "cache_read_pct")).toBe("19.23");
+    expect(byClass(root, "usage-cache-share")[0]!.dataset.value).toBe("19.23");
+    expect(root.textContent).toContain("19.23%");
     expect(root.textContent).not.toContain("prj_beta");
 
     const sessionToken = view.select({
@@ -329,7 +329,7 @@ describe("W13 token usage aggregates", () => {
     ]);
     expect(metricSum(root, "fresh_input_tokens")).toBe(180);
     expect(metricSum(root, "cache_read_tokens")).toBe(33);
-    expect(sliceValue(root, SESSION_A_CLAUDE, "cache_read_pct")).toBe("25%");
+    expect(sliceValue(root, SESSION_A_CLAUDE, "cache_read_pct")).toBe("19.23%");
 
     const projectToken = view.select({ dimension: "project" });
     expect(view.showUsage(projectToken, projectRows())).toBe(true);
@@ -337,8 +337,8 @@ describe("W13 token usage aggregates", () => {
     expect(sliceKeys(root)).toEqual([PROJECT_A, PROJECT_B]);
     expect(sliceValue(root, PROJECT_A, "total_tokens")).toBe("280");
     expect(sliceValue(root, PROJECT_B, "total_tokens")).toBe("1260");
-    expect(sliceValue(root, PROJECT_A, "cache_read_pct")).toBe("18.33%");
-    expect(sliceValue(root, PROJECT_B, "cache_read_pct")).toBe("9.47%");
+    expect(sliceValue(root, PROJECT_A, "cache_read_pct")).toBe("15%");
+    expect(sliceValue(root, PROJECT_B, "cache_read_pct")).toBe("8.57%");
 
     const periodToken = view.select({ dimension: "period" });
     expect(view.showUsage(periodToken, periodRows())).toBe(true);
@@ -346,7 +346,7 @@ describe("W13 token usage aggregates", () => {
     expect(sliceKeys(root)).toEqual([PERIOD_A, PERIOD_B]);
     expect(sliceValue(root, PERIOD_A, "fresh_input_tokens")).toBe("180");
     expect(sliceValue(root, PERIOD_B, "cache_read_tokens")).toBe("90");
-    expect(sliceValue(root, PERIOD_A, "cache_read_pct")).toBe("18.33%");
+    expect(sliceValue(root, PERIOD_A, "cache_read_pct")).toBe("15%");
 
     expect(USAGE_DIMENSIONS).toEqual([
       "project",
@@ -442,7 +442,7 @@ describe("W13 token usage aggregates", () => {
     // The server total 999 wins over an invented 100 + 25 + 1.
     expect(sliceValue(root, PROJECT_A, "total_tokens")).toBe("999");
     expect(sliceValue(root, PROJECT_A, "total_input_tokens")).toBe("125");
-    expect(sliceValue(root, PROJECT_A, "cache_read_pct")).toBe("25%");
+    expect(sliceValue(root, PROJECT_A, "cache_read_pct")).toBe("20%");
 
     const zeroToken = view.select({
       projectId: PROJECT_A,
@@ -454,7 +454,7 @@ describe("W13 token usage aggregates", () => {
           projectId: PROJECT_A,
           eventCount: 1,
           freshInputTokens: 0,
-          cacheReadTokens: 25,
+          cacheReadTokens: 0,
           outputTokens: 1,
         },
       ]),
@@ -486,7 +486,7 @@ describe("W13 token usage aggregates", () => {
     expect(view.empty).toBe(false);
     expect(root.dataset.empty).toBe("false");
     expect(byClass(root, "usage-empty")).toEqual([]);
-    expect(sliceValue(root, CLAUDE, "cache_read_pct")).toBe("25%");
+    expect(sliceValue(root, CLAUDE, "cache_read_pct")).toBe("19.23%");
     expect(sliceKeys(root)).toEqual([CLAUDE, CODEX]);
   });
 
@@ -517,8 +517,8 @@ describe("W13 token usage aggregates", () => {
     expect(root.dataset.dimension).toBe("provider");
     expect(root.dataset.empty).toBe("false");
     expect(sliceKeys(root)).toEqual([CLAUDE, CODEX]);
-    expect(sliceValue(root, CLAUDE, "cache_read_pct")).toBe("25%");
-    expect(sliceValue(root, CODEX, "cache_read_pct")).toBe("10%");
+    expect(sliceValue(root, CLAUDE, "cache_read_pct")).toBe("20%");
+    expect(sliceValue(root, CODEX, "cache_read_pct")).toBe("9.09%");
     expect(metricSum(root, "total_tokens")).toBe(280);
   });
 
@@ -531,7 +531,7 @@ describe("W13 token usage aggregates", () => {
     expect(sliceKeys(root)).toEqual([CLAUDE, CODEX]);
     expect(sliceValue(root, CLAUDE, "fresh_input_tokens")).toBe("1000");
     expect(sliceValue(root, CLAUDE, "cache_read_tokens")).toBe("115");
-    expect(sliceValue(root, CLAUDE, "cache_read_pct")).toBe("11.5%");
+    expect(sliceValue(root, CLAUDE, "cache_read_pct")).toBe("10.18%");
     expect(sliceValue(root, CODEX, "fresh_input_tokens")).toBe("130");
     expect(metricSum(root, "fresh_input_tokens")).toBe(1130);
     expect(metricSum(root, "cache_read_tokens")).toBe(123);

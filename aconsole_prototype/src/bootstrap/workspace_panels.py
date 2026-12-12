@@ -1,20 +1,16 @@
 """Compose the selected workspace's read-only browser panels."""
 
-import asyncio
-from dataclasses import asdict
-
 from application.use_cases.read_app_snapshot import Principal
+from bootstrap.workspace_index_panel import index_panel
 from bootstrap.workspace_services import WorkspaceServices
+from bootstrap.workspace_usage_panel import usage_panel
 from contracts.browser_command_dto import WorkspacePanelParams
 from core.errors.aconsole_error import AconsoleError
 from core.errors.error_category import ErrorCategory
 from core.errors.error_code import ErrorCode
-from infrastructure.git.workspace_git_reads import search_tracked, workspace_diff
-from infrastructure.index.project_indexer_dto import IndexState
-from infrastructure.persistence.code_index_reads import line_hits
+from infrastructure.git.workspace_git_reads import workspace_diff
 from infrastructure.persistence.concept_revision_store import SqliteConceptRevisionStore
 from infrastructure.persistence.project_db_registry import ProjectResources
-from infrastructure.persistence.token_usage_telemetry import SqliteTokenUsageTelemetry
 from infrastructure.persistence.workspace_panel_reads import concepts, plans
 
 
@@ -33,38 +29,12 @@ async def read_panel(
     if panel == "diff":
         return await workspace_diff(root, selection)
     if panel == "tokens":
-        usage = SqliteTokenUsageTelemetry(resources.writer, resources.reads)
-        dimension = selection or "session"
-        if dimension not in ("session", "project"):
-            raise _invalid("Unknown token usage scope.")
-        session = request.session_id if dimension == "session" else None
-        _ = await services.sync_usage(resources, session)
-        totals = await (
-            usage.session_totals(project, session) if session else usage.usage_totals(project)
-        )
-        cost = totals.cost_usd_est or None
-        data = ({**asdict(totals), "session_id": session, "cost_usd_est": cost}
-                if totals.event_count else None)
-        return {"choices": ({"id": "session", "title": "This session"},
-                            {"id": "project", "title": "Entire project"}),
-                "selected": dimension, "data": data,
-                "empty": f"No token usage has been recorded for this {dimension}."}
+        return await usage_panel(
+            resources, services, request.session_id, selection or "session")
     if panel == "concepts":
         return await _concept(resources, selection)
     if panel == "index":
-        indexer = services.indexer(resources)
-        if selection is None or not selection.strip():
-            _ = indexer.refresh()
-            await asyncio.sleep(0)
-            return {"data": (), "status": asdict(indexer.status)}
-        query = selection.strip()
-        if indexer.status.state is IndexState.IDLE:
-            _ = indexer.refresh()
-        with resources.reads.connection() as connection:
-            hits = line_hits(connection, project, query)
-        if not hits:
-            hits = await search_tracked(root, project, query)
-        return {"data": hits, "status": asdict(indexer.status)}
+        return await index_panel(resources, services, request)
     raise _invalid("Unknown workspace panel.")
 
 

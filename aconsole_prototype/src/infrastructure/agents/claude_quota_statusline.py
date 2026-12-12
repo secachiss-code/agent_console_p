@@ -36,8 +36,11 @@ def main() -> None:
     output = Path(sys.argv[1])
     _write(output, windows)
     if _object(data) and isinstance(data.get("transcript_path"), str):
-        _write(output.with_name("session.json"), {"transcript_path": data.get("transcript_path"),
-                                                  "session_id": data.get("session_id")})
+        session = data.get("session_id")
+        # One file per session: ``/clear`` and ``/resume`` change it within one process.
+        if isinstance(session, str) and session.replace("-", "").isalnum():
+            _write(output.with_name(f"session-{session}.json"),
+                   {"transcript_path": data.get("transcript_path"), "session_id": session})
     print(" · ".join(f"{w['label']}: {w['used_percent']:g}% used" for w in windows))
 
 

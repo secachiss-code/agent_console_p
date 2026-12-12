@@ -128,17 +128,17 @@ async def _replay_is_one_row(tmp_path: Path) -> None:
         assert first.fresh_input_tokens == replay.fresh_input_tokens == 100
         assert first.input_tokens == 100
         assert first.cache_read_tokens == replay.cache_read_tokens == 25
-        assert first.cache_read_pct == replay.cache_read_pct == 25.0
+        assert first.cache_read_pct == replay.cache_read_pct == 20.0
         assert replay.event_id == _EVENT.event_id
         assert _count(rig.reads) == 1
 
         expected = QuotaPolicy().evaluate(
-            QuotaWindowState("codex", "5h", 25.0),
+            QuotaWindowState("codex", "5h", 20.0),
             is_leaf_l2_task=False,
         )
         assert first.verdict == expected
         assert first.verdict.severity == QuotaSeverity.OK
-        assert first.window == QuotaWindowState("codex", "5h", 25.0)
+        assert first.window == QuotaWindowState("codex", "5h", 20.0)
 
         # An independent provider event is a second contribution, not a replay.
         independent = await rig.use_case.execute(_PROJECT, _INDEPENDENT)
@@ -146,7 +146,7 @@ async def _replay_is_one_row(tmp_path: Path) -> None:
         assert independent.event_count == 2
         assert independent.fresh_input_tokens == 200
         assert independent.cache_read_tokens == 50
-        assert independent.cache_read_pct == 25.0
+        assert independent.cache_read_pct == 20.0
         assert _count(rig.reads) == 2
     finally:
         await _close(rig)
@@ -170,7 +170,7 @@ async def _concurrent_packets(tmp_path: Path) -> None:
         assert sorted(result.inserted for result in results) == [False, True]
         assert [result.event_count for result in results] == [1, 1]
         assert [result.fresh_input_tokens for result in results] == [100, 100]
-        assert [result.cache_read_pct for result in results] == [25.0, 25.0]
+        assert [result.cache_read_pct for result in results] == [20.0, 20.0]
         assert _count(rig.reads) == 1
         rows = _rows(rig.reads)
         assert len(rows) == 1
@@ -262,7 +262,7 @@ def test_zero_denominator_returns_the_missing_share(tmp_path: Path) -> None:
 async def _zero_denominator(tmp_path: Path) -> None:
     rig = await _open(tmp_path)
     try:
-        only_cache_reads = TokenUsageEvent(
+        only_output = TokenUsageEvent(
             event_id="tok-d16-zero",
             project_id=_PROJECT,
             work_session_id="ses-zero",
@@ -274,9 +274,9 @@ async def _zero_denominator(tmp_path: Path) -> None:
             provider_id="opencode",
             provider_session_id="provider-session-zero",
             fresh_input_tokens=0,
-            cache_read_tokens=25,
+            output_tokens=25,
         )
-        result = await rig.use_case.execute(_PROJECT, only_cache_reads)
+        result = await rig.use_case.execute(_PROJECT, only_output)
 
         assert result.inserted
         assert result.cache_read_pct is None

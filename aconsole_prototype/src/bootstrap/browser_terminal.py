@@ -15,6 +15,8 @@ from bootstrap.browser_terminal_entry import BrowserTerminal
 from bootstrap.browser_terminal_profile import SessionHome, launch_profile
 from bootstrap.browser_terminal_status import BrowserTerminalLimits
 from bootstrap.settings_lease import SettingsLease
+from bootstrap.terminal_exits import TerminalExits
+from bootstrap.usage_tracker import UsageTracker
 from contracts import command_dto as dto
 from contracts.cli_limits_dto import RunningCliLimits
 from contracts.pty_frame import MAX_PAYLOAD_BYTES, PtyFrame, PtyFrameKind
@@ -31,7 +33,7 @@ from presentation.transport.ws_gateway import WsGateway
 from presentation.transport.ws_gateway_dto import PtySubscription
 
 type _Resolve = Callable[[Principal, str], Awaitable[SessionHome]]
-type _Sink = Callable[[bytes], None]
+_CLOSE_RESERVE_S = 2.0  # for closing the databases after the last usage reads
 
 
 @final
@@ -47,7 +49,8 @@ class BrowserTerminals:
         self._local = local
         self._manager = PtyManager()
         self._sessions: dict[str, BrowserTerminal] = {}
-        self._limits = BrowserTerminalLimits(settings)
+        self._exits = TerminalExits()
+        self._limits = BrowserTerminalLimits()
         self._gateway: WsGateway | None = None
         self._launch_lock = asyncio.Lock()
         self._closed = False
@@ -76,14 +79,15 @@ class BrowserTerminals:
                 if raw.profile_id not in (None, existing.profile):
                     raise _invalid("Stop the running agent before changing the profile.")
                 return existing.status()
-            root = home.root
             profile, executable = await launch_profile(
                 self._settings, home, raw, local=self._execution is None)
             terminal_id: UUID | None = None
-            launch = LocalPtyLaunch(root, executable) if self._execution is None else None
+            launch = LocalPtyLaunch(home.root, executable) if self._execution is None else None
             capture = prepare_claude_capture(launch)
+            usage = UsageTracker(home.usage, raw.session_id, launch, capture)
             launch, agent = await prepare_launch(
-                self._approvals, launch, capture, principal.project_id, raw.session_id, profile)
+                self._approvals, launch, capture, principal.project_id, raw.session_id, profile,
+                usage)
 
             def emit(chunk: bytes) -> None:
                 if terminal_id is not None:
@@ -92,12 +96,11 @@ class BrowserTerminals:
                         current.mark_output()
                     self._output(principal.project_id, terminal_id, chunk)
 
-            def build(_sink: _Sink) -> PtySession:
+            def build(_sink: Callable[[bytes], None]) -> PtySession:
                 if self._execution is not None:
                     return self._execution.agent(
-                        root, (str(executable),), emit,
-                        deadline=asyncio.get_running_loop().time() + 20.0,
-                    )
+                        home.root, (str(executable),), emit,
+                        deadline=asyncio.get_running_loop().time() + 20.0)
                 if launch is None:
                     raise RuntimeError("Local CLI execution is unavailable")
                 return PtySession(launch, emit)
@@ -114,20 +117,17 @@ class BrowserTerminals:
                 _ = await self._manager.stop(raw.session_id)
                 raise _invalid(f"Could not start {profile}: {error}") from error
 
-            terminal = BrowserTerminal(principal.project_id, profile, handle.pty_id, session,
-                                       launch, capture)
-            self._sessions[raw.session_id] = terminal
-            if capture is not None:
-                _ = asyncio.create_task(terminal.close_capture_on_exit())
-            follow_exit(self._approvals, agent, launch, session)
+            terminal = self._sessions[raw.session_id] = BrowserTerminal(
+                principal.project_id, profile, handle.pty_id, session, launch, capture)
+            self._exits.add(follow_exit(self._approvals, agent, session, capture, usage),
+                            principal.project_id, raw.session_id)
             return terminal.status()
 
     async def status(self, principal: Principal, raw: object) -> dict[str, object]:
         if not isinstance(raw, dto.PtyStatusParams):
             raise _invalid("Invalid terminal status request.")
         home = await self._resolve(principal, raw.session_id)
-        entry = self._sessions.get(raw.session_id)
-        if entry is not None:
+        if (entry := self._sessions.get(raw.session_id)) is not None:
             return entry.status()
         return {"running": False, "profile_id": home.profile, "pty_id": None, "exit_code": None}
 
@@ -162,6 +162,7 @@ class BrowserTerminals:
             keys = [key for key, entry in self._sessions.items()
                     if entry.project_id == project_id and session_id in (None, key)]
             _ = await asyncio.gather(*(self._manager.stop(key) for key in keys))
+            await self._exits.wait(project_id, session_id)
             for key in keys if forget else ():
                 _ = self._sessions.pop(key, None)
 
@@ -178,10 +179,11 @@ class BrowserTerminals:
                     raise _invalid(str(error)) from error
                 return
 
-    async def close_before(self, _deadline: float) -> None:
+    async def close_before(self, deadline: float) -> None:
         self._closed = True
         async with self._launch_lock:
             _ = await asyncio.gather(*(self._manager.stop(key) for key in self._sessions))
+            await self._exits.wait_before(deadline - _CLOSE_RESERVE_S)
             await self._limits.close()
 
     def _get(self, principal: Principal, session_id: str, terminal: UUID) -> BrowserTerminal:
@@ -193,6 +195,6 @@ class BrowserTerminals:
     def _output(self, project: str, terminal: UUID, chunk: bytes) -> None:
         if self._gateway is not None:
             for offset in range(0, len(chunk), MAX_PAYLOAD_BYTES):
-                _ = self._gateway.publish_pty(PtyFrame(
-                    PtyFrameKind.OUTPUT, terminal, chunk[offset:offset + MAX_PAYLOAD_BYTES],
-                ), project_id=project)
+                part = chunk[offset:offset + MAX_PAYLOAD_BYTES]
+                _ = self._gateway.publish_pty(
+                    PtyFrame(PtyFrameKind.OUTPUT, terminal, part), project_id=project)

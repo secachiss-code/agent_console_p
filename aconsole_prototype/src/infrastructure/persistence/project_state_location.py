@@ -33,6 +33,12 @@ def project_state_path(state_dir: Path, project_id: str) -> Path:
     return state_dir / project_id / STATE_DB_NAME
 
 
+def saved_state_path(state_dir: Path | None, project_id: str, root: Path) -> Path | None:
+    """The existing database of a project, wherever it is; nothing is created or moved."""
+    paths = [] if state_dir is None else [project_state_path(state_dir, project_id)]
+    return next((path for path in (*paths, root / STATE_DB_NAME) if path.is_file()), None)
+
+
 def adopt_legacy_state(legacy: Path, target: Path) -> None:
     """Copy a ``state.db`` written inside the project root, once.
 

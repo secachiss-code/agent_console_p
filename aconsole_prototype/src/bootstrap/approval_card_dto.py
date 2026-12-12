@@ -14,6 +14,9 @@ type Decision = tuple[str, str]
 type Deliver = Callable[[str], Awaitable[bool]]
 """Send ``allow`` or ``deny`` to the CLI; True when the CLI confirmed it."""
 
+type Started = Callable[[str, str | None], Awaitable[None]]
+"""The CLI opened a provider session: its id and, when known, the path of its log."""
+
 
 @dataclass(frozen=True, slots=True)
 class AgentLaunch:
@@ -24,6 +27,7 @@ class AgentLaunch:
     session_id: str
     agent: str
     root: str
+    started: Started | None = field(default=None, compare=False)
 
 
 @dataclass(slots=True)

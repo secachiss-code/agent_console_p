@@ -15,6 +15,7 @@ from pathlib import Path
 HOOK_MARKER = "aconsole-approval-hook"
 _PRE_TIMEOUT_S = 30
 _PERMISSION_TIMEOUT_S = 900
+_SESSION_TIMEOUT_S = 10
 _KINDS = ("claude", "codex", "opencode")
 
 
@@ -47,12 +48,13 @@ def claude_hooks() -> dict[str, object]:
 
 
 def codex_hook_args() -> tuple[str, ...]:
-    """``-c`` overrides that add both hooks to one Codex session."""
+    """``-c`` overrides that add the hooks to one Codex session."""
     pre = _toml_hook("PreToolUse", hook_command("pre", "codex"),
                      _PERMISSION_TIMEOUT_S)
     permission = _toml_hook("PermissionRequest", hook_command("permission", "codex"),
                             _PERMISSION_TIMEOUT_S)
-    return ("-c", pre, "-c", permission)
+    started = _toml_hook("SessionStart", hook_command("session", "codex"), _SESSION_TIMEOUT_S)
+    return ("-c", pre, "-c", permission, "-c", started)
 
 
 def hook_environment(url: str, token: str) -> tuple[tuple[str, str], ...]:

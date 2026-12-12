@@ -47,8 +47,8 @@ if TYPE_CHECKING:
 
 _APP = Path(__file__).resolve().parents[2]
 _REPO = _APP.parent
-_HEAD_REVISION = "0011"
-_OLD_REVISIONS = tuple(f"{number:04d}" for number in range(1, 11))
+_HEAD_REVISION = "0012"
+_OLD_REVISIONS = tuple(f"{number:04d}" for number in range(1, 12))
 _SETTINGS_KEY = "g2-settings-key"
 _SETTINGS_WRONG_KEY = "g2-settings-wrong-key"
 _PARALLEL_KEY = "g2-parallel-settings-key"
@@ -196,7 +196,7 @@ def _assert_state(evidence: Mapping[str, object]) -> None:
     assert telemetry["event_count"] == 1
     assert telemetry["fresh_input_tokens"] == 100
     assert telemetry["cache_read_tokens"] == 25
-    assert telemetry["cache_read_pct"] == 25.0
+    assert telemetry["cache_read_pct"] == 20.0
     assert telemetry["rows"] == 1
 
     reopen = _mapping(projects["reopen_a"])
@@ -946,6 +946,11 @@ def _seed_at_revision(connection: sqlite3.Connection, revision: str) -> None:
         connection.execute(
             "UPDATE async_jobs SET kind = 'review_diff' WHERE job_id = ?", (ids["job"],),
         ).close()
+    elif revision == "0011":
+        connection.execute(
+            "UPDATE work_sessions SET profile_id = ? WHERE session_id = ?",
+            ("profile-" + revision, ids["session"]),
+        ).close()
     else:
         raise AssertionError(f"unexpected revision {revision}")
 
@@ -1020,6 +1025,14 @@ def _verify_seed(connection: sqlite3.Connection, revision: str) -> list[str]:
             "SELECT kind FROM async_jobs WHERE job_id = ?",
             (ids["job"],),
             "review_diff",
+        )
+    elif revision == "0011":
+        checks.append("session-profile")
+        _require_value(
+            connection,
+            "SELECT profile_id FROM work_sessions WHERE session_id = ?",
+            (ids["session"],),
+            "profile-" + revision,
         )
     else:
         raise AssertionError(f"unexpected revision {revision}")

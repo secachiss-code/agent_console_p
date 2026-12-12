@@ -401,7 +401,7 @@ async def _one_usage_row(tmp_path: Path) -> None:
         assert first.usage.event_count == replay.usage.event_count == 1
         assert first.usage.fresh_input_tokens == replay.usage.fresh_input_tokens == 100
         assert first.usage.cache_read_tokens == replay.usage.cache_read_tokens == 25
-        assert first.usage.cache_read_pct == replay.usage.cache_read_pct == 25.0
+        assert first.usage.cache_read_pct == replay.usage.cache_read_pct == 20.0
         assert len(broker.streams) == 1
         assert _count(db.reads) == 1
         assert len(broker.usages) == 2

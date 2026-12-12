@@ -84,7 +84,7 @@ class BrowserWorkspace:
         self._create: CreateSession | None = None
         self._creating: set[asyncio.Task[SessionSnapshot]] = set()
         self._announced: set[str] = set()
-        self.services = WorkspaceServices(project_id, self._roots, settings)
+        self.services = WorkspaceServices(project_id, self._roots, settings, state_dir)
 
     def is_open(self) -> bool:
         return self.projects.is_active(self.project_id)
@@ -102,6 +102,7 @@ class BrowserWorkspace:
     async def snapshot(self, principal: Principal, _params: object) -> SnapshotEnvelope:
         resources = await self.projects.activate(self.project_id, principal)
         _ = self.services.indexer(resources).refresh()
+        _ = self.services.usage(resources)
         return await capture(self._stream, self)
 
     async def read_snapshot(self) -> tuple[tuple[SessionSnapshot, ...], tuple[NodeSnapshot, ...]]:
@@ -160,7 +161,7 @@ class BrowserWorkspace:
             await resources.writer.submit(
                 lambda connection: store_profile(connection, project, session_id, chosen))
 
-        return SessionHome(root, profile, remember)
+        return SessionHome(root, profile, remember, self.services.usage(resources))
 
     async def read_panel(self, principal: Principal, raw: object) -> dict[str, object]:
         if not isinstance(raw, browser_dto.WorkspacePanelParams):

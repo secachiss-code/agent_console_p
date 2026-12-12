@@ -6,6 +6,7 @@ import asyncio
 import sqlite3
 import time
 import uuid
+from contextlib import closing
 from dataclasses import replace
 from typing import TypeGuard, final
 
@@ -13,11 +14,10 @@ from application.use_cases.token_usage_event import TokenUsageEvent
 from application.use_cases.usage_totals import UsageTotals
 from infrastructure.persistence.sqlite_read_pool import SqliteReadPool
 from infrastructure.persistence.sqlite_writer_thread import SqliteWriterThread
+from infrastructure.persistence.token_usage_reads import read_totals
 from infrastructure.persistence.token_usage_sql import (
     INSERT_EVENT,
-    PROJECT_SUMMARY,
     SELECT_BY_FINGERPRINT,
-    SESSION_SUMMARY,
 )
 
 
@@ -34,14 +34,7 @@ class SqliteTokenUsageTelemetry:
         fingerprint: str,
         event: TokenUsageEvent,
     ) -> bool:
-        stored = replace(
-            event,
-            event_id=event.event_id or _mint_event_id(),
-            fingerprint=fingerprint,
-            recorded_at_epoch_ms=(
-                _now_ms() if event.recorded_at_epoch_ms is None else event.recorded_at_epoch_ms
-            ),
-        )
+        stored = _stored(fingerprint, event)
         return await self._writer.submit(
             lambda connection: self.write_if_absent(connection, fingerprint, stored),
         )
@@ -53,11 +46,7 @@ class SqliteTokenUsageTelemetry:
         event: TokenUsageEvent,
     ) -> bool:
         """Execute the idempotent statement on an existing writer transaction."""
-        cursor = connection.execute(INSERT_EVENT, _values(fingerprint, event))
-        try:
-            return cursor.rowcount == 1
-        finally:
-            cursor.close()
+        return _insert(connection, fingerprint, event)
 
     async def find_by_fingerprint(
         self,
@@ -106,28 +95,24 @@ class SqliteTokenUsageTelemetry:
         )
 
     def _totals(self, project_id: str, session_id: str | None = None) -> UsageTotals:
-        sql = PROJECT_SUMMARY if session_id is None else SESSION_SUMMARY
-        params = (project_id,) if session_id is None else (project_id, session_id)
         with self._reads.connection() as connection:
-            cursor = connection.execute(sql, params)
-            try:
-                raw: object = cursor.fetchone()  # pyright: ignore[reportAny]
-            finally:
-                cursor.close()
-        if raw is None or not _is_row(raw) or len(raw) != 8:
-            raise RuntimeError("token usage aggregate has an unexpected shape")
-        count = _int(raw[0])
-        return UsageTotals(
-            project_id=project_id,
-            event_count=count,
-            fresh_input_tokens=_int(raw[1]),
-            cache_read_tokens=_int(raw[2]),
-            cache_write_tokens=_int(raw[3]),
-            output_tokens=_int(raw[4]),
-            mcp_calls=_int(raw[5]),
-            mcp_bytes=_int(raw[6]),
-            cost_usd_est=None if count == 0 else _optional_float(raw[7]),
-        )
+            return read_totals(connection, project_id, session_id)
+
+
+def insert_event(connection: sqlite3.Connection, event: TokenUsageEvent) -> bool:
+    """Store one event inside the caller's writer transaction unless it is already there."""
+    return _insert(connection, event.fingerprint, _stored(event.fingerprint, event))
+
+
+def _insert(connection: sqlite3.Connection, fingerprint: str, event: TokenUsageEvent) -> bool:
+    with closing(connection.execute(INSERT_EVENT, _values(fingerprint, event))) as cursor:
+        return cursor.rowcount == 1
+
+
+def _stored(fingerprint: str, event: TokenUsageEvent) -> TokenUsageEvent:
+    recorded = event.recorded_at_epoch_ms
+    return replace(event, event_id=event.event_id or _mint_event_id(), fingerprint=fingerprint,
+                   recorded_at_epoch_ms=_now_ms() if recorded is None else recorded)
 
 
 def _values(fingerprint: str, event: TokenUsageEvent) -> tuple[object, ...]:
@@ -190,4 +175,4 @@ def _optional_float(value: object) -> float | None:
     return None
 
 
-__all__ = ["SqliteTokenUsageTelemetry"]
+__all__ = ["SqliteTokenUsageTelemetry", "insert_event"]

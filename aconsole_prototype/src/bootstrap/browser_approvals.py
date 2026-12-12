@@ -16,7 +16,14 @@ from collections.abc import Callable
 from dataclasses import replace
 from typing import final
 
-from bootstrap.approval_card_dto import AgentLaunch, ApprovalCard, Coverage, Decision, Deliver
+from bootstrap.approval_card_dto import (
+    AgentLaunch,
+    ApprovalCard,
+    Coverage,
+    Decision,
+    Deliver,
+    Started,
+)
 from bootstrap.approval_queue import ApprovalQueue
 from bootstrap.settings_lease import SettingsLease
 from core.tools.json_text_parser import JsonValue
@@ -52,8 +59,10 @@ class BrowserApprovals:
     def strict(self) -> bool:
         return self.settings.mode in DEFAULT_MODES
 
-    def register(self, project_id: str, session_id: str, agent: str, root: str) -> AgentLaunch:
-        launch = AgentLaunch(secrets.token_urlsafe(24), project_id, session_id, agent, root)
+    def register(self, project_id: str, session_id: str, agent: str, root: str,
+                 started: Started | None = None) -> AgentLaunch:
+        launch = AgentLaunch(secrets.token_urlsafe(24), project_id, session_id, agent, root,
+                             started)
         self.launches[launch.token] = launch
         self.cover(project_id, session_id, agent, "active")
         return launch
@@ -79,6 +88,11 @@ class BrowserApprovals:
         launch = self.launches.get(token)
         payload = document.get("payload")
         phase = document.get("phase")
+        if launch is not None and isinstance(payload, dict) and phase == "session":
+            ident, path = payload.get("session_id"), payload.get("transcript_path")
+            if launch.started is not None and isinstance(ident, str) and ident:
+                await launch.started(ident, path if isinstance(path, str) else None)
+            return {}
         if launch is None or not isinstance(payload, dict) or phase not in ("pre", "permission"):
             return {"decision": "none"}
         request = from_hook(launch.agent, payload, launch.root)

@@ -120,7 +120,7 @@ _APP = Path(__file__).resolve().parents[2]
 _REPO = _APP.parent
 _PACK = _APP / "pack"
 _CLIENT = _APP / "src" / "presentation" / "client"
-_VERSION = "0.2.11"
+_VERSION = "0.2.12"
 _WHEEL = f"aconsole-{_VERSION}-py3-none-any.whl"
 _PACKAGES = (
     "application",
@@ -852,7 +852,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_PATH);
     } else if (id === "concepts") {
       await host.getByText("Persisted browser concept body", {exact:true}).waitFor();
     } else if (id === "tokens") {
-      await host.getByText("No token usage has been recorded for this session.").waitFor();
+      await host.getByText("Codex did not accept the AConsole hooks").waitFor();
       await host.getByLabel("Scope").selectOption("project");
       await host.locator('.usage-view[data-dimension="project"]').waitFor();
     } else if (id === "index") {

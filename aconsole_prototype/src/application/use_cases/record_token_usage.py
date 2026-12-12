@@ -13,7 +13,7 @@ upstream id in another provider session or tab therefore addresses another
 row. For an existing fingerprint the persisted payload is compared with the
 incoming one; the repeat is idempotent only when every stored field matches.
 ``fresh_input_tokens`` and ``cache_read_tokens`` stay separate. The cache
-read share uses fresh input as its denominator; a zero denominator has no
+read share uses the whole input as its denominator; a zero denominator has no
 defined share and is returned as ``None``. ``QuotaPolicy`` is evaluated on
 the committed totals, after deduplication.
 """

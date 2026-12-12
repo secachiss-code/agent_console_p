@@ -21,9 +21,16 @@ interface PanelResult {
   readonly choices?: readonly Choice[];
   readonly selected?: string | null;
   readonly empty?: string;
+  readonly notice?: string;
   readonly status?: IndexStatus;
   readonly data: unknown;
 }
+
+type ProjectHit = CodeSearchHit & {
+  readonly project_id: string;
+  readonly project_name: string;
+  readonly project_root: string;
+};
 
 const INDEX_POLL_MS = 1000;
 
@@ -57,6 +64,11 @@ export function liveWorkspacePanels(client: () => WsClient): NonNullable<ShellVi
   };
 }
 
+function messageOf(error: unknown): string {
+  return error && typeof error === "object" && "message" in error
+    ? String(error.message) : String(error);
+}
+
 class LivePanel {
   private readonly content: HTMLElement;
   private readonly status: HTMLElement;
@@ -64,6 +76,8 @@ class LivePanel {
   private selection: string | null = null;
   private revision = 0;
   private readonly indexLine: HTMLElement | null = null;
+  private readonly searchScope: HTMLSelectElement | null = null;
+  private disposed = false;
   private poll: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
@@ -94,10 +108,23 @@ class LivePanel {
       const reindex = doc.createElement("button");
       reindex.type = "button";
       reindex.textContent = "Reindex";
-      reindex.addEventListener("click", () => { void this.load(null); });
+      reindex.addEventListener("click", () => { void this.readStatus(true); });
+      const scope = doc.createElement("label");
+      scope.textContent = "Search in";
+      this.searchScope = doc.createElement("select");
+      for (const [value, title] of [["project", "Current project"], ["all", "All projects"]]) {
+        const option = doc.createElement("option");
+        option.value = value ?? "";
+        option.textContent = title ?? "";
+        this.searchScope.append(option);
+      }
+      this.searchScope.addEventListener("change", () => {
+        if (input?.value.trim()) void this.load(input.value.trim());
+      });
+      scope.append(this.searchScope);
       this.indexLine = doc.createElement("p");
       this.indexLine.className = "index-progress";
-      toolbar.append(input, reindex);
+      toolbar.append(input, scope, reindex);
     } else {
       button.textContent = "Refresh";
       const label = doc.createElement("label");
@@ -114,11 +141,13 @@ class LivePanel {
       void this.load(input?.value.trim() ?? this.selection);
     });
     host.append(toolbar, ...(this.indexLine ? [this.indexLine] : []), this.status, this.content);
-    void this.load(null);
+    if (panel === "index") void this.readStatus(false);
+    else void this.load(null);
   }
 
   dispose(): void {
     this.revision += 1;
+    this.disposed = true;
     if (this.poll !== null) clearTimeout(this.poll);
   }
 
@@ -128,29 +157,44 @@ class LivePanel {
     try {
       const result = await this.client.request("workspace.readPanel", {
         session_id: this.scope.sessionId, panel: this.panel, selection,
+        ...(this.searchScope ? { scope: this.searchScope.value } : {}),
       }) as PanelResult;
       if (revision !== this.revision) return;
-      if (result.status && this.indexLine) this.showIndex(result.status, selection);
+      if (result.status) this.showIndex(result.status);
       this.selection = result.selected ?? selection;
       this.updateChoices(result.choices ?? []);
       this.content.replaceChildren();
-      const statusOnly = this.panel === "index" && !selection;
-      this.status.textContent = this.render(result.data) || statusOnly
-        ? "" : result.empty ?? empty[this.panel];
+      this.status.textContent = this.render(result.data) ? result.notice ?? ""
+        : [result.empty ?? empty[this.panel], this.panel === "index" ? result.notice : ""]
+          .filter(Boolean).join(" ");
     } catch (error) {
       if (revision === this.revision) {
         this.content.replaceChildren();
-        this.status.textContent = error && typeof error === "object" && "message" in error
-          ? String(error.message) : String(error);
+        this.status.textContent = messageOf(error);
       }
     }
   }
 
-  private showIndex(status: IndexStatus, selection: string | null): void {
+  /** Read the index progress; only ``reindex`` starts a pass. Search results stay as they are. */
+  private async readStatus(reindex: boolean): Promise<void> {
+    let status: IndexStatus | undefined;
+    try {
+      ({ status } = await this.client.request("workspace.readPanel", {
+        session_id: this.scope.sessionId, panel: this.panel, selection: null, reindex,
+      }) as PanelResult);
+    } catch (error) {
+      if (!this.disposed && this.indexLine) {
+        this.indexLine.textContent = `Could not read the index status: ${messageOf(error)}`;
+      }
+    }
+    if (status && !this.disposed) this.showIndex(status);
+  }
+
+  private showIndex(status: IndexStatus): void {
     if (this.indexLine) this.indexLine.textContent = describeIndex(status);
     if (this.poll !== null) clearTimeout(this.poll);
     this.poll = status.state === "indexing"
-      ? setTimeout(() => { void this.load(selection); }, INDEX_POLL_MS) : null;
+      ? setTimeout(() => { void this.readStatus(false); }, INDEX_POLL_MS) : null;
   }
 
   private updateChoices(choices: readonly Choice[]): void {
@@ -166,6 +210,20 @@ class LivePanel {
     select.disabled = options.length === 0;
     if (options.some((option) => option.value === this.selection) && this.selection !== null) {
       select.value = this.selection;
+    }
+  }
+
+  /** Equal paths of different projects stay apart: each project has its own section. */
+  private renderProjects(hits: readonly ProjectHit[]): void {
+    for (const projectId of new Set(hits.map((hit) => hit.project_id))) {
+      const own = hits.filter((hit) => hit.project_id === projectId);
+      const section = this.content.ownerDocument.createElement("section");
+      section.className = "index-project-hits";
+      section.dataset.projectId = projectId;
+      new IndexView(section).render(own);
+      const title = section.querySelector(".index-title");
+      if (title && own[0]) title.textContent = `${own[0].project_name} · ${own[0].project_root}`;
+      this.content.append(section);
     }
   }
 
@@ -193,11 +251,13 @@ class LivePanel {
       }
       case "concepts": new ConceptView(this.content).showConcept(data as ConceptRevisionView); return true;
       case "tokens": {
-        const query = this.selection === "project"
-          ? { dimension: "project", projectId: this.scope.projectId }
-          : { dimension: "session", ...this.scope };
+        const query = this.selection === "all" ? { dimension: "project" }
+          : this.selection === "project"
+            ? { dimension: "project", projectId: this.scope.projectId }
+            : { dimension: "session", ...this.scope };
         new UsageView(this.content).render(query, data as UsageTotals);
         this.content.querySelector(".usage-dimensions")?.remove();
+        if (this.selection === "all") this.content.querySelector(".usage-scope")?.remove();
         return true;
       }
       case "diff": {
@@ -215,7 +275,8 @@ class LivePanel {
       case "index": {
         const hits = data as readonly CodeSearchHit[];
         if (hits.length === 0) return false;
-        new IndexView(this.content).render(hits);
+        if (this.searchScope?.value === "all") this.renderProjects(hits as readonly ProjectHit[]);
+        else new IndexView(this.content).render(hits);
         this.content.querySelectorAll(".index-status, .index-project, .index-diagnostics")
           .forEach((node) => node.remove());
         this.content.querySelectorAll(".index-hit").forEach((card) => {

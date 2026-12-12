@@ -26,4 +26,6 @@ export interface WorkspacePanelParams {
   readonly session_id: string;
   readonly panel: string;
   readonly selection?: string | null;
+  readonly scope?: string;
+  readonly reindex?: boolean;
 }

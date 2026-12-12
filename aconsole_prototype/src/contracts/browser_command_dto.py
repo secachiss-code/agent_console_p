@@ -31,3 +31,6 @@ class WorkspacePanelParams(msgspec.Struct, frozen=True, kw_only=True, forbid_unk
     session_id: str
     panel: str
     selection: str | None = None
+    scope: str = "project"
+    """Index search: ``project`` or ``all`` visible projects."""
+    reindex: bool = False

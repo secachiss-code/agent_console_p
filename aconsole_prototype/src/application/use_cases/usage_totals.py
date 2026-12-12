@@ -1,8 +1,8 @@
 """Committed project counters returned by the D16 projection.
 
-Fresh input and cache reads remain separate counters. ``cache_read_pct`` uses
-fresh input as its denominator and returns ``None`` when that denominator is
-zero; the absent share is not invented as 0%.
+Fresh input and cache reads remain separate counters. ``cache_read_pct`` is the
+share of the whole input (fresh, cache read and cache write) and returns
+``None`` when there was no input; the absent share is not invented as 0%.
 """
 
 from __future__ import annotations
@@ -26,10 +26,10 @@ class UsageTotals:
 
     @property
     def cache_read_pct(self) -> float | None:
-        """Cache reads as a share of fresh input; ``None`` when input is zero."""
-        if self.fresh_input_tokens == 0:
+        """Cache reads as a share of all input; ``None`` when input is zero."""
+        if self.total_input_tokens == 0:
             return None
-        return round(self.cache_read_tokens * 100.0 / self.fresh_input_tokens, 2)
+        return round(self.cache_read_tokens * 100.0 / self.total_input_tokens, 2)
 
     @property
     def total_input_tokens(self) -> int:

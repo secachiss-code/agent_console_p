@@ -9,6 +9,7 @@ from pathlib import Path
 
 from bootstrap.browser_errors import invalid
 from bootstrap.settings_lease import SettingsLease
+from bootstrap.usage_collector import UsageCollector
 from contracts.command_dto import PtyCreateParams
 from infrastructure.persistence.terminal_profile_store import profile_executable
 from infrastructure.pty.local_pty_launch import local_path
@@ -21,6 +22,7 @@ class SessionHome:
     root: Path
     profile: str | None
     remember: Callable[[str], Awaitable[None]]
+    usage: UsageCollector
 
 
 async def launch_profile(
