@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable
-from pathlib import Path
 from typing import final
 from uuid import UUID
 
@@ -13,7 +12,7 @@ from bootstrap.browser_approvals import BrowserApprovals
 from bootstrap.browser_errors import invalid as _invalid
 from bootstrap.browser_terminal_approvals import abandon, follow_exit, prepare_launch
 from bootstrap.browser_terminal_entry import BrowserTerminal
-from bootstrap.browser_terminal_profile import launch_profile
+from bootstrap.browser_terminal_profile import SessionHome, launch_profile
 from bootstrap.browser_terminal_status import BrowserTerminalLimits
 from bootstrap.settings_lease import SettingsLease
 from contracts import command_dto as dto
@@ -21,7 +20,6 @@ from contracts.cli_limits_dto import RunningCliLimits
 from contracts.pty_frame import MAX_PAYLOAD_BYTES, PtyFrame, PtyFrameKind
 from core.errors.aconsole_error import AconsoleError
 from infrastructure.agents.claude_quota_capture import prepare_claude_capture
-from infrastructure.persistence.terminal_profile_store import session_profile
 from infrastructure.pty.local_pty_launch import LocalPtyLaunch
 from infrastructure.pty.pty_error import PtyError
 from infrastructure.pty.pty_manager import PtyManager
@@ -32,7 +30,7 @@ from presentation.transport.rpc_router import RpcRouter
 from presentation.transport.ws_gateway import WsGateway
 from presentation.transport.ws_gateway_dto import PtySubscription
 
-type _Resolve = Callable[[Principal, str], Awaitable[Path]]
+type _Resolve = Callable[[Principal, str], Awaitable[SessionHome]]
 type _Sink = Callable[[bytes], None]
 
 
@@ -72,14 +70,15 @@ class BrowserTerminals:
         async with self._launch_lock:
             if self._closed or (not self._local and self._execution is None):
                 raise _invalid("Agent execution is disabled for this daemon.")
-            root = await self._resolve(principal, raw.session_id)
+            home = await self._resolve(principal, raw.session_id)
             existing = self._sessions.get(raw.session_id)
             if existing is not None and existing.session.master_fd is not None:
                 if raw.profile_id not in (None, existing.profile):
                     raise _invalid("Stop the running agent before changing the profile.")
                 return existing.status()
-            profile, executable = launch_profile(self._settings, principal.project_id, raw,
-                                                 local=self._execution is None)
+            root = home.root
+            profile, executable = await launch_profile(
+                self._settings, home, raw, local=self._execution is None)
             terminal_id: UUID | None = None
             launch = LocalPtyLaunch(root, executable) if self._execution is None else None
             capture = prepare_claude_capture(launch)
@@ -126,12 +125,11 @@ class BrowserTerminals:
     async def status(self, principal: Principal, raw: object) -> dict[str, object]:
         if not isinstance(raw, dto.PtyStatusParams):
             raise _invalid("Invalid terminal status request.")
-        _ = await self._resolve(principal, raw.session_id)
+        home = await self._resolve(principal, raw.session_id)
         entry = self._sessions.get(raw.session_id)
         if entry is not None:
             return entry.status()
-        profile = session_profile(self._settings.connection, principal.project_id, raw.session_id)
-        return {"running": False, "profile_id": profile, "pty_id": None, "exit_code": None}
+        return {"running": False, "profile_id": home.profile, "pty_id": None, "exit_code": None}
 
     def subscribe(self, principal: Principal, raw: object) -> PtySubscription:
         if not isinstance(raw, dto.PtySubscribeParams):

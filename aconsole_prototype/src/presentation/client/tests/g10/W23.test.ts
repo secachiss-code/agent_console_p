@@ -4,6 +4,7 @@ import type { SnapshotEnvelope } from "../../src/contracts/snapshot";
 import {
   CREATE_SESSION_METHOD,
   CreateSessionPresenter,
+  isDeletedSession,
   type CreateSessionForm,
   type CreateSessionParams,
   type CreateSessionRpc,
@@ -537,6 +538,23 @@ describe("W23 delegate session creation to the server", () => {
       "req_w23_uncertain",
       "req_w23_uncertain",
     ]);
+  });
+
+  it("starts a new request once the outcome of the previous one is known", () => {
+    const presenter = new CreateSessionPresenter({
+      rpc: { request: () => Promise.reject(new Error("unused")) },
+    });
+    const form = { projectId: PROJECT_A, title: "Same title", profileId: "claude" };
+    const first = presenter.requestIdFor(form);
+    expect(presenter.requestIdFor(form)).toBe(first);
+    presenter.resetAttempt(form);
+    expect(presenter.requestIdFor(form)).not.toBe(first);
+
+    const refusal = { code: -32602, data: { details: { check: "session_deleted" } } };
+    expect(isDeletedSession(refusal)).toBe(true);
+    expect(isDeletedSession({ code: -32602, data: { details: { check: "profile" } } })).toBe(false);
+    expect(isDeletedSession(new Error("WebSocket is not open"))).toBe(false);
+    expect(isDeletedSession(null)).toBe(false);
   });
 
   it("does not activate a late answer after the project selection moved", async () => {

@@ -17,6 +17,7 @@ boot id used by the D19 compare-and-set without rewriting ``0006``.
 rewriting ``0007``. ``upgrade(path, "0009")`` adds the optimistic draft
 revision used by H24 without rewriting ``0008``. ``upgrade(path, "0010")``
 adds the ``review_diff`` kind used by K10 without rewriting ``0009`` rows.
+``upgrade(path, "0011")`` adds the agent profile of a session.
 """
 
 from __future__ import annotations

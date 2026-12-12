@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 from dataclasses import dataclass
 from pathlib import Path
@@ -13,6 +14,7 @@ from bootstrap.app_config import AppConfig
 from bootstrap.browser_errors import invalid as _invalid
 from bootstrap.browser_gateway import catchup
 from bootstrap.browser_sessions import BrowserSessions, require_session
+from bootstrap.browser_terminal_profile import SessionHome
 from bootstrap.feature_lifecycle import FeatureLifecycle
 from bootstrap.project_lifecycle import ProjectLifecycle
 from bootstrap.settings_lease import SettingsLease
@@ -28,17 +30,15 @@ from infrastructure.persistence.local_workspace import (
     list_nodes,
     list_sessions,
 )
-from infrastructure.persistence.project_db_registry import (
-    ProjectDbRegistry,
-    state_path_resolver,
-)
+from infrastructure.persistence.project_db_registry import STATE_DB_NAME, ProjectDbRegistry
 from infrastructure.persistence.project_registry_store import ProjectRegistryStore
 from infrastructure.persistence.project_state_location import (
     data_state_resolver,
     state_dir_for,
 )
 from infrastructure.persistence.session_create_uow import SqliteSessionCreateUnitOfWork
-from infrastructure.persistence.terminal_profile_store import save_profile
+from infrastructure.persistence.session_profile_store import store_profile, stored_profile
+from infrastructure.persistence.terminal_profile_store import session_profile
 from infrastructure.persistence.worktree_preparer import DirectoryWorktreePreparer
 from presentation.transport.event_ring import EventRing
 from presentation.transport.ws_gateway import WsGateway
@@ -58,20 +58,23 @@ class _ProjectAccess:
 @final
 class BrowserWorkspace:
     def __init__(
-        self, project_id: str, config: AppConfig, settings: SettingsLease, socket: WsGateway,
+        self, project_id: str, root: Path, config: AppConfig, settings: SettingsLease,
+        socket: WsGateway,
     ) -> None:
+        """``root`` is passed in: a project opens before it enters the registry."""
         self._settings = settings
         self.project_id: str = project_id
         self._roots = ProjectRegistryStore(settings.connection)
         self._profiles = AgentProfileStore(settings.connection)
         self._ring = EventRing(1024, 2**20)
         self._stream = ProjectStream(project_id, config.epoch, self._ring)
-        resolver = state_path_resolver(self._roots, _ProjectAccess(project_id, ""))
+
+        def resolver(_project_id: str) -> Path:
+            return root / STATE_DB_NAME
+
         state_dir = state_dir_for(config.settings_path)
-        if state_dir is not None:
-            resolver = data_state_resolver(resolver, state_dir)
         registry = ProjectDbRegistry(
-            resolver,
+            resolver if state_dir is None else data_state_resolver(resolver, state_dir),
             Path(os.environ.get("XDG_RUNTIME_DIR") or "/dev/shm"),
         )
         self.projects = ProjectLifecycle(registry)
@@ -79,6 +82,8 @@ class BrowserWorkspace:
             project_id, settings, self.projects, self._stream, self._ring, socket)
         self.features = FeatureLifecycle({})
         self._create: CreateSession | None = None
+        self._creating: set[asyncio.Task[SessionSnapshot]] = set()
+        self._announced: set[str] = set()
         self.services = WorkspaceServices(project_id, self._roots, settings)
 
     def is_open(self) -> bool:
@@ -86,6 +91,9 @@ class BrowserWorkspace:
 
     async def close_before(self, deadline: float) -> None:
         try:
+            if self._creating:
+                left = deadline - asyncio.get_running_loop().time()
+                _ = await asyncio.wait(tuple(self._creating), timeout=max(0.0, left))
             await self.services.close()
             await self.features.close_before(deadline)
         finally:
@@ -111,6 +119,16 @@ class BrowserWorkspace:
     async def create_session(self, principal: Principal, raw: object) -> dict[str, object]:
         if not isinstance(raw, dto.CreateSessionParams):
             raise _invalid("Invalid create session parameters")
+        # A lost browser connection must not separate the commit from its event.
+        task = asyncio.create_task(self._create_and_announce(principal, raw))
+        self._creating.add(task)
+        task.add_done_callback(self._creating.discard)
+        return {"project_id": self.project_id, "session": await asyncio.shield(task)}
+
+    async def _create_and_announce(
+        self, principal: Principal, raw: dto.CreateSessionParams,
+    ) -> SessionSnapshot:
+        """A repeat announces a session whose event did not go out the first time."""
         async with self._stream.sequencer:
             resources = await self.projects.activate(self.project_id, principal)
             if self._create is None:
@@ -118,21 +136,31 @@ class BrowserWorkspace:
                     self.project_id, resources.writer, DirectoryWorktreePreparer(),
                 )
                 self._create = CreateSession(uow, self._roots, self._profiles)
-            existing = list_sessions(resources.reads, self.project_id)
             session = await self._create.execute(
                 _ProjectAccess(principal.project_id, principal.actor_id),
                 raw.request_id, raw.title, raw.profile_id,
             )
-            if all(row.session_id != session.session_id for row in existing):
-                with self._settings.connection as settings:
-                    save_profile(settings, self.project_id, session.session_id, raw.profile_id)
+            if session.session_id not in self._announced:
                 self.sessions.publish("session.created", {"session": session})
-        return {"project_id": self.project_id, "session": session}
+                self._announced.add(session.session_id)
+        return session
 
-    async def check_terminal_session(self, principal: Principal, session_id: str) -> None:
+    async def terminal_home(
+        self, principal: Principal, session_id: str, root: Path,
+    ) -> SessionHome:
+        """Agents of every session run in the project root and share its files."""
         resources = await self.projects.activate(self.project_id, principal)
         if require_session(resources, session_id).status is not SessionStatus.ACTIVE:
             raise _invalid("The session is archived.")
+        project = self.project_id
+        profile = (stored_profile(resources.reads, project, session_id)
+                   or session_profile(self._settings.connection, project, session_id))
+
+        async def remember(chosen: str) -> None:
+            await resources.writer.submit(
+                lambda connection: store_profile(connection, project, session_id, chosen))
+
+        return SessionHome(root, profile, remember)
 
     async def read_panel(self, principal: Principal, raw: object) -> dict[str, object]:
         if not isinstance(raw, browser_dto.WorkspacePanelParams):

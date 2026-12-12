@@ -47,8 +47,8 @@ if TYPE_CHECKING:
 
 _APP = Path(__file__).resolve().parents[2]
 _REPO = _APP.parent
-_HEAD_REVISION = "0010"
-_OLD_REVISIONS = tuple(f"{number:04d}" for number in range(1, 10))
+_HEAD_REVISION = "0011"
+_OLD_REVISIONS = tuple(f"{number:04d}" for number in range(1, 11))
 _SETTINGS_KEY = "g2-settings-key"
 _SETTINGS_WRONG_KEY = "g2-settings-wrong-key"
 _PARALLEL_KEY = "g2-parallel-settings-key"
@@ -941,6 +941,11 @@ def _seed_at_revision(connection: sqlite3.Connection, revision: str) -> None:
             "UPDATE plan_topologies SET draft_revision = ? WHERE plan_id = ?",
             (7, ids["plan"]),
         ).close()
+    elif revision == "0010":
+        _seed_job(connection, ids)
+        connection.execute(
+            "UPDATE async_jobs SET kind = 'review_diff' WHERE job_id = ?", (ids["job"],),
+        ).close()
     else:
         raise AssertionError(f"unexpected revision {revision}")
 
@@ -1007,6 +1012,14 @@ def _verify_seed(connection: sqlite3.Connection, revision: str) -> list[str]:
             "SELECT draft_revision FROM plan_topologies WHERE plan_id = ?",
             (ids["plan"],),
             7,
+        )
+    elif revision == "0010":
+        checks.append("review-job")
+        _require_value(
+            connection,
+            "SELECT kind FROM async_jobs WHERE job_id = ?",
+            (ids["job"],),
+            "review_diff",
         )
     else:
         raise AssertionError(f"unexpected revision {revision}")

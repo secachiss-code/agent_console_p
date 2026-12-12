@@ -16,6 +16,7 @@ from bootstrap.browser_errors import invalid as _invalid
 from bootstrap.browser_gateway import browser_gateway, catchup
 from bootstrap.browser_projects import BrowserProjects
 from bootstrap.browser_terminal import BrowserTerminals
+from bootstrap.browser_terminal_profile import SessionHome
 from bootstrap.browser_workspace import BrowserWorkspace
 from bootstrap.settings_lease import SettingsLease
 from contracts import browser_command_dto as browser_dto
@@ -42,11 +43,11 @@ class BrowserHome:
         self._access = BrowserAccess(_LOCAL, list_profiles(settings.connection))
         self._access.setup_enabled = True
         self._approvals = BrowserApprovals(settings)
-        self._terminals = BrowserTerminals(self._terminal_root, settings, execution,
+        self._terminals = BrowserTerminals(self._terminal_home, settings, execution,
                                            local=config.local_agents, approvals=self._approvals)
         self._projects = BrowserProjects(
             config, settings, self._access,
-            lambda project: BrowserWorkspace(project, config, settings, self._socket),
+            lambda project, root: BrowserWorkspace(project, root, config, settings, self._socket),
             self._terminals.stop_sessions,
         )
         router = RpcRouter()
@@ -124,12 +125,12 @@ class BrowserHome:
             return catchup(self._empty_ring, self._config.epoch, params)
         return self._projects.workspace.events(principal, params)
 
-    async def _terminal_root(self, principal: Principal, session_id: str) -> Path:
+    async def _terminal_home(self, principal: Principal, session_id: str) -> SessionHome:
         self._projects.authorize(principal)
         if self._projects.workspace is None or self._access.project_root is None:
             raise _invalid("Open a project folder first.")
-        await self._projects.workspace.check_terminal_session(principal, session_id)
-        return Path(self._access.project_root)
+        return await self._projects.workspace.terminal_home(
+            principal, session_id, Path(self._access.project_root))
 
     def is_open(self) -> bool:
         return self._projects.workspace is not None and self._projects.workspace.is_open()
@@ -138,5 +139,4 @@ class BrowserHome:
         try:
             await self._terminals.close_before(deadline)
         finally:
-            if self._projects.workspace is not None:
-                await self._projects.workspace.close_before(deadline)
+            await self._projects.close_before(deadline)

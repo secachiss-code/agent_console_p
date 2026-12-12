@@ -74,6 +74,20 @@ is_aconsole() {
   return 1
 }
 
+# Ждать завершения процессов из pids, а не освобождения порта: порт закрывается раньше баз.
+wait_stopped() {
+  local deadline=$(( SECONDS + $1 )) pid alive
+  while :; do
+    alive=0
+    for pid in "${pids[@]}"; do
+      if is_aconsole "$pid"; then alive=1; fi
+    done
+    (( alive )) || return 0
+    (( SECONDS < deadline )) || return 1
+    sleep 0.1
+  done
+}
+
 if port_busy; then
   if (( restart )); then
     read -ra pids <<<"$(fuser "$ACONSOLE_PORT/tcp" 2>/dev/null || true)"
@@ -91,8 +105,15 @@ if port_busy; then
       fi
     done
     printf 'Останавливаю AConsole на порту %s…\n' "$ACONSOLE_PORT"
-    kill -KILL "${pids[@]}" 2>/dev/null || true
-    for _ in {1..50}; do port_busy || break; sleep 0.1; done
+    # Демон сам закрывает агентов и базы за 10 с; запас — на последние операции после дедлайна.
+    kill -TERM "${pids[@]}" 2>/dev/null || true
+    if ! wait_stopped "${ACONSOLE_STOP_TIMEOUT:-15}"; then
+      printf 'AConsole не завершился вовремя, останавливаю принудительно.\n' >&2
+      for pid in "${pids[@]}"; do
+        if is_aconsole "$pid"; then kill -KILL "$pid" 2>/dev/null || true; fi
+      done
+      wait_stopped 5 || true
+    fi
     if port_busy; then
       printf 'Порт %s всё ещё занят.\n' \
         "$ACONSOLE_PORT" >&2

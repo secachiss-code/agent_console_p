@@ -60,6 +60,8 @@ class ApprovalCard:
     answering: bool = False
     gone: bool = False
     """The CLI stopped waiting while an answer was on its way."""
+    overdue: bool = False
+    """The time limit passed while an answer was on its way."""
 
     def wire(self) -> dict[str, object]:
         return {

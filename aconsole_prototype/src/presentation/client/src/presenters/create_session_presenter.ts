@@ -1015,6 +1015,12 @@ export { CreateSessionPresenter as SessionCreatePresenter };
 
 export type { SessionRow } from "../store/session_store";
 
+/** The server's refusal to repeat a request whose session was deleted since. */
+export function isDeletedSession(error: unknown): boolean {
+  const data = (error as { data?: { details?: { check?: unknown } } } | null)?.data;
+  return data?.details?.check === "session_deleted";
+}
+
 /** Build the exact H23 request tuple from a normalized form value. */
 export function createSessionParams(
   input: CreateSessionInput,

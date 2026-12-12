@@ -1,4 +1,4 @@
-import { CreateSessionPresenter } from "./presenters/create_session_presenter";
+import { CreateSessionPresenter, isDeletedSession } from "./presenters/create_session_presenter";
 import { ApprovalQueue, type ApprovalCoverage } from "./store/approval_queue";
 import { SessionStore, type SessionRecord } from "./store/session_store";
 import {
@@ -278,7 +278,13 @@ export class ClientApplication {
       this.view.setCreateHandler(
         bootstrap.profiles,
         async (title, profileId) => {
-          const session = await presenter.submit(this.projectId, title, profileId);
+          const form = { projectId: this.projectId, title, profileId };
+          const session = await presenter.submit(form);
+          // The request id protects a retry of a lost reply. Once the outcome is
+          // known, the same title and agent must start another session.
+          if (session !== null || isDeletedSession(presenter.error)) {
+            presenter.resetAttempt(form);
+          }
           if (session === null) {
             throw new Error(messageOf(presenter.error ?? "Could not create session"));
           }

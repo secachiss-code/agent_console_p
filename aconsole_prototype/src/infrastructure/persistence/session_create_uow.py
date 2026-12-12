@@ -5,6 +5,11 @@ with the same digest reuses the reserved session id; a different payload under
 the same request id is rejected. The session row is published only after the
 workspace exists. A failed preparation removes only the directory for the
 reserved session id and leaves the reservation for a retry.
+
+The row, its agent profile and ``published`` in the replay outcome are one
+commit, and deleting a session keeps the outcome. A published outcome without
+a row therefore means the session was deleted: a repeat is refused, it never
+creates the row or the directory again.
 """
 
 from __future__ import annotations
@@ -32,9 +37,11 @@ from infrastructure.persistence.session_create_support import (
     encode_outcome,
     now_ms,
     request_conflict,
+    session_deleted,
     session_snapshot,
     unauthorized,
 )
+from infrastructure.persistence.session_profile_store import store_profile
 from infrastructure.persistence.session_repository import load_session, save_session
 from infrastructure.persistence.sqlite_writer_thread import SqliteWriterThread
 
@@ -100,6 +107,7 @@ class SqliteSessionCreateUnitOfWork:
                     connection,
                     session_id,
                     title,
+                    profile_id,
                     worktree_path,
                     scope,
                     request_id,
@@ -118,8 +126,11 @@ class SqliteSessionCreateUnitOfWork:
         if record is not None:
             if record.request_digest != digest:
                 request_conflict(request_id)
-            session_id = decode_outcome(record).session_id
-            return record, load_session(connection, self._project_id, session_id)
+            outcome = decode_outcome(record)
+            session = load_session(connection, self._project_id, outcome.session_id)
+            if session is None and outcome.published:
+                session_deleted(request_id, outcome.session_id)
+            return record, session
         session_id = IdGenerator.session_id()
         outcome_json = encode_outcome(
             SessionCreateOutcome(session_id=session_id, published=False),
@@ -140,6 +151,7 @@ class SqliteSessionCreateUnitOfWork:
         connection: sqlite3.Connection,
         session_id: str,
         title: str,
+        profile_id: str,
         worktree_path: Path,
         scope: str,
         request_id: str,
@@ -155,6 +167,7 @@ class SqliteSessionCreateUnitOfWork:
             status=SessionStatus.ACTIVE,
         )
         save_session(connection, session)
+        store_profile(connection, self._project_id, session_id, profile_id)
         outcome = SessionCreateOutcome(
             session_id=session_id,
             published=True,

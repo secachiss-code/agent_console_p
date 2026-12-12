@@ -2,11 +2,17 @@
 
 ``settle`` is the only way out of the queue. It closes a card once: whoever
 comes second (a timeout, another tab, a new rule) learns that it was too late.
+
+While an answer is being delivered, a timeout or a stopped CLI only marks the
+card. The end of the delivery then decides: confirmed closes it with the
+person's answer; refused, failed, cancelled or too slow closes a marked card
+and leaves any other open for another try.
 """
 
 from __future__ import annotations
 
 import asyncio
+import logging
 import secrets
 import time
 from collections import deque
@@ -23,6 +29,10 @@ from bootstrap.approval_card_dto import (
 from domain.policies.approval_dto import ToolRequest, Verdict
 from domain.policies.approval_enums import RiskLevel
 from domain.policies.approval_policy import suggest_pattern
+
+_LOG = logging.getLogger(__name__)
+_DELIVERY_S = 15.0
+"""Longer than both attempts of the OpenCode client, 5 s each."""
 
 
 @final
@@ -48,11 +58,12 @@ class ApprovalQueue:
         self.cards[card.id] = card
         _ = self.notify(launch.project_id)
         try:
-            return await asyncio.wait_for(asyncio.shield(card.future), timeout_s)
-        except TimeoutError:
-            if not card.answering:
+            _ = await asyncio.wait({card.future}, timeout=timeout_s)
+            if card.answering:
+                card.overdue = True
+            else:
                 _ = self.settle(card, (card.on_timeout, f"No answer in {timeout_s} s"), "timeout")
-            return await card.future
+            return await asyncio.shield(card.future)
         except asyncio.CancelledError:
             card.gone = True
             if not card.answering:
@@ -72,19 +83,26 @@ class ApprovalQueue:
         """Give a person's answer to the CLI. False: not confirmed, the card stays open."""
         if card.deliver is not None and decision != "none":
             card.answering = True
+            confirmed = False
             try:
-                confirmed = await card.deliver(decision)
+                confirmed = await asyncio.wait_for(card.deliver(decision), _DELIVERY_S)
+            except Exception:
+                _LOG.exception("could not deliver the answer to request %s", card.id)
             finally:
                 card.answering = False
+                if not confirmed:
+                    self._undelivered(card)
             if not confirmed:
-                if card.gone:
-                    _ = self.settle(card, ("none", "The agent stopped waiting"), "terminal")
-                elif card.expires_ms <= int(time.time() * 1000):
-                    late = (card.on_timeout, "No confirmed answer in time")
-                    _ = self.settle(card, late, "timeout")
                 return False
         reason = "Denied in AConsole" if decision == "deny" else ""
         return self.settle(card, (decision, reason), "person")
+
+    def _undelivered(self, card: ApprovalCard) -> None:
+        """Close a card that nobody waits for any more; another one stays open."""
+        if card.gone:
+            _ = self.settle(card, ("none", "The agent stopped waiting"), "terminal")
+        elif card.overdue:
+            _ = self.settle(card, (card.on_timeout, "No confirmed answer in time"), "timeout")
 
     def record(self, launch: AgentLaunch, request: ToolRequest, decision: Decision, by: str,
                level: RiskLevel | None) -> Decision:

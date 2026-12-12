@@ -83,6 +83,17 @@ def request_conflict(request_id: str) -> NoReturn:
     )
 
 
+def session_deleted(request_id: str, session_id: str) -> NoReturn:
+    """Refuse a repeat of a request whose session was created and then deleted."""
+    raise AconsoleError(
+        code=ErrorCode.INVALID_PARAMS,
+        category=ErrorCategory.VALIDATION,
+        message="The session created by this request was deleted",
+        hint="Send a new request id to create another session",
+        details={"check": "session_deleted", "request_id": request_id, "session_id": session_id},
+    )
+
+
 def bad_outcome() -> NoReturn:
     """Reject a corrupt replay outcome instead of guessing its fields."""
     raise AconsoleError(
@@ -116,6 +127,7 @@ __all__ = [
     "encode_outcome",
     "now_ms",
     "request_conflict",
+    "session_deleted",
     "session_snapshot",
     "unauthorized",
 ]

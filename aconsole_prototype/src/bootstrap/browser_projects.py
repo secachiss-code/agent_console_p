@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import asyncio
-import logging
 import os
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable
+from contextlib import suppress
 from pathlib import Path
 from typing import final
 
@@ -14,6 +14,7 @@ from bootstrap.app_config import AppConfig
 from bootstrap.browser_access import BrowserAccess
 from bootstrap.browser_errors import invalid as _invalid
 from bootstrap.browser_workspace import BrowserWorkspace
+from bootstrap.project_releases import ProjectReleases, StopSessions
 from bootstrap.settings_lease import SettingsLease
 from contracts import browser_command_dto as dto
 from core.errors.aconsole_error import AconsoleError
@@ -26,12 +27,13 @@ from infrastructure.persistence.browser_setup_store import (
     save_selection,
     selected_root,
 )
-from infrastructure.persistence.local_workspace import list_profiles, register_root
+from infrastructure.persistence.local_workspace import (
+    list_profiles,
+    project_id_for,
+    register_root,
+)
 
-type BuildWorkspace = Callable[[str], BrowserWorkspace]
-type StopSessions = Callable[[str], Awaitable[None]]
-
-_LOG = logging.getLogger(__name__)
+type BuildWorkspace = Callable[[str, Path], BrowserWorkspace]
 
 
 @final
@@ -44,7 +46,8 @@ class BrowserProjects:
         self._settings = settings
         self._access = access
         self._build = build
-        self._stop_sessions = stop_sessions
+        self._releases = ProjectReleases(stop_sessions)
+        self._closed = False
         self._pending = asyncio.Lock()
         self.workspace: BrowserWorkspace | None = None
 
@@ -61,7 +64,7 @@ class BrowserProjects:
             return
         with self._settings.connection as settings:
             project_id = register_root(settings, root, self._config.settings_path)
-            self._publish(self._build(project_id), root)
+            self._publish(self._build(project_id, root), root)
 
     def _publish(self, workspace: BrowserWorkspace, root: Path) -> None:
         self.workspace = workspace
@@ -104,31 +107,49 @@ class BrowserProjects:
             previous = self.workspace
             if previous is not None and self._access.project_root == str(root):
                 return {"project_id": previous.project_id}
-            with self._settings.connection as settings:
-                project_id = register_root(settings, root, self._config.settings_path)
-                workspace = self._build(project_id)
-                try:
-                    _ = await workspace.projects.activate(project_id, Principal(project_id))
-                    save_selection(settings, root)
-                    settings.commit()
-                except Exception as error:
-                    await workspace.projects.deactivate(project_id)
-                    raise _invalid(f"Could not open project: {error}") from error
+            project_id = project_id_for(self._settings.connection, root)
+            await self._releases.wait(project_id)
+            workspace = self._build(project_id, root)
+            try:
+                _ = await workspace.projects.activate(project_id, Principal(project_id))
+                self._register(root)
+            except BaseException as error:
+                discarded = self._releases.start(workspace, stop_agents=False)
+                if not isinstance(error, Exception):
+                    raise
+                await asyncio.shield(discarded)
+                raise _invalid(f"Could not open project: {error}") from error
+            # No await since the commit: the saved choice and the open project agree.
             self._publish(workspace, root)
             if previous is not None:
-                await self._release(previous)
+                await asyncio.shield(self._releases.start(previous, stop_agents=True))
             return {"project_id": project_id}
 
-    async def _release(self, previous: BrowserWorkspace) -> None:
-        """The switch has already happened, so a failed cleanup must not report it as failed."""
+    def _register(self, root: Path) -> None:
+        """Save the project and its selection together.
+
+        Everyone shares this settings connection, so the transaction must not
+        stay open across an await: another command would commit it halfway.
+        """
+        if self._closed:
+            raise _invalid("AConsole is shutting down.")
+        with self._settings.connection as settings:
+            _ = register_root(settings, root, self._config.settings_path)
+            save_selection(settings, root)
+
+    async def close_before(self, deadline: float) -> None:
+        """Finish a running switch and earlier releases, then close the open project."""
+        self._closed = True
         try:
-            await self._stop_sessions(previous.project_id)
-        except Exception:
-            _LOG.exception("could not stop the agents of project %s", previous.project_id)
-        try:
-            await previous.close_before(asyncio.get_running_loop().time() + 5.0)
-        except Exception:
-            _LOG.exception("could not close project %s", previous.project_id)
+            with suppress(TimeoutError):
+                async with asyncio.timeout_at(deadline), self._pending:
+                    pass
+        finally:
+            try:
+                await self._releases.close_before(deadline)
+            finally:
+                if self.workspace is not None:
+                    await self.workspace.close_before(deadline)
 
     def register_profile(self, principal: Principal, raw: object) -> dict[str, str]:
         self.authorize(principal)

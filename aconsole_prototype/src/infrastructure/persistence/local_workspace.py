@@ -29,7 +29,7 @@ def register_root(
     root = requested.expanduser().resolve(strict=True)
     if not root.is_dir():
         raise ValueError("ACONSOLE_PROJECT_ROOT must name a directory")
-    project_id = "prj_" + sha256(bytes(root)).hexdigest()[:24]
+    project_id = _derived_id(root)
     now = time_ns() // 1_000_000
     state_dir = state_dir_for(settings_path)
     state = (
@@ -48,6 +48,21 @@ def register_root(
     if not _is_row(row) or len(row) != 1 or not isinstance(row[0], str):
         raise RuntimeError("project registry returned no project id")
     return row[0]
+
+
+def project_id_for(settings: ProjectRegistryQuery, root: Path) -> str:
+    """The id ``register_root`` returns for a resolved ``root``, without registering it."""
+    with closing(settings.execute(
+        "SELECT project_id FROM projects_registry WHERE root_path = ?", (str(root),),
+    )) as cursor:
+        row: object = cursor.fetchone()  # pyright: ignore[reportAny]
+    if _is_row(row) and len(row) == 1 and isinstance(row[0], str):
+        return row[0]
+    return _derived_id(root)
+
+
+def _derived_id(root: Path) -> str:
+    return "prj_" + sha256(bytes(root)).hexdigest()[:24]
 
 
 def list_profiles(settings: ProjectRegistryQuery) -> tuple[str, ...]:

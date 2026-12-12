@@ -1,10 +1,9 @@
-"""Read agent executables and persist the selected CLI for each browser session."""
+"""Agent executables, and session profiles saved in settings before state revision 0011."""
 
 from __future__ import annotations
 
 from contextlib import closing
 from pathlib import Path
-from time import time_ns
 from typing import TypeGuard
 
 import msgspec
@@ -28,15 +27,6 @@ def session_profile(settings: ProjectRegistryQuery, project: str, session: str) 
         row: object = cursor.fetchone()  # pyright: ignore[reportAny]
     value = _value(row)
     return msgspec.json.decode(value, type=str) if value else None
-
-
-def save_profile(settings: ProjectRegistryQuery, project: str, session: str, profile: str) -> None:
-    settings.execute(
-        """INSERT INTO system_settings (key, value_json, updated_at_epoch_ms) VALUES (?, ?, ?)
-        ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json,
-        rev = system_settings.rev + 1, updated_at_epoch_ms = excluded.updated_at_epoch_ms""",
-        (_key(project, session), msgspec.json.encode(profile).decode(), time_ns() // 1_000_000),
-    ).close()
 
 
 def forget_profile(settings: ProjectRegistryQuery, project: str, session: str) -> None:
