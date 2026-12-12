@@ -37,22 +37,60 @@ def index_counts(connection: sqlite3.Connection) -> tuple[int, int, int | None]:
 def line_hits(
     connection: sqlite3.Connection, project_id: str, query: str, limit: int = 100,
 ) -> tuple[dict[str, object], ...]:
-    """Search the full-text index and return matching lines with their symbol."""
-    expression = '"' + query.replace('"', '""') + '"'
+    """Matching lines with their symbol: whole words first, then any part of a word.
+
+    The last word may be unfinished. The full-text index knows only word starts,
+    so a part from the middle of a name needs a scan of the saved text.
+    """
+    expression = '"' + query.replace('"', '""') + '" *'
     needle = query.casefold()
     hits: list[dict[str, object]] = []
-    for found in search_files(connection, project_id, expression, limit=100):
-        lines = found.content_snippet.splitlines()
+    files = [(found.path, found.content_snippet)
+             for found in search_files(connection, project_id, expression, limit=100)] \
+        if any(char.isalnum() for char in query) else []
+    for path, text in files or _substring_files(connection, query):
+        lines = text.splitlines()
         matched = [number for number, text in enumerate(lines, 1) if needle in text.casefold()]
         for number in matched[:_LINES_PER_FILE] or [1]:
             hits.append({
-                "project_id": project_id, "path": found.path, "line": number,
+                "project_id": project_id, "path": path, "line": number,
                 "content_snippet": (lines[number - 1] if lines else "")[:_SNIPPET_CHARS],
-                "symbol_name": _enclosing_symbol(connection, found.path, number),
+                "symbol_name": _enclosing_symbol(connection, path, number),
             })
             if len(hits) >= limit:
                 return tuple(hits)
     return tuple(hits)
+
+
+def index_overview(connection: sqlite3.Connection) -> dict[str, object]:
+    """What the index holds: languages, kinds of symbols, recent and largest files."""
+    return {
+        "languages": _rows(connection, """SELECT language, COUNT(*) AS files, SUM(loc) AS lines
+            FROM code_files GROUP BY language ORDER BY lines DESC"""),
+        "symbols": _rows(connection, """SELECT kind, COUNT(*) AS count FROM code_symbols
+            GROUP BY kind ORDER BY count DESC"""),
+        "recent": _rows(connection, """SELECT path, loc AS lines, last_indexed_epoch_ms AS at_ms
+            FROM code_files ORDER BY last_indexed_epoch_ms DESC, path LIMIT 8"""),
+        "largest": _rows(connection, """SELECT path, loc AS lines FROM code_files
+            ORDER BY loc DESC, path LIMIT 8"""),
+    }
+
+
+def _rows(connection: sqlite3.Connection, query: str) -> tuple[dict[str, object], ...]:
+    with closing(connection.execute(query)) as cursor:
+        names = [column[0] for column in cursor.description]
+        rows: list[tuple[object, ...]] = cursor.fetchall()
+    return tuple(dict(zip(names, row, strict=True)) for row in rows)
+
+
+def _substring_files(connection: sqlite3.Connection, query: str) -> list[tuple[str, str]]:
+    escaped = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    with closing(connection.execute(
+        r"""SELECT path, content_snippet FROM files_fts
+        WHERE content_snippet LIKE ? ESCAPE '\' ORDER BY path LIMIT 100""", (f"%{escaped}%",),
+    )) as cursor:
+        rows: list[tuple[object, ...]] = cursor.fetchall()
+    return [(str(path), str(text)) for path, text in rows]
 
 
 def _enclosing_symbol(connection: sqlite3.Connection, path: str, line: int) -> str:

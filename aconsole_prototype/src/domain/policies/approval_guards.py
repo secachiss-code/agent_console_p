@@ -2,6 +2,7 @@
 
 A guard returns ``deny`` for actions that are never right for a coding agent
 and ``ask`` for actions a person must see even when a rule would allow them.
+The ``allow`` mode keeps the refusals and drops the questions.
 """
 
 from __future__ import annotations
@@ -24,10 +25,10 @@ GUARD_DESCRIPTIONS = (
     "git push --force and git push +ref are refused",
     "curl or wget piped into a shell or interpreter is refused",
     "dd or redirects to /dev/sd*, /dev/nvme* are refused",
-    "secrets (.env, ~/.ssh, keys, tokens) always need a person",
-    "agent settings (.claude/, .codex/, opencode.json, .git/hooks) always need a person",
-    "edits outside the project always need a person",
-    "commands that hide other commands ($(...), backticks, sh -c, eval) need a person",
+    "secrets (.env, ~/.ssh, keys, tokens) ask, except in the allow mode",
+    "agent settings (.claude/, .codex/, opencode.json, .git/hooks) ask, except in the allow mode",
+    "edits outside the project ask, except in the allow mode",
+    "hidden commands ($(...), backticks, sh -c, eval) ask, except in the allow mode",
 )
 
 

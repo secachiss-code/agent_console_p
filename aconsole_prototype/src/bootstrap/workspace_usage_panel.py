@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Iterable
 from dataclasses import asdict
+from datetime import date
 
 from application.use_cases.usage_totals import UsageTotals
 from bootstrap.browser_errors import invalid
@@ -15,12 +16,13 @@ from infrastructure.persistence.token_usage_reads import (
     source_states,
     unlinked_sessions,
 )
+from infrastructure.persistence.usage_report_reads import session_titles, usage_rows
 from infrastructure.persistence.visible_projects_dto import MissingProject
-from infrastructure.persistence.visible_projects_reads import all_totals
+from infrastructure.persistence.visible_projects_reads import all_totals, all_usage_rows
 
-_CHOICES = ({"id": "session", "title": "This session"},
-            {"id": "project", "title": "Entire project"},
-            {"id": "all", "title": "All projects"})
+_CHOICES = ({"id": "session", "title": "Эта сессия"},
+            {"id": "project", "title": "Весь проект"},
+            {"id": "all", "title": "Все проекты"})
 
 
 async def usage_panel(
@@ -41,10 +43,12 @@ def _one(resources: ProjectResources, session: str | None) -> dict[str, object]:
     with resources.reads.connection() as connection:
         totals = read_totals(connection, project, session)
         states = source_states(connection, session)
+        rows = usage_rows(connection, project, session)
+        names = session_titles(connection, project)
         orphans = () if session else unlinked_sessions(connection, project)
     notes = [f"{agent}: {detail or 'usage is unavailable'}"
              for agent, state, detail in states if state in ("unavailable", "unlinked")]
-    if any(state == "linked" for _, state, _ in states):
+    if totals.event_count == 0 and any(state == "linked" for _, state, _ in states):
         notes.append("A linked CLI has not written any usage yet.")
     if orphans:
         notes.append(f"No CLI log is linked to: {', '.join(orphans)}.")
@@ -52,12 +56,21 @@ def _one(resources: ProjectResources, session: str | None) -> dict[str, object]:
     known = totals.event_count > 0 or any(state == "read" for _, state, _ in states)
     empty = " ".join(notes) or "No CLI log is linked to this session, so its usage is unknown."
     return {"data": {**_counters(totals), "session_id": session} if known else None,
+            "report": _report(rows, names, "session"),
             "notice": " ".join(notes), "empty": empty}
+
+
+def _report(rows: tuple[dict[str, object], ...], names: dict[str, str],
+            owner: str) -> dict[str, object]:
+    """``owner`` says what ``rows[i]["owner"]`` names: a session or a project."""
+    return {"rows": rows, "names": names, "owner": owner, "today": date.today().isoformat()}
 
 
 async def _all(services: WorkspaceServices) -> dict[str, object]:
     """The sum of saved events; a project without any is named, not shown as zero."""
-    found, missing = await asyncio.to_thread(all_totals, services.visible_projects())
+    projects = services.visible_projects()
+    found, missing = await asyncio.to_thread(all_totals, projects)
+    report = await asyncio.to_thread(all_usage_rows, projects)
     spent = [(project, totals) for project, totals in found if totals.event_count]
     silent = ", ".join(project.name for project, totals in found if not totals.event_count)
     notes = [f"Partial total. Not included: {describe_missing(missing)}."] if missing else []
@@ -67,7 +80,9 @@ async def _all(services: WorkspaceServices) -> dict[str, object]:
     rows = ({**_counters(_sum(totals for _, totals in spent)), "label": title}, *(
         {**_counters(totals), "label": f"{project.name} · {project.root}"}
         for project, totals in spent))
-    return {"data": rows if spent else None, "notice": " ".join(notes),
+    names = {project.project_id: project.name for project in projects}
+    return {"data": rows if spent else None, "report": _report(report, names, "project"),
+            "notice": " ".join(notes),
             "empty": " ".join(notes) or "There are no projects in the list."}
 
 

@@ -24,5 +24,7 @@ class IndexStatus:
     removed: int = 0
     skipped: tuple[str, ...] = ()
     updated_at_epoch_ms: int | None = None
+    checked_at_epoch_ms: int | None = None
+    """When the files were last compared with the index, changed or not."""
     duration_ms: int | None = None
     error: str | None = None

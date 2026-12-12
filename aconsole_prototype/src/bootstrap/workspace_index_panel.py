@@ -11,7 +11,7 @@ from bootstrap.workspace_usage_panel import describe_missing
 from contracts.browser_command_dto import WorkspacePanelParams
 from infrastructure.git.workspace_git_reads import search_tracked
 from infrastructure.index.project_indexer_dto import IndexState, IndexStatus
-from infrastructure.persistence.code_index_reads import index_counts, line_hits
+from infrastructure.persistence.code_index_reads import index_counts, index_overview, line_hits
 from infrastructure.persistence.project_db_registry import ProjectResources
 from infrastructure.persistence.visible_projects_reads import all_hits
 
@@ -27,7 +27,9 @@ async def index_panel(
     status = asdict(_status(resources, services))
     query = (request.selection or "").strip()
     if not query:
-        return {"data": (), "status": status}
+        with resources.reads.connection() as connection:
+            overview = index_overview(connection)
+        return {"data": (), "status": status, "overview": overview}
     if request.scope == "all":
         hits, missing = await asyncio.to_thread(all_hits, services.visible_projects(), query)
         return {"data": hits, "status": status, "notice":
@@ -42,9 +44,11 @@ async def index_panel(
 def _status(resources: ProjectResources, services: WorkspaceServices) -> IndexStatus:
     """The current pass, or the saved index when this daemon has not run one yet."""
     status = services.indexer(resources).status
-    if status.state is not IndexState.IDLE:
+    if status.state is IndexState.READY or status.files:
         return status
     with resources.reads.connection() as connection:
         files, symbols, stamp = index_counts(connection)
-    return replace(status, state=IndexState.READY if files else IndexState.IDLE,
-                   files=files, symbols=symbols, updated_at_epoch_ms=stamp)
+    state = status.state if status.state is not IndexState.IDLE \
+        else IndexState.READY if files else IndexState.IDLE
+    return replace(status, state=state, files=files, symbols=symbols,
+                   updated_at_epoch_ms=stamp)

@@ -25,12 +25,13 @@ from infrastructure.agents.usage_log_dto import (
     UsageLogKind,
     UsageSource,
 )
-from infrastructure.agents.usage_log_locator import log_path
+from infrastructure.agents.usage_log_locator import claude_subagents, log_path
 from infrastructure.agents.usage_log_reader import read_log
 from infrastructure.agents.usage_source_error import UsageSourceError
 from infrastructure.persistence.project_db_registry import ProjectResources
 from infrastructure.persistence.usage_source_store import (
     bind_source,
+    claude_sessions,
     find_source,
     import_legacy,
     legacy_sources,
@@ -106,10 +107,10 @@ class UsageCollector:
                     return not batch.unfinished
 
     async def children(
-        self, parent: UsageSource, client: OpenCodePermissions,
+        self, parent: UsageSource, client: OpenCodePermissions | None,
     ) -> tuple[UsageSource, ...]:
-        """Bind the sessions OpenCode opened for subagents of ``parent``."""
-        found = tuple(
+        """Bind the provider sessions of the subagents of ``parent``."""
+        found = await asyncio.to_thread(claude_subagents, parent) if client is None else tuple(
             UsageSource(kind=parent.kind, provider_session_id=ident,
                         session_id=parent.session_id, executable=parent.executable)
             for ident in await asyncio.to_thread(
@@ -131,6 +132,9 @@ class UsageCollector:
                     opencode[item.source.executable or ""].append(item.source)
                 else:
                     _ = await self.sync(item.source, final_read=True)
+            for parent in await self._resources.writer.submit(claude_sessions):
+                for child in await self.children(parent, None):
+                    _ = await self.sync(child, final_read=True)
             for executable, sources in opencode.items():
                 await self._recover_opencode(executable, sources)
         except Exception:

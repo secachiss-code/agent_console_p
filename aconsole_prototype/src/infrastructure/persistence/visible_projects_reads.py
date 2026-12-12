@@ -16,6 +16,7 @@ from core.errors.aconsole_error import AconsoleError
 from infrastructure.persistence.code_index_reads import index_counts, line_hits
 from infrastructure.persistence.project_connection import open_project_reader
 from infrastructure.persistence.token_usage_reads import read_totals
+from infrastructure.persistence.usage_report_reads import usage_rows
 from infrastructure.persistence.visible_projects_dto import MissingProject, VisibleProject
 
 _HITS = 100
@@ -27,6 +28,13 @@ def all_totals(
     """Saved usage per project, sessions that are closed or deleted included."""
     return _collect(projects, lambda connection, project:
                     read_totals(connection, project.project_id))
+
+
+def all_usage_rows(projects: Iterable[VisibleProject]) -> tuple[dict[str, object], ...]:
+    """Daily usage of every readable project; a row's owner is its project."""
+    found, _ = _collect(projects, lambda connection, project:
+                        usage_rows(connection, project.project_id))
+    return tuple({**row, "owner": project.project_id} for project, rows in found for row in rows)
 
 
 def all_hits(

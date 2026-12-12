@@ -1472,3 +1472,87 @@ select {
   .approval-panel { margin: 0.4rem; padding: 0.5rem 0.6rem; max-height: 38dvh; }
   .approval-panel-summary { max-height: 5.5rem; }
 }
+
+/* ---- token usage and index overview ------------------------------------ */
+
+:root {
+  --usage-fresh: #338ced;
+  --usage-write: #e76624;
+  --usage-output: #00a888;
+  --usage-read: #338ced;
+}
+
+.usage-view { display: grid; gap: 1.1rem; max-width: 62rem; }
+.usage-purpose { margin: 0; color: var(--muted); max-width: 46rem; }
+.usage-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: 0.6rem; }
+.usage-tile {
+  display: grid;
+  align-content: start;
+  gap: 0.15rem;
+  padding: 0.7rem 0.8rem;
+  border-radius: 0.5rem;
+  background: var(--panel-strong);
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+.usage-tile strong { color: var(--text); font-size: 1.5rem; font-weight: 600; }
+.usage-steps { display: flex; gap: 0.35rem; }
+.usage-steps button {
+  padding: 0.3rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 0.35rem;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+.usage-steps button[aria-pressed="true"] { background: var(--panel-strong); border-color: var(--accent); color: var(--text); }
+.usage-chart { margin: 0; }
+.usage-chart figcaption { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.3rem 1rem; margin-bottom: 0.4rem; font-weight: 600; }
+.usage-legend { display: flex; flex-wrap: wrap; gap: 0.9rem; color: var(--muted); font-size: 0.82rem; font-weight: 400; }
+.usage-legend span::before { content: ""; display: inline-block; width: 0.65rem; height: 0.65rem; margin-right: 0.35rem; border-radius: 2px; background: var(--mark); }
+.usage-plot { position: relative; }
+.usage-plot svg { display: block; width: 100%; height: auto; }
+.usage-plot text { fill: var(--muted); font-size: 11px; }
+.usage-grid { stroke: var(--line); stroke-width: 1; }
+.usage-hit { fill: transparent; }
+.usage-hit:hover { fill: color-mix(in srgb, var(--text) 7%, transparent); }
+.usage-tip {
+  position: absolute;
+  top: 0;
+  z-index: 2;
+  display: grid;
+  gap: 0.15rem;
+  padding: 0.45rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 0.4rem;
+  background: var(--panel-strong);
+  font-size: 0.8rem;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.usage-tip[hidden] { display: none; }
+.usage-breakdown h3, .index-overview h3 { margin: 0 0 0.5rem; font-size: 0.95rem; }
+.usage-part {
+  display: grid;
+  grid-template-columns: minmax(8rem, 16rem) minmax(3rem, 1fr) 9.5rem;
+  align-items: center;
+  gap: 0.8rem;
+  padding: 0.22rem 0;
+  font-size: 0.88rem;
+}
+.usage-part-name { overflow-wrap: anywhere; }
+.usage-part-value { color: var(--muted); text-align: right; }
+.usage-track { height: 0.5rem; border-radius: 0.25rem; background: var(--panel-strong); }
+.usage-track span { display: block; min-width: 2px; height: 100%; border-radius: inherit; background: var(--usage-read); }
+.usage-table, .usage-help { overflow-x: auto; }
+.usage-table summary, .usage-help summary { color: var(--accent); cursor: pointer; }
+.usage-table table { margin-top: 0.5rem; border-collapse: collapse; font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+.usage-table :is(th, td) { padding: 0.3rem 0.8rem 0.3rem 0; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+.usage-table :is(th, td):first-child { text-align: left; }
+.usage-table th { color: var(--muted); font-weight: 500; }
+.usage-help dt { margin-top: 0.6rem; font-weight: 600; }
+.usage-help dd { margin: 0.1rem 0 0; color: var(--muted); max-width: 46rem; }
+.index-overview { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); gap: 1.4rem 2rem; margin-top: 1rem; }
+.index-overview dl { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.3rem 1rem; margin: 0; font-size: 0.87rem; }
+.index-overview dt { overflow-wrap: anywhere; }
+.index-overview dd { margin: 0; color: var(--muted); text-align: right; }

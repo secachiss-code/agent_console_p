@@ -55,19 +55,19 @@ _MATRIX = [
     (ToolRequest("claude", "WebFetch", ActionKind.WEB), _HIGH, _A, _Q, _Q),
     (ToolRequest("claude", "mcp__x__y", ActionKind.MCP), _HIGH, _A, _Q, _Q),
     (replace(_shell("ls"), escalated=True), _HIGH, _A, _Q, _Q),
-    # Not fully known or built-in questions: no mode allows these alone.
-    (_shell("echo $(id)"), _HIGH, _Q, _Q, _Q),
-    (_shell("(sudo id)"), _HIGH, _Q, _Q, _Q),
-    (_shell("for f in a b; do rm $f; done"), _HIGH, _Q, _Q, _Q),
-    (_shell("cd / && rm -rf home"), _HIGH, _Q, _Q, _Q),
-    (_shell("echo x > $HOME/.bashrc"), _HIGH, _Q, _Q, _Q),
-    (_shell("cp a .claude/settings.json"), _HIGH, _Q, _Q, _Q),
-    (_shell("cd .git/hooks && cp a pre-commit"), _HIGH, _Q, _Q, _Q),
-    (_shell("cat < .env"), _HIGH, _Q, _Q, _Q),
-    (_paths(_EDIT, "/outside/a.py"), _HIGH, _Q, _Q, _Q),
-    (_paths(_EDIT), _HIGH, _Q, _Q, _Q),
-    (ToolRequest("claude", "Mystery", ActionKind.OTHER), _HIGH, _Q, _Q, _Q),
-    (replace(_shell(""), recognized=False), _HIGH, _Q, _Q, _Q),
+    # Not fully known or built-in questions: only the allow mode runs these without a person.
+    (_shell("echo $(id)"), _HIGH, _A, _Q, _Q),
+    (_shell("(sudo id)"), _HIGH, _A, _Q, _Q),
+    (_shell("for f in a b; do rm $f; done"), _HIGH, _A, _Q, _Q),
+    (_shell("cd / && rm -rf home"), _HIGH, _A, _Q, _Q),
+    (_shell("echo x > $HOME/.bashrc"), _HIGH, _A, _Q, _Q),
+    (_shell("cp a .claude/settings.json"), _HIGH, _A, _Q, _Q),
+    (_shell("cd .git/hooks && cp a pre-commit"), _HIGH, _A, _Q, _Q),
+    (_shell("cat < .env"), _HIGH, _A, _Q, _Q),
+    (_paths(_EDIT, "/outside/a.py"), _HIGH, _A, _Q, _Q),
+    (_paths(_EDIT), _HIGH, _A, _Q, _Q),
+    (ToolRequest("claude", "Mystery", ActionKind.OTHER), _HIGH, _A, _Q, _Q),
+    (replace(_shell(""), recognized=False), _HIGH, _A, _Q, _Q),
     # Built-in refusals.
     (_shell("ls; sudo id"), _HIGH, _D, _D, _D),
     (_shell("rm -rf .."), _HIGH, _D, _D, _D),
@@ -104,7 +104,7 @@ def test_rules_count_in_every_default_mode_but_presets_do_not() -> None:
 
 def test_builtin_question_and_unknown_format_outrank_an_allow_rule() -> None:
     anything = ApprovalRule("all", Effect.ALLOW)
-    for mode in (ApprovalMode.ALLOW, ApprovalMode.DENY, ApprovalMode.RISK):
+    for mode in (ApprovalMode.DENY, ApprovalMode.RISK):
         for path in ("/outside/a.py", "/p/.env", "/p/.claude/settings.json"):
             assert _judge(_paths(_EDIT, path), mode, _LOW, anything).effect is Effect.ASK
         odd = ToolRequest("claude", "X", ActionKind.OTHER, recognized=False)
@@ -119,3 +119,21 @@ def test_relative_paths_start_at_the_working_folder_and_stop_at_the_root() -> No
     assert _judge(_shell("rm -rf ../..", "/p/src"), ApprovalMode.ALLOW).effect is Effect.DENY
     assert _judge(_shell("echo x > ../b", "/p/src"), ApprovalMode.RISK, _MEDIUM).effect \
         is Effect.ALLOW
+
+
+def test_allow_mode_asks_only_by_a_saved_ask_rule() -> None:
+    hidden = _shell("for f in a b; do cat $f; done > /tmp/out")
+    assert _judge(hidden, ApprovalMode.ALLOW).effect is Effect.ALLOW
+    assert _judge(_paths(_EDIT, "/p/.env"), ApprovalMode.ALLOW).effect is Effect.ALLOW
+    ask = ApprovalRule("q", Effect.ASK, "edit", ".env")
+    assert _judge(_paths(_EDIT, "/p/.env"), ApprovalMode.ALLOW, _LOW, ask).effect is Effect.ASK
+    assert _judge(_shell("sudo ls"), ApprovalMode.ALLOW).effect is Effect.DENY
+
+
+def test_the_container_view_of_the_project_is_inside_it() -> None:
+    assert _judge(_paths(_EDIT, "/run/host/p/a.py"), ApprovalMode.RISK, _MEDIUM).effect \
+        is Effect.ALLOW
+    assert _judge(_shell("cd /run/host/p/src && ls", "/run/host/p"), ApprovalMode.RISK).effect \
+        is Effect.ALLOW
+    assert _judge(_paths(_EDIT, "/run/host/q/a.py"), ApprovalMode.RISK, _MEDIUM).effect \
+        is Effect.ASK

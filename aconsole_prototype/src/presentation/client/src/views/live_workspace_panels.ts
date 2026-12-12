@@ -1,10 +1,11 @@
 import type { WsClient } from "../transport/ws_client";
 import { ConceptView, type ConceptRevisionView } from "./concept_view";
 import { DiffView, type CheckpointDiff } from "./diff_view";
+import { renderIndexOverview, type IndexOverview } from "./index_overview_view";
 import { IndexView, type CodeSearchHit } from "./index_view";
 import { PlanView, type PlanSnapshot } from "./plan_view";
 import type { ShellViewOptions, WorkspaceKey, WorkspacePanelId } from "./shell_view";
-import { UsageView, type UsageTotals } from "./token_view";
+import { UsageReportView, type UsageReport } from "./usage_report_view";
 
 interface Choice { readonly id: string; readonly title: string }
 interface IndexStatus {
@@ -14,6 +15,7 @@ interface IndexStatus {
   readonly parsed: number;
   readonly skipped: readonly string[];
   readonly updated_at_epoch_ms: number | null;
+  readonly checked_at_epoch_ms?: number | null;
   readonly duration_ms: number | null;
   readonly error: string | null;
 }
@@ -23,6 +25,8 @@ interface PanelResult {
   readonly empty?: string;
   readonly notice?: string;
   readonly status?: IndexStatus;
+  readonly overview?: IndexOverview;
+  readonly report?: UsageReport;
   readonly data: unknown;
 }
 
@@ -33,16 +37,19 @@ type ProjectHit = CodeSearchHit & {
 };
 
 const INDEX_POLL_MS = 1000;
+const INDEX_IDLE_MS = 10_000;
+const USAGE_POLL_MS = 15_000;
 
 /** One line about the project index: progress, counters, or the failure. */
 export function describeIndex(status: IndexStatus): string {
-  if (status.state === "failed") return `Indexing failed: ${status.error ?? "unknown error"}`;
-  if (status.state === "indexing") return "Indexing the project…";
-  if (status.state === "idle") return "The project has not been indexed yet.";
-  const when = status.updated_at_epoch_ms === null ? ""
-    : ` · updated ${new Date(status.updated_at_epoch_ms).toLocaleTimeString()}`;
-  const skipped = status.skipped.length ? ` · ${status.skipped.length} files with syntax errors` : "";
-  return `Indexed ${status.files.toLocaleString()} files · ${status.symbols.toLocaleString()} symbols${when}${skipped}`;
+  if (status.state === "failed") return `Индексация не удалась: ${status.error ?? "причина неизвестна"}`;
+  if (status.state === "idle") return "Проект ещё не проиндексирован.";
+  if (status.state === "indexing" && status.files === 0) return "Идёт первая индексация проекта…";
+  const at = status.checked_at_epoch_ms ?? status.updated_at_epoch_ms;
+  const when = at === null ? "" : ` · проверено ${new Date(at).toLocaleString("ru")}`;
+  const skipped = status.skipped.length ? ` · с ошибками синтаксиса: ${status.skipped.length}` : "";
+  const now = status.state === "indexing" ? " · обновляется…" : "";
+  return `Файлов: ${status.files.toLocaleString("ru")} · символов: ${status.symbols.toLocaleString("ru")}${when}${skipped}${now}`;
 }
 
 const labels = { plan: "Plan", diff: "Comparison", concepts: "Concept", tokens: "Scope" } as const;
@@ -78,6 +85,8 @@ class LivePanel {
   private readonly indexLine: HTMLElement | null = null;
   private readonly searchScope: HTMLSelectElement | null = null;
   private disposed = false;
+  private searched = false;
+  private usage: UsageReportView | null = null;
   private poll: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
@@ -104,6 +113,14 @@ class LivePanel {
       input.maxLength = 256;
       input.placeholder = "Search code";
       input.setAttribute("aria-label", "Search code");
+      // Clearing the field brings the overview back.
+      input.addEventListener("input", () => {
+        if (input?.value !== "" || !this.searched) return;
+        this.revision += 1;
+        this.searched = false;
+        this.status.textContent = "";
+        void this.readStatus(false);
+      });
       button.textContent = "Search";
       const reindex = doc.createElement("button");
       reindex.type = "button";
@@ -142,7 +159,7 @@ class LivePanel {
     });
     host.append(toolbar, ...(this.indexLine ? [this.indexLine] : []), this.status, this.content);
     if (panel === "index") void this.readStatus(false);
-    else void this.load(null);
+    else void this.load(panel === "tokens" ? "project" : null);
   }
 
   dispose(): void {
@@ -153,6 +170,7 @@ class LivePanel {
 
   private async load(selection: string | null): Promise<void> {
     const revision = ++this.revision;
+    this.searched = Boolean(selection);
     this.status.textContent = "Loading…";
     try {
       const result = await this.client.request("workspace.readPanel", {
@@ -163,8 +181,10 @@ class LivePanel {
       if (result.status) this.showIndex(result.status);
       this.selection = result.selected ?? selection;
       this.updateChoices(result.choices ?? []);
+      this.usage = null;
       this.content.replaceChildren();
-      this.status.textContent = this.render(result.data) ? result.notice ?? ""
+      if (this.panel === "tokens") this.followUsage();
+      this.status.textContent = this.render(result.data, result.report) ? result.notice ?? ""
         : [result.empty ?? empty[this.panel], this.panel === "index" ? result.notice : ""]
           .filter(Boolean).join(" ");
     } catch (error) {
@@ -178,8 +198,9 @@ class LivePanel {
   /** Read the index progress; only ``reindex`` starts a pass. Search results stay as they are. */
   private async readStatus(reindex: boolean): Promise<void> {
     let status: IndexStatus | undefined;
+    let overview: IndexOverview | undefined;
     try {
-      ({ status } = await this.client.request("workspace.readPanel", {
+      ({ status, overview } = await this.client.request("workspace.readPanel", {
         session_id: this.scope.sessionId, panel: this.panel, selection: null, reindex,
       }) as PanelResult);
     } catch (error) {
@@ -187,14 +208,33 @@ class LivePanel {
         this.indexLine.textContent = `Could not read the index status: ${messageOf(error)}`;
       }
     }
-    if (status && !this.disposed) this.showIndex(status);
+    if (this.disposed || !status) return;
+    this.showIndex(status);
+    if (overview && !this.searched) renderIndexOverview(this.content, overview, status.skipped);
+  }
+
+  /** Agents keep working while the panel is open: replace the figures, keep the view. */
+  private followUsage(): void {
+    if (this.poll !== null) clearTimeout(this.poll);
+    const revision = this.revision;
+    this.poll = setTimeout(() => {
+      void this.client.request("workspace.readPanel", {
+        session_id: this.scope.sessionId, panel: this.panel, selection: this.selection,
+      }).then((raw) => {
+        const { data, report } = raw as PanelResult;
+        if (revision !== this.revision) return;
+        if (this.usage && report && data) this.usage.render(report, this.selection ?? "project");
+        else if (data) { void this.load(this.selection); return; }
+        this.followUsage();
+      }, () => { if (revision === this.revision) this.followUsage(); });
+    }, USAGE_POLL_MS);
   }
 
   private showIndex(status: IndexStatus): void {
     if (this.indexLine) this.indexLine.textContent = describeIndex(status);
     if (this.poll !== null) clearTimeout(this.poll);
-    this.poll = status.state === "indexing"
-      ? setTimeout(() => { void this.readStatus(false); }, INDEX_POLL_MS) : null;
+    this.poll = setTimeout(() => { void this.readStatus(false); },
+      status.state === "indexing" ? INDEX_POLL_MS : INDEX_IDLE_MS);
   }
 
   private updateChoices(choices: readonly Choice[]): void {
@@ -227,7 +267,7 @@ class LivePanel {
     }
   }
 
-  private render(data: unknown): boolean {
+  private render(data: unknown, report?: UsageReport): boolean {
     if (data === null || data === undefined) return false;
     switch (this.panel) {
       case "plan": {
@@ -251,13 +291,9 @@ class LivePanel {
       }
       case "concepts": new ConceptView(this.content).showConcept(data as ConceptRevisionView); return true;
       case "tokens": {
-        const query = this.selection === "all" ? { dimension: "project" }
-          : this.selection === "project"
-            ? { dimension: "project", projectId: this.scope.projectId }
-            : { dimension: "session", ...this.scope };
-        new UsageView(this.content).render(query, data as UsageTotals);
-        this.content.querySelector(".usage-dimensions")?.remove();
-        if (this.selection === "all") this.content.querySelector(".usage-scope")?.remove();
+        if (!report) return false;
+        this.usage = new UsageReportView(this.content);
+        this.usage.render(report, this.selection ?? "project");
         return true;
       }
       case "diff": {
@@ -284,6 +320,7 @@ class LivePanel {
           const snippet = card.querySelector(".index-snippet");
           if (location === null || snippet === null) return;
           const details = card.ownerDocument.createElement("details");
+          details.open = true;
           const summary = card.ownerDocument.createElement("summary");
           summary.textContent = location.textContent;
           details.append(summary, snippet);

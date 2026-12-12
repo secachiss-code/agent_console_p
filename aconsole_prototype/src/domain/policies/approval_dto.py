@@ -29,6 +29,8 @@ class ToolRequest:
     """False when the CLI sent a shape the reader does not understand."""
     escalated: bool = False
     """The agent asked to run outside its own sandbox."""
+    question: bool = False
+    """The agent asks the person something; only the CLI can show and return the answer."""
     internal: bool = False
     """The agent's own bookkeeping (plans, questions); it touches nothing itself."""
 

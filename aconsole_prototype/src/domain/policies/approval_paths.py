@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import posixpath
 
+_HOST_VIEW = "/run/host"
 _SECRET_PARTS = frozenset((".ssh", ".gnupg", ".aws", ".kube", ".docker", ".password-store"))
 _SECRET_NAMES = frozenset(("id_rsa", "id_ed25519", "id_ecdsa", ".netrc", ".pgpass", ".npmrc",
                            ".pypirc", "credentials", "auth.json", "service.json"))
@@ -20,6 +21,15 @@ def absolute(path: str, base: str) -> str:
     if not posixpath.isabs(text):
         text = posixpath.join(base, text)
     return posixpath.normpath(text)
+
+
+def own_view(text: str, root: str) -> str:
+    """Spell the project of ``text`` like ``root``.
+
+    A CLI in a container sees the host's ``/home/...`` as ``/run/host/home/...``.
+    Without this the project's own files look like files outside it.
+    """
+    return text.replace(_HOST_VIEW + root, root) if not root.startswith(_HOST_VIEW) else text
 
 
 def inside(path: str, root: str) -> bool:

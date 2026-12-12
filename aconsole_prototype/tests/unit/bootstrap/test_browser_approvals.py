@@ -216,9 +216,32 @@ def test_rule_and_mode_changes_recheck_the_queue() -> None:
     assert noticed and set(noticed) == {"prj"}
 
 
-def test_stopping_codex_denies_a_call_that_still_waits() -> None:
+def test_allow_mode_answers_everything_but_the_agents_own_question() -> None:
     service, rpc = _service()
     _mode(rpc, "allow")
+
+    async def scenario() -> None:
+        launch = service.register("prj", "s1", "claude", "/p")
+
+        async def send(phase: str, tool: str, **data: str) -> object:
+            answer = await asyncio.wait_for(service.hook(launch.token, {
+                "phase": phase, "payload": {"tool_name": tool, "cwd": "/p", "tool_input": {**data}},
+            }), 1)
+            return answer["decision"]
+
+        for phase in ("pre", "permission"):
+            assert await send(phase, "Bash", command="for f in $(ls); do cat .env; done") == "allow"
+            assert await send(phase, "Write", file_path="/tmp/x") == "allow"
+            assert await send(phase, "BrandNewTool") == "allow"
+            assert await send(phase, "AskUserQuestion") == "none"
+        assert not service.queue.cards
+
+    asyncio.run(scenario())
+
+
+def test_stopping_codex_denies_a_call_that_still_waits() -> None:
+    service, rpc = _service()
+    _mode(rpc, "risk")
 
     async def scenario() -> None:
         launch = service.register("prj", "s1", "codex", "/p")

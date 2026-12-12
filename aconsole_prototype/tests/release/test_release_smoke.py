@@ -120,7 +120,7 @@ _APP = Path(__file__).resolve().parents[2]
 _REPO = _APP.parent
 _PACK = _APP / "pack"
 _CLIENT = _APP / "src" / "presentation" / "client"
-_VERSION = "0.2.12"
+_VERSION = "0.2.13"
 _WHEEL = f"aconsole-{_VERSION}-py3-none-any.whl"
 _PACKAGES = (
     "application",
@@ -852,6 +852,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_PATH);
     } else if (id === "concepts") {
       await host.getByText("Persisted browser concept body", {exact:true}).waitFor();
     } else if (id === "tokens") {
+      await host.getByLabel("Scope").selectOption("session");
       await host.getByText("Codex did not accept the AConsole hooks").waitFor();
       await host.getByLabel("Scope").selectOption("project");
       await host.locator('.usage-view[data-dimension="project"]').waitFor();
@@ -859,7 +860,6 @@ const { chromium } = require(process.env.PLAYWRIGHT_PATH);
       await host.getByRole("searchbox", {name: "Search code"}).fill("workspace needle");
       await host.getByRole("button", {name: "Search", exact:true}).click();
       const match = host.locator('.index-hit[data-path="tracked.txt"]');
-      await match.locator("summary").click();
       await match.getByText("workspace needle").waitFor();
     }
     if (screenshots && id !== "terminal") {

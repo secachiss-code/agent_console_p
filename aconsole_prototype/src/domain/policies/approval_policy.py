@@ -19,7 +19,7 @@ from domain.policies.approval_dto import (
 from domain.policies.approval_enums import ActionKind, ApprovalMode, Effect, RiskLevel
 from domain.policies.approval_guards import guard
 from domain.policies.approval_modes import DEFAULT_MODES, decide_by_default, highest
-from domain.policies.approval_paths import absolute, relative
+from domain.policies.approval_paths import absolute, own_view, relative
 from domain.policies.approval_risk import assess_parts, assess_request
 from domain.policies.approval_rules import (
     applicable,
@@ -37,6 +37,10 @@ _RANK = {Effect.ALLOW: 0, Effect.ASK: 1, Effect.DENY: 2}
 
 def evaluate(request: ToolRequest, context: RequestContext, settings: ApprovalSettings,
              rules: tuple[ApprovalRule, ...]) -> Verdict:
+    root = context.root
+    request = replace(request, command=own_view(request.command, root),
+                      cwd=own_view(request.cwd, root), detail=own_view(request.detail, root),
+                      paths=tuple(own_view(path, root) for path in request.paths))
     plan = parse_shell(request.command) if request.kind is ActionKind.SHELL else None
     guarded = guard(request, plan, context.root)
     whole, grades = assess_request(request, plan, context), assess_parts(request, plan, context)

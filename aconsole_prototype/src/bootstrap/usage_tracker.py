@@ -78,17 +78,16 @@ class UsageTracker:
                 queue = list(self._sources.values())
                 while queue:
                     source = queue.pop()
-                    if self._client is not None:
-                        queue.extend(await self._new_children(source, self._client))
+                    queue.extend(await self._new_children(source))
                     _ = await self._collector.sync(source, self._client, final_read=final_read)
             except Exception:
                 _LOG.exception("could not read the usage of session %s", self._session)
 
     async def _new_children(
-        self, source: UsageSource, client: OpenCodePermissions,
+        self, source: UsageSource,
     ) -> list[UsageSource]:
         try:
-            children = await self._collector.children(source, client)
+            children = await self._collector.children(source, self._client)
         except UsageSourceError as error:
             _LOG.warning("usage of %s: %s", source.provider_session_id, error.detail)
             return []

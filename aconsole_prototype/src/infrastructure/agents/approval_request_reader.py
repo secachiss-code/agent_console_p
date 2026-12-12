@@ -27,6 +27,7 @@ _INTERNAL_TOOLS = frozenset((
     "task", "agent", "skill", "sendmessage", "bashoutput", "taskoutput", "taskstop", "killshell",
     "taskcreate", "taskget", "tasklist", "taskupdate", "update_plan", "request_user_input",
     "question", "plan_enter", "plan_exit"))
+_QUESTION_TOOLS = frozenset(("askuserquestion", "request_user_input", "question"))
 _PATH_KEYS = ("file_path", "notebook_path", "path", "filePath")
 _PATCH_FILE = re.compile(r"^\*\*\* (?:Add|Update|Delete) File: (.+)$|^\*\*\* Move to: (.+)$",
                          re.MULTILINE)
@@ -58,7 +59,8 @@ def from_hook(agent: str, payload: dict[str, JsonValue], root: str) -> ToolReque
     detail = _text(data.get("url")) or _text(data.get("query")) or _text(data.get("description"))
     return ToolRequest(agent, tool, kind, detail=detail[:300], cwd=base,
                        recognized=isinstance(raw_input, dict),
-                       internal=tool.lower() in _INTERNAL_TOOLS)
+                       internal=tool.lower() in _INTERNAL_TOOLS,
+                       question=tool.lower() in _QUESTION_TOOLS)
 
 
 def from_opencode(request: dict[str, JsonValue], root: str) -> ToolRequest:
@@ -74,7 +76,8 @@ def from_opencode(request: dict[str, JsonValue], root: str) -> ToolRequest:
         paths = tuple(absolute(item, root) for item in resources if item and item != "*")
         return ToolRequest("opencode", action, kind, paths=paths, cwd=root)
     return ToolRequest("opencode", action, kind, detail=" ".join(resources)[:300], cwd=root,
-                       internal=action.lower() in _INTERNAL_TOOLS)
+                       internal=action.lower() in _INTERNAL_TOOLS,
+                       question=action.lower() in _QUESTION_TOOLS)
 
 
 def _kind(tool: str) -> ActionKind:

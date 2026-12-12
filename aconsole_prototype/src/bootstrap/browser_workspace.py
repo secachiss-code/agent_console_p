@@ -101,7 +101,7 @@ class BrowserWorkspace:
 
     async def snapshot(self, principal: Principal, _params: object) -> SnapshotEnvelope:
         resources = await self.projects.activate(self.project_id, principal)
-        _ = self.services.indexer(resources).refresh()
+        self.services.indexer(resources).watch()
         _ = self.services.usage(resources)
         return await capture(self._stream, self)
 

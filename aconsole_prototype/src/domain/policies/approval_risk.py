@@ -4,7 +4,7 @@ Low is a read inside the project, medium an edit of known paths inside it, and
 high everything that reaches out, runs unknown code, or is not fully known. A
 shell command is graded per simple command and per redirect; the caller takes
 the highest grade. ``known=False`` marks a request whose effect the text does
-not show: no mode may allow it on its own.
+not show: ``risk`` never allows it, whatever the threshold.
 """
 
 from __future__ import annotations

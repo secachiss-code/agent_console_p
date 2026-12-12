@@ -47,6 +47,18 @@ def log_path(source: UsageSource) -> Path:
         f"No log of session {source.provider_session_id} was found", missing=True)
 
 
+def claude_subagents(parent: UsageSource) -> tuple[UsageSource, ...]:
+    """Transcripts of the subagents of one Claude session; Claude keeps them beside its own."""
+    if parent.kind is not UsageLogKind.CLAUDE_TRANSCRIPT or not parent.path:
+        return ()
+    folder = log_path(parent).with_suffix("") / "subagents"
+    return tuple(
+        UsageSource(kind=parent.kind, session_id=parent.session_id, path=str(file),
+                    provider_session_id=f"{parent.provider_session_id}/{file.stem}",
+                    executable=parent.executable)
+        for file in sorted(folder.glob("**/*.jsonl")))
+
+
 def codex_home(executable: Path) -> Path:
     on_host = executable.is_relative_to(_HOST_ROOT)
     configured = os.environ.get("CODEX_HOME")

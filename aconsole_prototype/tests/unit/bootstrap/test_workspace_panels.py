@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import sqlite3
 from contextlib import closing
 from pathlib import Path
@@ -159,5 +160,81 @@ def test_search_in_all_projects_separates_equal_paths(tmp_path: Path) -> None:
             assert "empty" in str(answer["notice"]) and "not indexed" in str(answer["notice"])
             # The search changed neither the open project nor its index.
             assert rig.space.services.indexer(await rig.resources()).status.files == 0
+
+    asyncio.run(scenario())
+
+
+def test_usage_report_adds_up_to_the_totals_and_keeps_deleted_sessions(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        async with WorkspaceRig(tmp_path) as rig:
+            _ = rig.profile("codex", "")
+            kept, closed = [await rig.session(title, "codex") for title in ("Kept", "Closed")]
+            await _spend(rig, kept, 10, 5)
+            await _spend(rig, closed, 100)
+            _ = await rig.space.sessions.delete(rig.who, SessionRefParams(session_id=closed))
+            for scope, requests in (("session", 2), ("project", 3), ("all", 3)):
+                report = (await rig.panel(kept, "tokens", scope))["report"]
+                assert isinstance(report, dict)
+                rows = rows_of({"data": report["rows"]})
+                spent = sum(int(str(row[key])) for row in rows
+                            for key in ("fresh", "cache_read", "cache_write", "output"))
+                assert spent == await rig.total(kept, scope)
+                assert sum(int(str(row["requests"])) for row in rows) == requests
+                assert {row["day"] for row in rows} == {report["today"]}
+
+    asyncio.run(scenario())
+
+
+def test_claude_subagents_are_read_after_the_session_was_finished(tmp_path: Path) -> None:
+    def line(ident: str) -> str:
+        return json.dumps({"type": "assistant", "sessionId": "c", "message": {
+            "id": ident, "model": "m", "stop_reason": "end_turn",
+            "usage": {"input_tokens": 1, "output_tokens": 2}}}) + "\n"
+
+    async def scenario() -> None:
+        async with WorkspaceRig(tmp_path) as rig:
+            _ = rig.profile("codex", "")
+            session = await rig.session("Claude", "codex")
+            log = tmp_path / "c.jsonl"
+            _ = log.write_text(line("a"), encoding="utf-8")
+            source = UsageSource(kind=UsageLogKind.CLAUDE_TRANSCRIPT, provider_session_id="c",
+                                 session_id=session, path=str(log))
+            collector = rig.space.services.usage(await rig.resources())
+            await collector.bind(source)
+            assert await collector.sync(source, final_read=True)
+            nested = tmp_path / "c" / "subagents" / "deep"
+            nested.mkdir(parents=True)
+            _ = (nested.parent / "agent-1.jsonl").write_text(line("b"), encoding="utf-8")
+            _ = (nested / "agent-2.jsonl").write_text(line("d"), encoding="utf-8")
+            await collector.recover()
+            await collector.recover()
+            assert await rig.total(session) == 9
+
+    asyncio.run(scenario())
+
+
+def test_index_covers_documents_skips_secrets_and_finds_parts_of_words(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        async with WorkspaceRig(tmp_path) as rig:
+            _ = rig.profile("codex", "")
+            session = await rig.session("Index", "codex")
+            for name, text in (("a.py", "def readUsagePanel():\n    pass\n"),
+                               ("notes.md", "Индексация проекта\n"), ("auth.json", "{}"),
+                               ("build/out.js", "readUsagePanel()"), ("broken.py", "def (")):
+                path = rig.root / name
+                path.parent.mkdir(exist_ok=True)
+                _ = path.write_text(text, encoding="utf-8")
+            indexer = rig.space.services.indexer(await rig.resources())
+            indexer.watch()
+            status = await indexer.refresh()
+            assert (status.files, status.skipped) == (2, ("broken.py",))
+            for query, found in (("readUs", "a.py"), ("UsagePan", "a.py"), ("():", "a.py"),
+                                 ("индексац", "notes.md")):
+                hits = rows_of(await rig.panel(session, "index", query))
+                assert [hit["path"] for hit in hits] == [found], query
+            overview = (await rig.panel(session, "index"))["overview"]
+            assert isinstance(overview, dict)
+            languages = rows_of({"data": overview["languages"]})
+            assert {row["language"] for row in languages} == {"python", "markdown"}
 
     asyncio.run(scenario())

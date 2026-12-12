@@ -101,6 +101,13 @@ def unread_sources(connection: sqlite3.Connection) -> tuple[StoredUsageSource, .
         connection, f"{_COLUMNS} WHERE is_complete = 0 ORDER BY agent_kind, provider_session_id"))
 
 
+def claude_sessions(connection: sqlite3.Connection) -> tuple[UsageSource, ...]:
+    """Claude's own sessions; the id of a subagent holds a slash."""
+    return tuple(item.source for item in _load(
+        connection, f"""{_COLUMNS} WHERE agent_kind = ? AND state != 'unlinked'
+        AND instr(provider_session_id, '/') = 0""", (UsageLogKind.CLAUDE_TRANSCRIPT.value,)))
+
+
 def import_legacy(
     connection: sqlite3.Connection, sources: Iterable[UsageLogSource],
 ) -> None:

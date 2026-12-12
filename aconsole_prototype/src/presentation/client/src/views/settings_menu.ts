@@ -44,10 +44,10 @@ const AGENT_NAMES: Readonly<Record<string, string>> = {
   claude: "Claude Code", codex: "Codex", opencode: "OpenCode",
 };
 const MODES = [
-  ["manual", "Manual", "Every question the CLI asks goes to a card. Rules can only deny."],
-  ["auto", "Automatic", "Rules and presets answer; anything else goes to a card."],
-  ["autonomous", "Unattended", "Rules and presets answer; anything else is denied with a reason."],
-  ["allow", "Разрешать по умолчанию", "Без правила действие разрешается, если встроенная проверка не требует вопроса."],
+  ["manual", "Спрашивать всё", "Каждый вопрос агента показывается карточкой. Правила могут только запрещать."],
+  ["auto", "Спрашивать без правила", "Отвечают правила и готовые наборы, об остальном AConsole спросит."],
+  ["autonomous", "Без присмотра: отклонять без правила", "Отвечают правила и готовые наборы, остальное отклоняется с причиной."],
+  ["allow", "Всегда разрешать", "Вопросов нет: разрешается всё, включая секреты, настройки агентов и запись вне проекта. Останавливают только ваши правила Deny и Ask и встроенные запреты (sudo, rm -rf вне проекта, force push). Команды внутри $(…) и sh -c не проверяются."],
   ["deny", "Запрещать по умолчанию", "Без правила действие отклоняется без карточки. Правила Allow, Deny и Ask действуют."],
   ["risk", "По критичности", "Без правила разрешаются действия до выбранного порога, об остальных AConsole спросит."],
 ] as const;

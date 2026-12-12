@@ -5,7 +5,8 @@ batch through the project writer. Parsing is CPU-bound Python (``ast``) and
 tree-sitter walks; on CPython 3.15t without the GIL the pool runs it on all
 cores in this process. Tree-sitter grammars that still need the GIL stay
 behind ``tree_sitter_gate.parse_lock`` (see ``docs/09_FREE_THREADING.md``).
-Only one pass runs at a time; a second request joins the running one.
+Only one pass runs at a time; a second request joins the running one. ``watch``
+repeats the pass while the project is open, so the index follows the files.
 """
 
 from __future__ import annotations
@@ -23,7 +24,7 @@ from typing import final
 from application.context.python_symbol_parser import ParseResult, parse_python
 from infrastructure.index.csharp_symbol_parser import parse_csharp
 from infrastructure.index.csharp_symbol_parser import resolve_local_imports as resolve_cs
-from infrastructure.index.file_scanner import FileStamp, scan
+from infrastructure.index.file_scanner import TEXT_LANGUAGES, FileStamp, scan
 from infrastructure.index.project_indexer_dto import IndexState, IndexStatus
 from infrastructure.index.rust_symbol_parser import parse_rust
 from infrastructure.index.rust_symbol_parser import resolve_local_imports as resolve_rs
@@ -33,10 +34,17 @@ from infrastructure.persistence.code_index_store import FileIndex, remove_file, 
 from infrastructure.persistence.sqlite_writer_thread import SqliteWriterThread
 
 _BATCH = 100
+_WATCH_S = 30.0
+_WATCH_SHARE = 20  # a pass may take at most 1/20 of the time
 _LANGUAGES = {".py": "python", ".rs": "rust", ".ts": "typescript", ".tsx": "typescript",
               ".cs": "csharp"}
 
 type _Parsed = tuple[FileStamp, bytes, ParseResult]
+
+
+def _language(path: str) -> str:
+    suffix = Path(path).suffix
+    return _LANGUAGES.get(suffix) or TEXT_LANGUAGES.get(suffix.lower(), "")
 
 
 @final
@@ -53,6 +61,7 @@ class ProjectIndexer:
         self._workers = workers or os.process_cpu_count() or 1
         self._status = IndexStatus(IndexState.IDLE)
         self._task: asyncio.Task[IndexStatus] | None = None
+        self._watch: asyncio.Task[None] | None = None
 
     @property
     def status(self) -> IndexStatus:
@@ -64,18 +73,31 @@ class ProjectIndexer:
             self._task = asyncio.create_task(self._run(), name=f"index-{self._project}")
         return self._task
 
+    def watch(self) -> None:
+        """Index now and keep the index fresh until ``close``."""
+        if self._watch is None or self._watch.done():
+            self._watch = asyncio.create_task(self._repeat(), name=f"index-watch-{self._project}")
+        else:
+            _ = self.refresh()
+
+    async def _repeat(self) -> None:
+        while True:
+            _ = await asyncio.shield(self.refresh())
+            spent = (self._status.duration_ms or 0) / 1000
+            await asyncio.sleep(max(_WATCH_S, spent * _WATCH_SHARE))
+
     async def close(self) -> None:
-        task = self._task
-        if task is not None and not task.done():
-            _ = task.cancel()
-            _ = await asyncio.gather(task, return_exceptions=True)
+        for task in (self._watch, self._task):
+            if task is not None and not task.done():
+                _ = task.cancel()
+                _ = await asyncio.gather(task, return_exceptions=True)
 
     async def _run(self) -> IndexStatus:
         started = time.monotonic()
         self._status = replace(self._status, state=IndexState.INDEXING, error=None)
         try:
             previous = await self._writer.submit(indexed_stamps)
-            delta = await asyncio.to_thread(scan, self._root, previous)
+            delta = await asyncio.to_thread(scan, self._root, previous, broad=True)
             parsed, skipped = await asyncio.to_thread(self._parse_all, delta.updated)
             for offset in range(0, len(parsed), _BATCH):
                 batch = parsed[offset:offset + _BATCH]
@@ -93,6 +115,7 @@ class ProjectIndexer:
         self._status = IndexStatus(
             IndexState.READY, files=files, symbols=symbols, parsed=len(parsed),
             removed=len(delta.removed), skipped=skipped, updated_at_epoch_ms=stamp,
+            checked_at_epoch_ms=time.time_ns() // 1_000_000,
             duration_ms=int((time.monotonic() - started) * 1000),
         )
         return self._status
@@ -121,14 +144,16 @@ class ProjectIndexer:
             result = parse_rust(path, source)
         elif path.endswith((".ts", ".tsx")):
             result = parse_typescript(path, source)
-        else:
+        elif path.endswith(".cs"):
             result = parse_csharp(path, source)
+        else:
+            result = ParseResult(path, (), (), ())
         return stamp, source, result
 
     def _write(self, connection: sqlite3.Connection, batch: Sequence[_Parsed]) -> None:
         for stamp, source, result in batch:
             replace_file(connection, self._project, FileIndex.from_parse(
-                stamp.path, result, language=_LANGUAGES.get(Path(stamp.path).suffix, ""),
+                stamp.path, result, language=_language(stamp.path),
                 source=source, content_snippet=source.decode("utf-8", "replace"),
                 body_hash=stamp.digest,
             ))

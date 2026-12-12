@@ -134,6 +134,10 @@ class BrowserApprovals:
         pre, codex = phase == "pre", launch.agent == "codex"
         if pre and self.strict and request.internal and not verdict.source.startswith("rule:"):
             return _NONE, "", verdict
+        if request.question and settings.mode in (ApprovalMode.ALLOW, ApprovalMode.RISK) \
+                and not verdict.source.startswith("rule:"):
+            # Allowing it here would return an empty answer instead of the person's.
+            return _NONE, "", verdict
         if verdict.effect is Effect.DENY:
             return ("deny", verdict.reason), verdict.source, verdict
         if verdict.effect is Effect.ALLOW:
