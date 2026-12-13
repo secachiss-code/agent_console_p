@@ -33,7 +33,7 @@
 | `src/application/interfaces/outbound/` | ILogger, IUnitOfWork, IGitRunner, ICheckProvider, ICiProfileRunner, IResearchBridge, порты расширений и состояния проекта | FGate 1+6, I18, CHANGELOG 0.2.14 |
 | `src/application/use_cases/` | Сценарии. I18 запускает проверенный CI-профиль; `manage_extensions`, `read_project_state` и сводка состояния — CHANGELOG 0.2.14 | FGate 1+6, I18 |
 | `src/application/context/` | AST-сжатие, бюджеты токенов, стабилизация prompt cache, редакция секретов | Gate 7, FGate 1+6 |
-| `src/infrastructure/persistence/` | Хранилище: settings, state, миграции. Профиль сессии — в `work_sessions.profile_id` (ревизия 0011), инвентарь и отчёты анализа — в ревизии 0013. Файлы баз — `../data/` | ARCH-03, Gate 2, Note DB Architecture |
+| `src/infrastructure/persistence/` | Хранилище: settings, state, миграции. Профиль сессии — в `work_sessions.profile_id` (ревизия 0011), инвентарь и отчёты анализа — в ревизии 0013, импорты индекса — в 0014. Файлы баз — `../data/` | ARCH-03, Gate 2, Note DB Architecture |
 | `src/infrastructure/extensions/` | Встроенный каталог из `bundle.json`, внешний TUF, пакеты, манифест, снимок входов и запуск в Bubblewrap | CHANGELOG 0.2.14 и 0.2.15, `../.project/docs/10_PROJECT_STATE.md` |
 | `src/infrastructure/agents/` | Адаптеры Claude Code, Codex, OpenCode, Cursor; хуки разрешений, квоты и журналы расхода | FGate 3+9, CHANGELOG 0.2.6 и 0.2.10 |
 | `src/infrastructure/pty/` | PTY-сессии, нормализатор потока, ring buffer | FGate 3+9, Gate 9 |
