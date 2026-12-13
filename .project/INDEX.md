@@ -4,7 +4,7 @@
 
 ## Реализация 0.2.x
 
-[Архитектура, аудит, DAG-H и тест-дизайн](docs/00_INDEX.md) · [Живое состояние и расширения](docs/10_PROJECT_STATE.md) · [Дашборд](docs/plan/DASHBOARD.md) · [Предупреждения](docs/WARNING.md) · [История изменений](CHANGELOG.md).
+[Архитектура, аудит, DAG-H и тест-дизайн](docs/00_INDEX.md) · [Живое состояние и расширения](docs/10_PROJECT_STATE.md) · [Несколько проектов](docs/11_MULTI_PROJECT.md) · [Дашборд](docs/plan/DASHBOARD.md) · [Предупреждения](docs/WARNING.md) · [История изменений](CHANGELOG.md).
 
 ## Как работать агенту
 
@@ -52,7 +52,7 @@
 | `aconsole_prototype/src/application/` | Порты inbound/outbound, сценарии, управление расширениями, чтение состояния и подготовка контекста (`context/`) | FGate 1+6, стиль MediatR, CHANGELOG 0.2.14 |
 | `aconsole_prototype/src/infrastructure/` | Реализации портов: `agents`, `ast`, `attachments`, `extensions`, `git`, `index`, `persistence`, `pty`, `quality`, `research`, `runtime`, `security`, `vault` | ARCH-03 |
 | `aconsole_prototype/src/contracts/` | Схемы msgspec, каталоги RPC и MCP, DTO анализа и расширений, источник генерации TypeScript | CTR-01…CTR-05 |
-| `aconsole_prototype/src/bootstrap/` | Composition root, эшелоны E0–E3, службы расширений, анализ проекта, доступ CLI и фоновое закрытие проектов | ARCH-05, CHANGELOG 0.2.14 |
+| `aconsole_prototype/src/bootstrap/` | Composition root, эшелоны E0–E3, службы расширений, анализ проекта, доступ CLI, реестр открытых проектов, их закрытие и простой | ARCH-05, CHANGELOG 0.2.14 и 0.2.16 |
 | `aconsole_prototype/src/presentation/interfaces/` | Контракты MVP: IViewChannel, IPresenter, IMcpTool, IEventRing | FGate 1+6, Note UI |
 | `aconsole_prototype/src/presentation/transport/` | WebSocket, RPC, PTY-мультиплексор и приём hook-событий | CTR-01, FGate 3+9, Gate 9 |
 | `aconsole_prototype/src/presentation/mcp/` | Lean MCP и фильтрация инструментов по режиму | FGate 8, Gate 8 |

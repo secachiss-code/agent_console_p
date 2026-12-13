@@ -44,7 +44,7 @@
 | `src/infrastructure/runtime/`, `security/`, `vault/` | Изоляция запуска, независимая проверка, Obsidian Canvas | Gate 4, Gate 8 |
 | `src/infrastructure/attachments/`, `ast/` | Проверка PNG и AST-утилиты | Gate 10, Gate 7 |
 | `src/contracts/` | DTO и каталоги RPC/MCP на msgspec, включая анализ, расширения и состояние проекта | CTR-01…CTR-05, FGate 3+9 |
-| `src/bootstrap/` | daemon, контейнер, проводка ядра, эшелоны E0–E3, браузерные сервисы, службы расширений со встроенным каталогом, анализ проекта, доступ CLI и фоновое закрытие проектов (`project_releases.py`) | ARCH-05, CHANGELOG 0.2.14 и 0.2.15 |
+| `src/bootstrap/` | daemon, контейнер, проводка ядра, эшелоны E0–E3, браузерные сервисы, службы расширений со встроенным каталогом, анализ проекта, доступ CLI, реестр открытых проектов (`browser_projects.py`), их закрытие и простой | ARCH-05, CHANGELOG 0.2.14–0.2.16 |
 | `src/presentation/transport/` | WebSocket, RPC, PTY-мультиплексор и приём hook-событий | CTR-01, FGate 3+9, Gate 9 |
 | `src/presentation/mcp/` | Lean MCP и фильтрация инструментов по режиму | FGate 8, Gate 8 |
 | `src/presentation/interfaces/mvp_protocol.py` | IViewChannel, IPresenter, IMcpTool, IEventRing | Note UI, FGate 1+6 |
@@ -53,7 +53,7 @@
 | `src/presentation/client/src/transport/` | WebSocket-клиент | CTR-01, Gate 10 |
 | `src/presentation/client/src/store/` | Состояние сессии, очередь запросов разрешений и подписчик живого состояния проекта | Note UI, CHANGELOG 0.2.10 и 0.2.14 |
 | `src/presentation/client/src/presenters/` | Presenter боковой панели, рабочих панелей и создания сессии с защитой от повторного запроса | Note UI, CHANGELOG 0.2.11 |
-| `src/presentation/client/src/views/` | Passive DOM: проект, сессии, терминал xterm.js, панели рабочей зоны, approval panel, «Расширения», «Диагностика» и маячки сессии | Gate 10, CHANGELOG 0.2.14 и 0.2.15 |
+| `src/presentation/client/src/views/` | Passive DOM: оболочка с вкладками и «Рядом», проект, сессии, терминал xterm.js, панели рабочей зоны, approval panel, «Расширения», «Диагностика» и маячки сессии | Gate 10, CHANGELOG 0.2.14 и 0.2.15 |
 
 Сборка клиента пишет результат в `pack/presentation/` (`vite.config.ts`, `outDir`). Встроенный каталог стартовых пакетов лежит в wheel (`bootstrap/starter_extensions`), для запуска из дерева `run.sh` указывает `ACONSOLE_BUNDLED_EXTENSIONS_DIR=pack/extensions`. Установленные пакеты расширений, кеш внешнего TUF-каталога и helper песочницы демон держит в `<каталог settings.db>/extensions/`, то есть в `../data/extensions/`; этот каталог не входит в git.
 
@@ -64,9 +64,10 @@
 | `tests/unit/core/` | Ошибки, идентификаторы, пути, JSON, гранулярность, запрет сырого SQL |
 | `tests/unit/domain/` | Пять автоматов, граф, политики, находки качества |
 | `tests/unit/contracts/` | Живой каталог RPC, размер Lean MCP, снимок, идемпотентность генератора TS |
-| `tests/unit/bootstrap/` | Импорт E0, переключение и закрытие проектов, повтор `session.create`, доставка разрешений, `run.sh --restart`, наблюдение OpenCode, занятость терминала, анализ проекта, доступ CLI, установка всех пяти стартовых пакетов из `bundle.json` и проверка повреждённого bundle |
+| `tests/unit/bootstrap/` | Импорт E0, открытие, изоляция, простой и закрытие проектов, повтор `session.create`, доставка разрешений, `run.sh --restart`, наблюдение OpenCode, занятость терминала, анализ проекта, доступ CLI, установка всех пяти стартовых пакетов из `bundle.json` и проверка повреждённого bundle |
 | `tests/unit/infrastructure/` | Конфигурация разрешений, чтение запросов, лимиты CLI, пути баз, журналы расхода, пакеты и запуск расширений |
 | `tests/acceptance/g0/` … `tests/acceptance/g10/` | Приёмочные тесты по воротам. Конкретный файл задаёт карточка вершины |
+| `src/presentation/client/tests/e2e/several_projects.e2e.ts` | Вкладки, «Рядом», лимит, предупреждение и закрытие на настоящем демоне |
 | `src/presentation/client/tests/e2e/starter_extensions.e2e.ts` | Установка пяти пакетов из wheel без каталога и запуск проверок |
 
 Перед запуском тестов активируй окружение из корня репозитория: `source .venv/bin/activate`, затем перейди в `aconsole_prototype/`. Из этого каталога то же самое — `source ../.venv/bin/activate`. Системный `python` может не содержать `pytest`; тогда используй `../.venv/bin/python -m pytest`. Подробнее — в [../.project/PROJECT.md](../.project/PROJECT.md).
