@@ -49,17 +49,17 @@
 |---|---|---|
 | `aconsole_prototype/src/core/` | Shared Kernel: ошибки AIP-193, IdGenerator, PathSanitizer, JsonSerializer | ARCH-01, FGate 1+6 |
 | `aconsole_prototype/src/domain/` | Чистый домен: 5 автоматов, H-DAG, политики разрешений и квот, ActionableFinding | ARCH-02, ARCH-04, FGate 1+6 |
-| `aconsole_prototype/src/application/` | Порты inbound/outbound, сценарии, управление расширениями, чтение состояния и подготовка контекста (`context/`) | FGate 1+6, стиль MediatR, CHANGELOG 0.2.14 |
+| `aconsole_prototype/src/application/` | Порты inbound/outbound, сценарии, управление расширениями, чтение состояния, проектный контекст снимка и подготовка контекста (`context/`) | FGate 1+6, стиль MediatR, CHANGELOG 0.2.14 и 0.2.16 |
 | `aconsole_prototype/src/infrastructure/` | Реализации портов: `agents`, `ast`, `attachments`, `extensions`, `git`, `index`, `persistence`, `pty`, `quality`, `research`, `runtime`, `security`, `vault` | ARCH-03 |
-| `aconsole_prototype/src/contracts/` | Схемы msgspec, каталоги RPC и MCP, DTO анализа и расширений, источник генерации TypeScript | CTR-01…CTR-05 |
+| `aconsole_prototype/src/contracts/` | Схемы msgspec, каталоги RPC и MCP, DTO анализа, расширений и управления проектами, источник генерации TypeScript | CTR-01…CTR-05, CHANGELOG 0.2.16 |
 | `aconsole_prototype/src/bootstrap/` | Composition root, эшелоны E0–E3, службы расширений, анализ проекта, доступ CLI, реестр открытых проектов, их закрытие и простой | ARCH-05, CHANGELOG 0.2.14 и 0.2.16 |
 | `aconsole_prototype/src/presentation/interfaces/` | Контракты MVP: IViewChannel, IPresenter, IMcpTool, IEventRing | FGate 1+6, Note UI |
-| `aconsole_prototype/src/presentation/transport/` | WebSocket, RPC, PTY-мультиплексор и приём hook-событий | CTR-01, FGate 3+9, Gate 9 |
+| `aconsole_prototype/src/presentation/transport/` | WebSocket, RPC, PTY-мультиплексор, управляющее соединение и приём hook-событий | CTR-01, FGate 3+9, Gate 9, CHANGELOG 0.2.16 |
 | `aconsole_prototype/src/presentation/mcp/` | Lean MCP и фильтрация инструментов по режиму | FGate 8, Gate 8 |
-| `aconsole_prototype/src/presentation/client/` | Passive View: Vite, strict TypeScript, xterm.js, диагностика и расширения | Note UI, Gate 10, CHANGELOG 0.2.14 |
+| `aconsole_prototype/src/presentation/client/` | Passive View: Vite, strict TypeScript, xterm.js, диагностика, расширения, вкладки проектов и «Рядом» | Note UI, Gate 10, CHANGELOG 0.2.14–0.2.16 |
 | `aconsole_prototype/extensions/` | Исходники пяти стартовых пакетов: Ruff, Pyright, Vulture, Python Profiler, pre-commit | CHANGELOG 0.2.14 и 0.2.15 |
 | `aconsole_prototype/hatch_build.py` | Хук wheel: встроенный `bundle.json` и пакеты в `bootstrap/starter_extensions` | CHANGELOG 0.2.15 |
-| `aconsole_prototype/tests/unit/` | Модульные тесты слоёв core, domain, contracts, bootstrap, infrastructure, включая анализ и запуск расширений | Gate 0, Gate 1+6, CHANGELOG 0.2.14 |
+| `aconsole_prototype/tests/unit/` | Модульные тесты слоёв core, domain, contracts, bootstrap, infrastructure, включая анализ, запуск расширений, изоляцию и закрытие проектов | Gate 0, Gate 1+6, CHANGELOG 0.2.14–0.2.16 |
 | `aconsole_prototype/scripts/ci.sh` | Прогон CI в формате журнала GitHub Actions | FGate 1+6, пункт F1-10 в `description.html` |
 | `aconsole_prototype/scripts/check.sh` | Тот же прогон и запись `.project/docs/iterations/ITER-F1.md` | F1-10 |
 | `aconsole_prototype/scripts/build.sh` | Стартовые пакеты, wheel и сборка клиента в `pack/` | каталог `pack/`, CHANGELOG 0.2.15 |

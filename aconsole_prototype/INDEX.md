@@ -50,10 +50,10 @@
 | `src/presentation/interfaces/mvp_protocol.py` | IViewChannel, IPresenter, IMcpTool, IEventRing | Note UI, FGate 1+6 |
 | `src/presentation/client/` | Vite + strict TypeScript | Note UI, Gate 10 |
 | `src/presentation/client/src/contracts/` | Сгенерированные типы экранов и RPC | CTR-01, `scripts/gen_ts_contracts.py` |
-| `src/presentation/client/src/transport/` | WebSocket-клиент | CTR-01, Gate 10 |
-| `src/presentation/client/src/store/` | Состояние сессии, очередь запросов разрешений и подписчик живого состояния проекта | Note UI, CHANGELOG 0.2.10 и 0.2.14 |
+| `src/presentation/client/src/transport/` | WebSocket-клиент и управляющее соединение `control_link` | CTR-01, Gate 10, CHANGELOG 0.2.16 |
+| `src/presentation/client/src/store/` | Состояние сессии, очередь запросов разрешений, подписчик живого состояния проекта, список проектов и раскладка окна | Note UI, CHANGELOG 0.2.10, 0.2.14 и 0.2.16 |
 | `src/presentation/client/src/presenters/` | Presenter боковой панели, рабочих панелей и создания сессии с защитой от повторного запроса | Note UI, CHANGELOG 0.2.11 |
-| `src/presentation/client/src/views/` | Passive DOM: оболочка с вкладками и «Рядом», проект, сессии, терминал xterm.js, панели рабочей зоны, approval panel, «Расширения», «Диагностика» и маячки сессии | Gate 10, CHANGELOG 0.2.14 и 0.2.15 |
+| `src/presentation/client/src/views/` | Passive DOM: оболочка с вкладками и «Рядом», проект, сессии, терминал xterm.js, панели рабочей зоны, approval panel, «Расширения», «Диагностика» и маячки сессии | Gate 10, CHANGELOG 0.2.14–0.2.16 |
 
 Сборка клиента пишет результат в `pack/presentation/` (`vite.config.ts`, `outDir`). Встроенный каталог стартовых пакетов лежит в wheel (`bootstrap/starter_extensions`), для запуска из дерева `run.sh` указывает `ACONSOLE_BUNDLED_EXTENSIONS_DIR=pack/extensions`. Установленные пакеты расширений, кеш внешнего TUF-каталога и helper песочницы демон держит в `<каталог settings.db>/extensions/`, то есть в `../data/extensions/`; этот каталог не входит в git.
 

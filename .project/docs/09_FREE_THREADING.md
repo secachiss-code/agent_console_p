@@ -2,7 +2,7 @@
 
 Демон AConsole выбран на free-threading сборке CPython 3.15t ради одного свойства: CPU-работа на Python идёт параллельно в **одном процессе с общей памятью**, без пиклинга, без пула процессов и без копирования снимков между ними. Этот документ фиксирует, как демон обязан работать без GIL, что этому мешает сейчас и в каком порядке снимать ограничения.
 
-## 1. Состояние на 0.2.14 (измерено 2026-12-12)
+## 1. Состояние на 0.2.16 (измерено 2026-12-13)
 
 | Факт | Как проверено |
 |---|---|
@@ -10,8 +10,8 @@
 | При импорте без `PYTHON_GIL=0` GIL снова включают ровно три расширения: `sqlcipher3._sqlite3`, `tree_sitter_rust._binding`, `tree_sitter_typescript._binding`. msgspec, sqlite3, SQLAlchemy, alembic, keyring, tree_sitter, tree_sitter_c_sharp объявляют `Py_mod_gil` | импорт по одному модулю; `tests/unit/bootstrap/test_free_threading.py` |
 | С `PYTHON_GIL=0` весь граф модулей `src/` импортируется, GIL остаётся выключенным | тот же тест |
 | Демон с `PYTHON_GIL=0` проходит путь E0 → `/bootstrap` → WebSocket → `app.snapshot` → E1 (SQLCipher settings, миграция state, writer-нить, read pool) → SIGTERM, код 0 | ручной smoke, `/health → runtime.gil_enabled=false` |
-| Параллельный pytest без GIL (`--parallel-threads=auto`): 738 тестов на 0.2.2, 833 на 0.2.10, 853 на 0.2.11 и 911 на 0.2.14 | `scripts/ci.sh`, шаг `pytest-free-threaded` |
-| Известный сбой: segfault в обходе дерева `rust_symbol_parser._visit` при параллельном разборе | `.project/docs/plan/evidence/g10-free-threaded-crash.txt`; закрыт глобальным `parse_lock`; прогоны 0.2.10, 0.2.11 и 0.2.14 зелёные |
+| Параллельный pytest без GIL (`--parallel-threads=auto`): 738 тестов на 0.2.2, 833 на 0.2.10, 853 на 0.2.11, 911 на 0.2.14 и 915 на 0.2.16 | `scripts/ci.sh`, шаг `pytest-free-threaded` |
+| Известный сбой: segfault в обходе дерева `rust_symbol_parser._visit` при параллельном разборе | `.project/docs/plan/evidence/g10-free-threaded-crash.txt`; закрыт глобальным `parse_lock`; прогоны 0.2.10–0.2.16 зелёные |
 | До 0.2.2 `run.sh` запускал демон с `PYTHON_GIL=1`: продукт работал с GIL, без GIL — только тесты | `run.sh` |
 
 ## 2. Модель потоков
