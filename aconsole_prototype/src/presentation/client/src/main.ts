@@ -7,7 +7,7 @@ import {
   type WsClientOptions,
   type WsClientState,
 } from "./transport/ws_client";
-import { SessionTerminalView } from "./views/session_terminal_view";
+import { markStopped, SessionTerminalView, type SessionPlaces } from "./views/session_terminal_view";
 import { AgentLimitsSidebar } from "./views/agent_limits_sidebar";
 import { ApprovalPanel } from "./views/approval_panel";
 import { SettingsMenu } from "./views/settings_menu";
@@ -206,6 +206,7 @@ export class ClientApplication {
       createTerminal: bootstrap.setup === true
         ? (host, workspace) => new SessionTerminalView(
             host, this.clientValue, workspace.sessionId, bootstrap.profiles ?? [],
+            this.view.sessionPlaces,
             bootstrap.projectRoot ? (filter) => {
               diagnostics.open(filter);
               this.shellValue.selectPanel("index");
@@ -269,10 +270,18 @@ export class ClientApplication {
       const rpc = (method: string, params: Record<string, unknown> = {}): Promise<unknown> =>
         (this.clientValue.request as (m: string, p: unknown) => Promise<unknown>)(method, params);
       this.view.setSessionActions({
+        start: (sessionId, profile) => {
+          this.openWorkspace(this.projectId, sessionId);
+          if (this.shellValue.activeWorkspace?.sessionId !== sessionId) return;
+          if (this.shellValue.activePanel !== "terminal") this.shellValue.selectPanel("terminal");
+          const terminal = this.shellValue.terminal;
+          if (terminal instanceof SessionTerminalView) terminal.startAgent(profile);
+        },
         rename: async (sessionId, title) => { await rpc("session.rename", { session_id: sessionId, title }); },
         stop: async (sessionId) => {
           const status = await rpc("pty.status", { session_id: sessionId }) as { pty_id?: unknown };
           if (typeof status.pty_id === "string") {
+            markStopped(status.pty_id);
             await rpc("pty.stop", { session_id: sessionId, pty_id: status.pty_id });
           }
           this.running = new Map([...this.running].filter(([id]) => id !== sessionId));
@@ -290,7 +299,7 @@ export class ClientApplication {
           await rpc("session.delete", { session_id: sessionId });
           if (this.storeValue.activeSessionId === sessionId) this.closeWorkspace();
         },
-      });
+      }, bootstrap.profiles ?? []);
     }
     if (Array.isArray(bootstrap.profiles)) {
       const presenter = new CreateSessionPresenter({
@@ -622,6 +631,9 @@ class ClientView {
   /** Where the window shows the open projects. */
   readonly projectSlots: ProjectSlots;
 
+  /** Agent controls and marks; they sit in the row of the open session. */
+  readonly sessionPlaces: SessionPlaces;
+
   private sessionMenu: SessionMenu | null = null;
 
   private pendingRender: (() => void) | null = null;
@@ -745,6 +757,11 @@ class ClientView {
     this.list = this.createElement("ul");
     this.list.className = "client-session-list";
     this.list.dataset.role = "session-list";
+    const controls = this.createElement("div");
+    controls.className = "session-controls";
+    const marks = this.createElement("div");
+    marks.className = "session-marks";
+    this.sessionPlaces = { controls, marks };
     this.archivedBox = this.createElement("details");
     this.archivedBox.className = "client-archived";
     this.archivedBox.hidden = true;
@@ -812,8 +829,8 @@ class ClientView {
     this.projectSwitch.title = `${projectRoot} — список проектов`;
   }
 
-  setSessionActions(actions: SessionActions): void {
-    this.sessionMenu = new SessionMenu(this.documentValue, actions, (text) => {
+  setSessionActions(actions: SessionActions, profiles: readonly string[]): void {
+    this.sessionMenu = new SessionMenu(this.documentValue, actions, profiles, (text) => {
       this.detail.textContent = text;
       this.detail.hidden = false;
       setTimeout(() => { if (this.detail.textContent === text) this.detail.hidden = true; }, 6000);
@@ -971,10 +988,39 @@ class ClientView {
       empty.textContent = archived.length === 0 ? "No sessions yet" : "No active sessions";
       live.push(empty);
     }
-    this.list.replaceChildren(...live);
-    this.archivedList.replaceChildren(...archived);
+    this.placeRows(this.list, live);
+    this.placeRows(this.archivedList, archived);
     this.archivedCount.textContent = String(archived.length);
     this.archivedBox.hidden = archived.length === 0;
+  }
+
+  /**
+   * Show the rows without taking the open one out of the page: its agent list
+   * may be unfolded, and a control in it may have the focus.
+   */
+  private placeRows(list: HTMLElement, rows: readonly HTMLElement[]): void {
+    const index = rows.findIndex((row) => row.parentElement === list);
+    const kept = rows[index];
+    if (this.sessionMenu === null || kept === undefined) {
+      list.replaceChildren(...rows);
+      return;
+    }
+    for (const child of Array.from(list.children)) if (child !== kept) child.remove();
+    kept.before(...rows.slice(0, index));
+    kept.after(...rows.slice(index + 1));
+  }
+
+  /** The row that already holds the controls of this session, or a new one. */
+  private sessionHolder(sessionId: string, active: boolean): HTMLElement {
+    const { controls, marks } = this.sessionPlaces;
+    const held = controls.parentElement;
+    if (active && held?.dataset.sessionId === sessionId) {
+      held.querySelector(".client-session-row")?.remove();
+      return held;
+    }
+    const item = this.createElement("li");
+    if (active && this.sessionMenu !== null) item.append(marks, controls);
+    return item;
   }
 
   private sessionItem(
@@ -984,7 +1030,9 @@ class ClientView {
   ): HTMLElement {
     const agent = activity.running.get(row.sessionId);
     const waiting = activity.waiting(row.sessionId);
-    const item = this.createElement("li");
+    const item = this.sessionHolder(row.sessionId, row.sessionId === activeSessionId);
+    const line = this.createElement("div");
+    line.className = "client-session-row";
     item.className = "client-session";
     item.dataset.sessionId = row.sessionId;
     item.dataset.projectId = row.projectId;
@@ -1021,7 +1069,7 @@ class ClientView {
       });
     });
 
-    item.append(button);
+    line.append(button);
     if (waiting > 0) {
       const wait = this.createElement("button");
       wait.type = "button";
@@ -1029,7 +1077,7 @@ class ClientView {
       wait.textContent = `Ждёт разрешения · ${waiting}`;
       wait.title = "Показать запрос";
       wait.addEventListener("click", () => { this.waitingHandler?.(row.sessionId); });
-      item.append(wait);
+      line.append(wait);
     } else if (agent !== undefined) {
       const meta = this.createElement("span");
       meta.className = "client-session-meta";
@@ -1045,7 +1093,7 @@ class ClientView {
         mark.setAttribute("aria-label", mark.title);
         meta.append(mark);
       }
-      item.append(meta);
+      line.append(meta);
     }
     if (this.sessionMenu !== null) {
       const menu = this.sessionMenu;
@@ -1055,16 +1103,25 @@ class ClientView {
       more.setAttribute("aria-label", `Manage ${row.title}`);
       more.setAttribute("aria-haspopup", "menu");
       more.setAttribute("aria-expanded", String(menu.openFor === row.sessionId));
-      more.title = "Rename, stop, archive or delete";
+      more.title = "Start or stop the agent, rename, archive or delete";
+      const target = {
+        sessionId: row.sessionId, title: row.title, archived: row.status === "archived",
+        running: agent !== undefined, item, anchor: more,
+      };
       more.addEventListener("click", (event) => {
         event.stopPropagation();
-        menu.open({
-          sessionId: row.sessionId, title: row.title, archived: row.status === "archived",
-          running: agent !== undefined, item, anchor: more,
-        });
+        menu.open(target);
       });
-      item.append(more);
+      // A property, not a listener: the row of the open session is used again.
+      item.oncontextmenu = (event) => {
+        if (menu.renaming) return;
+        event.preventDefault();
+        menu.open({ ...target, point: { x: event.clientX, y: event.clientY } });
+      };
+      line.append(more);
     }
+    if (item.children.length === 0) item.append(line);
+    else item.prepend(line);
     return item;
   }
 

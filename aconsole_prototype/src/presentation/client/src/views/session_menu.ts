@@ -1,5 +1,6 @@
 /** Commands the session menu can run; each rejects with a readable error. */
 export interface SessionActions {
+  start(sessionId: string, profile: string): void;
   rename(sessionId: string, title: string): Promise<void>;
   stop(sessionId: string): Promise<void>;
   archive(sessionId: string): Promise<void>;
@@ -15,9 +16,11 @@ export interface SessionMenuTarget {
   /** The row the menu belongs to; rename edits its title in place. */
   readonly item: HTMLElement;
   readonly anchor: HTMLElement;
+  /** Where the pointer was for a right click; the menu hangs under the anchor without it. */
+  readonly point?: { readonly x: number; readonly y: number };
 }
 
-/** One shared pop-up menu for the "⋯" button of every session row. */
+/** One shared pop-up menu for the "⋯" button and the right click of every session row. */
 export class SessionMenu {
   readonly element: HTMLElement;
   private target: SessionMenuTarget | null = null;
@@ -36,6 +39,7 @@ export class SessionMenu {
   constructor(
     private readonly doc: Document,
     private readonly actions: SessionActions,
+    private readonly profiles: readonly string[],
     private readonly report: (message: string) => void,
     private readonly renameEnded: () => void = () => {},
   ) {
@@ -50,17 +54,24 @@ export class SessionMenu {
   }
 
   open(target: SessionMenuTarget): void {
-    if (this.target?.sessionId === target.sessionId && !this.element.hidden) {
-      this.close();
-      return;
-    }
+    const again = this.target?.sessionId === target.sessionId && !this.element.hidden;
+    this.close();
+    if (again && target.point === undefined) return;
     this.target = target;
-    const items: HTMLElement[] = [
-      this.item("Rename", () => { this.close(); this.rename(target); }),
-    ];
+    const items: HTMLElement[] = [];
     if (target.running) {
       items.push(this.item("Stop agent", () => this.run(() => this.actions.stop(target.sessionId))));
+    } else if (!target.archived) {
+      for (const profile of this.profiles) {
+        items.push(this.item(`Start ${profile}`, () => {
+          this.close();
+          this.actions.start(target.sessionId, profile);
+        }));
+      }
     }
+    const rename = this.item("Rename", () => { this.close(); this.rename(target); });
+    if (items.length > 0) rename.classList.add("session-menu-split");
+    items.push(rename);
     items.push(target.archived
       ? this.item("Restore", () => this.run(() => this.actions.restore(target.sessionId)))
       : this.item("Archive", () => this.run(() => this.actions.archive(target.sessionId))));
@@ -78,8 +89,12 @@ export class SessionMenu {
     this.element.hidden = false;
     target.anchor.setAttribute("aria-expanded", "true");
     const box = target.anchor.getBoundingClientRect();
-    this.element.style.top = `${Math.round(box.bottom + 4)}px`;
-    this.element.style.left = `${Math.round(Math.max(8, box.right - 176))}px`;
+    const { offsetWidth: width, offsetHeight: height } = this.element;
+    const { clientWidth, clientHeight } = this.doc.documentElement;
+    const left = target.point?.x ?? box.right - width;
+    const top = target.point?.y ?? box.bottom + 4;
+    this.element.style.left = `${Math.round(Math.max(8, Math.min(left, clientWidth - width - 8)))}px`;
+    this.element.style.top = `${Math.round(Math.max(8, Math.min(top, clientHeight - height - 8)))}px`;
     this.doc.addEventListener("mousedown", this.onDocument);
     this.doc.addEventListener("keydown", this.onKey);
     items[0]?.focus();

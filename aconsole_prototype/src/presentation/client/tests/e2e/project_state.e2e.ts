@@ -76,7 +76,7 @@ async function startSession(page: Page, title: string): Promise<void> {
   await page.getByRole("button", { name: /Create/ }).click();
   await page.locator(".client-session-button", { hasText: title }).click();
   const stop = page.getByRole("button", { name: "Stop agent" });
-  if (!(await stop.isEnabled())) await page.getByRole("button", { name: "Start agent" }).click();
+  if (!(await stop.isVisible())) await page.getByRole("button", { name: "Start agent" }).click();
   await expect(stop).toBeEnabled({ timeout: 15_000 });
 }
 
@@ -110,16 +110,16 @@ test("catalog, installation, changed file, beacon, finding", async ({ page }) =>
   // A changed file lights the beacon without moving the focus.
   await page.locator(".xterm-helper-textarea").focus();
   writeFileSync(join(root, "new.py"), "y = 1  # FIXME! broken\n");
-  await expect(beacon(page, "problems")).toHaveText(/Проблемы · 1/, { timeout: 15_000 });
+  await expect(beacon(page, "problems")).toHaveAttribute("title", /Проблемы · 1/, { timeout: 15_000 });
   await expect(beacon(page, "problems")).toHaveAttribute("data-level", "error");
   await expect(page.locator(".xterm-helper-textarea")).toBeFocused();
 
   // The second session starts from the present state: the project is the same, the count is not.
   await startSession(page, "Second");
-  await expect(page.locator(".project-beacon-note").first()).toBeEmpty();
+  await expect(page.locator(".project-beacon-note")).not.toHaveAttribute("title", /Нет базы|Нет связи/);
   await expect(beacon(page, "problems")).toBeHidden();
   await page.locator(".client-session-button", { hasText: "First" }).click();
-  await expect(beacon(page, "problems")).toHaveText(/Проблемы · 1/);
+  await expect(beacon(page, "problems")).toHaveAttribute("title", /Проблемы · 1/);
 
   // The beacon works from the keyboard and leads to the new finding only.
   await page.getByRole("button", { name: "Stop agent" }).click();
@@ -137,6 +137,38 @@ test("catalog, installation, changed file, beacon, finding", async ({ page }) =>
   await expect(tab).toContainText("Диагностика · 1");
 });
 
+test("the terminal fills the workspace; the agent is run from the session row and its menu", async ({ page }) => {
+  test.setTimeout(60_000);
+  await openPage(page);
+  const row = (title: string) => page.locator(".client-session", { hasText: title });
+  await page.locator(".client-session-button", { hasText: "Second" }).click();
+  await expect(row("Second").locator(".terminal-toolbar")).toBeVisible();
+  await expect(page.locator(".terminal-toolbar")).toHaveCount(1);
+  await expect(page.locator(".terminal-toolbar button")).toHaveCount(1);
+  const panels = await page.locator(".shell-panels").boundingBox();
+  const screen = await page.locator(".session-terminal").boundingBox();
+  expect(Math.abs((panels?.height ?? 0) - (screen?.height ?? 1))).toBeLessThan(3);
+  expect(Math.abs((panels?.width ?? 0) - (screen?.width ?? 1))).toBeLessThan(3);
+
+  // A right click on another session starts its agent and opens it.
+  await row("First").click({ button: "right" });
+  const menu = page.getByRole("menu");
+  await expect(menu).toBeVisible();
+  await page.screenshot({ path: "test-results/session-menu.png" });
+  await menu.getByRole("menuitem", { name: /^Start / }).first().click();
+  await expect(row("First").getByRole("button", { name: "Stop agent" })).toBeEnabled({ timeout: 15_000 });
+  await expect(row("Second").locator(".terminal-toolbar")).toHaveCount(0);
+  // The open row stays in the page while the list is drawn again.
+  await row("First").getByRole("button", { name: "Stop agent" }).focus();
+  await expect(row("First")).toHaveAttribute("data-running", "true", { timeout: 10_000 });
+  await expect(row("First").getByRole("button", { name: "Stop agent" })).toBeFocused();
+  await row("First").click({ button: "right" });
+  await menu.getByRole("menuitem", { name: "Stop agent" }).click();
+  await expect(row("First").getByRole("button", { name: "Start agent" })).toBeEnabled({ timeout: 15_000 });
+  // An agent stopped on request is not a failure.
+  await expect(row("First").locator('[data-mark="agent"]')).toBeHidden();
+});
+
 test("a broken analyzer has its own beacon and a retry", async ({ page }) => {
   test.setTimeout(60_000);
   await openPage(page);
@@ -146,7 +178,7 @@ test("a broken analyzer has its own beacon and a retry", async ({ page }) => {
   await page.screenshot({ path: "test-results/extensions.png" });
   await page.getByRole("button", { name: "Close settings" }).click();
   await page.locator(".client-session-button", { hasText: "Second" }).click();
-  await expect(beacon(page, "failures")).toHaveText(/Сбой проверки · 1/, { timeout: 15_000 });
+  await expect(beacon(page, "failures")).toHaveAttribute("title", /Сбой проверки · 1/, { timeout: 15_000 });
   await expect(beacon(page, "problems")).toBeHidden();
   await page.screenshot({ path: "test-results/beacons.png" });
   await beacon(page, "failures").click();
@@ -174,11 +206,11 @@ test("without the catalog the installed tools work; without the daemon the last 
 
   await page.locator(".client-session-button", { hasText: "Second" }).click();
   writeFileSync(join(root, "offline.py"), "z = 1  # FIXME\n");
-  await expect(beacon(page, "problems")).toHaveText(/Проблемы · 1/, { timeout: 15_000 });
+  await expect(beacon(page, "problems")).toHaveAttribute("title", /Проблемы · 1/, { timeout: 15_000 });
   await expect(beacon(page, "problems")).toHaveAttribute("data-level", "warning");
   const ended = new Promise((done) => daemon.once("exit", done));
   daemon.kill("SIGTERM");
   await ended;
-  await expect(page.locator(".project-beacon-note").first()).toContainText("Нет связи · состояние на");
-  await expect(beacon(page, "problems")).toHaveText(/Проблемы · 1/);
+  await expect(page.locator(".project-beacon-note")).toHaveAttribute("title", /Нет связи · состояние на/);
+  await expect(beacon(page, "problems")).toHaveAttribute("title", /Проблемы · 1/);
 });

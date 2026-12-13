@@ -36,13 +36,31 @@ function errorMessage(error: unknown): string {
     ? error.message : String(error);
 }
 
+/** Agents a person stopped on this page: their exit code is not a failure. */
+const stoppedByPerson = new Set<string>();
+
+export function markStopped(ptyId: string): void {
+  stoppedByPerson.add(ptyId);
+}
+
+/** SIGHUP, SIGINT and SIGTERM end an agent on request, also before a page reload. */
+const REQUESTED_EXITS: ReadonlySet<number> = new Set([0, -1, -2, -15, 129, 130, 143]);
+
+/** Places in the row of the open session: the agent controls and the marks with a tooltip. */
+export interface SessionPlaces {
+  readonly controls: HTMLElement;
+  readonly marks: HTMLElement;
+}
+
+/** The terminal fills its host; everything that controls the agent lives in the session row. */
 export class SessionTerminalView {
   private readonly terminal: TerminalView;
   private readonly status: HTMLElement;
-  private readonly start: HTMLButtonElement;
-  private readonly stop: HTMLButtonElement;
+  /** One button: it starts a stopped agent and stops a running one. */
+  private readonly toggle: HTMLButtonElement;
   private readonly select: HTMLSelectElement;
-  private readonly access: HTMLElement;
+  private readonly fault: HTMLElement;
+  private readonly owned: readonly HTMLElement[];
   private readonly beacons: ProjectBeacons | null;
   private readonly unsubscribe: () => void;
   private readonly onState: () => void;
@@ -53,21 +71,29 @@ export class SessionTerminalView {
   private active: string | null = null;
   private running = false;
   private busy = false;
+  private polling: Promise<void> | null = null;
   private disposed = false;
+  /** Why the last command, the last poll or the agent itself failed. */
+  private commandError: string | null = null;
+  private pollError: string | null = null;
+  private exitError: string | null = null;
+  /** An agent asked for from the session menu before the view was ready. */
+  private wanted: string | null = null;
 
   constructor(
     host: HTMLElement,
     private readonly client: WsClient,
     private readonly session: string,
     profiles: readonly string[],
+    places: SessionPlaces,
     openDiagnostics?: (filter: DiagnosticsFilter) => void,
   ) {
     const doc = host.ownerDocument;
     const toolbar = doc.createElement("div");
     toolbar.className = "terminal-toolbar";
-    const agentLabel = doc.createElement("label");
-    agentLabel.textContent = "Agent";
     this.select = doc.createElement("select");
+    this.select.setAttribute("aria-label", "Agent");
+    this.select.title = "Agent";
     for (const name of profiles) {
       const option = doc.createElement("option");
       option.value = name;
@@ -75,48 +101,38 @@ export class SessionTerminalView {
       this.select.append(option);
     }
     this.select.addEventListener("change", () => { this.select.dataset.userChanged = "true"; });
-    agentLabel.append(this.select);
-    this.start = doc.createElement("button");
-    this.start.textContent = "Start agent";
-    this.start.type = "button";
-    this.stop = doc.createElement("button");
-    this.stop.textContent = "Stop agent";
-    this.stop.type = "button";
+    this.toggle = doc.createElement("button");
+    this.toggle.type = "button";
     this.status = doc.createElement("span");
+    this.status.className = "sr-only";
     this.status.setAttribute("role", "status");
-    this.status.textContent = profiles.length ? "Agent stopped." : "Add an agent profile first.";
-    this.access = doc.createElement("span");
-    this.access.className = "project-beacon-note";
+    this.status.textContent = "Agent stopped.";
+    if (profiles.length === 0) this.commandError = "Add an agent profile first.";
+    this.fault = doc.createElement("span");
+    this.fault.className = "session-mark";
+    this.fault.dataset.mark = "agent";
+    this.fault.setAttribute("role", "img");
     this.beacons = openDiagnostics ? new ProjectBeacons(doc, client, session, openDiagnostics) : null;
-    toolbar.append(agentLabel, this.start, this.stop, this.status,
-      ...(this.beacons ? [this.beacons.element] : []), this.access);
+    const marks = this.beacons?.element ?? doc.createElement("span");
+    marks.className = "project-beacons";
+    marks.prepend(this.fault);
+    toolbar.append(this.select, this.toggle, this.status);
+    places.controls.append(toolbar);
+    places.marks.append(marks);
+    this.owned = [toolbar, marks];
+    this.showFault();
     const screen = doc.createElement("div");
     screen.className = "session-terminal";
-    host.append(toolbar, screen);
+    host.append(screen);
     this.terminal = new TerminalView(screen);
     this.unsubscribe = client.onBinary((frame) => {
       if (this.active !== null) this.terminal.handleOutput(frame, this.active);
     });
     this.input = this.terminal.onData((text) => this.send(text));
 
-    this.start.addEventListener("click", () => {
-      void this.perform(async () => {
-        const result = readStatus(await client.request("pty.create", {
-          session_id: session, profile_id: this.select.value, ...this.geometry,
-        }));
-        await this.attach(result);
-        if (!this.disposed) this.terminal.focus();
-      });
-    });
-    this.stop.addEventListener("click", () => {
-      const id = this.active;
-      if (id === null) return;
-      void this.perform(async () => {
-        const result = readStatus(await client.request("pty.stop", {
-          session_id: session, pty_id: id,
-        }));
-        this.showStopped(result);
-      });
+    this.toggle.addEventListener("click", () => {
+      if (this.running) this.halt();
+      else this.launch();
     });
     this.onState = client.onState((state) => {
       if (state !== "open") {
@@ -150,8 +166,15 @@ export class SessionTerminalView {
 
   write(data: string | Uint8Array): void { this.terminal.write(data); }
 
+  /** Start an agent of this profile as soon as the view knows that none is running. */
+  startAgent(profile: string): void {
+    this.wanted = profile;
+    this.startWanted();
+  }
+
   dispose(): void {
     this.disposed = true;
+    for (const element of this.owned) element.remove();
     clearInterval(this.timer);
     this.resizeObserver.disconnect();
     this.input.dispose();
@@ -161,10 +184,59 @@ export class SessionTerminalView {
     this.terminal.dispose();
   }
 
-  private async refresh(): Promise<void> {
-    if (this.disposed || this.busy || this.client.state !== "open") return;
-    this.busy = true;
-    this.updateButtons();
+  private launch(): void {
+    void this.perform(async () => {
+      if (this.running) return;
+      const result = readStatus(await this.client.request("pty.create", {
+        session_id: this.session, profile_id: this.select.value, ...this.geometry,
+      }));
+      await this.attach(result);
+      if (!this.disposed) this.terminal.focus();
+    });
+  }
+
+  private halt(): void {
+    const id = this.active;
+    if (id === null) return;
+    markStopped(id);
+    void this.perform(async () => {
+      const result = readStatus(await this.client.request("pty.stop", {
+        session_id: this.session, pty_id: id,
+      }));
+      this.showStopped(result);
+    });
+  }
+
+  private startWanted(): void {
+    const profile = this.wanted;
+    if (profile === null || this.busy || this.disposed || this.client.state !== "open") return;
+    this.wanted = null;
+    if (this.running) return;
+    this.select.value = profile;
+    this.select.dataset.userChanged = "true";
+    this.launch();
+  }
+
+  /** The mark in the session row: hidden while nothing is wrong. */
+  private showFault(): void {
+    const text = this.commandError ?? this.pollError ?? this.exitError;
+    this.fault.hidden = text === null;
+    this.fault.title = text ?? "";
+    this.fault.setAttribute("aria-label", text ?? "");
+    if (text !== null && this.status.textContent !== text) this.status.textContent = text;
+  }
+
+  /** A poll leaves the controls usable; a command waits for the poll before it. */
+  private refresh(): Promise<void> {
+    if (this.disposed || this.busy || this.client.state !== "open") return Promise.resolve();
+    this.polling ??= this.poll().finally(() => {
+      this.polling = null;
+      this.startWanted();
+    });
+    return this.polling;
+  }
+
+  private async poll(): Promise<void> {
     try {
       const result = readStatus(await this.client.request("pty.status", { session_id: this.session }));
       if (this.disposed) return;
@@ -179,11 +251,12 @@ export class SessionTerminalView {
       } else if (!result.running && this.active !== null) {
         this.showStopped(result);
       }
+      this.pollError = null;
     } catch (error) {
-      if (!this.disposed) this.status.textContent = errorMessage(error);
+      this.pollError = errorMessage(error);
     } finally {
-      this.busy = false;
       this.updateButtons();
+      if (!this.disposed) this.showFault();
     }
   }
 
@@ -199,8 +272,9 @@ export class SessionTerminalView {
     }
     if (!this.disposed) {
       this.running = result.running;
-      this.access.textContent = result.running ? LIMITED[result.project_state ?? ""] ?? "" : "";
+      this.beacons?.setAccess(result.running ? LIMITED[result.project_state ?? ""] ?? "" : "");
       if (this.running) {
+        this.exitError = null;
         this.status.textContent = `${result.profile_id ?? "Agent"} running.`;
         this.resizePty();
       } else {
@@ -212,30 +286,40 @@ export class SessionTerminalView {
   private showStopped(result: TerminalStatus): void {
     if (this.disposed) return;
     this.running = false;
-    this.access.textContent = "";
-    this.status.textContent = result.exit_code === null
+    this.beacons?.setAccess("");
+    const text = result.exit_code === null
       ? "Agent stopped." : `Agent exited (code ${result.exit_code}).`;
+    this.exitError = result.exit_code === null || REQUESTED_EXITS.has(result.exit_code) ||
+      (result.pty_id !== null && stoppedByPerson.has(result.pty_id)) ? null : text;
+    if (this.commandError === null && this.status.textContent !== text) this.status.textContent = text;
   }
 
   private async perform(action: () => Promise<void>): Promise<void> {
     if (this.busy || this.disposed) return;
     this.busy = true;
+    this.commandError = null;
     this.updateButtons();
     try {
-      await action();
+      await this.polling;
+      if (!this.disposed) await action();
     } catch (error) {
-      if (!this.disposed) this.status.textContent = errorMessage(error);
+      this.commandError = errorMessage(error);
     } finally {
       this.busy = false;
       this.updateButtons();
+      if (!this.disposed) this.showFault();
+      this.startWanted();
     }
   }
 
   private updateButtons(): void {
     if (this.disposed) return;
     const connected = this.client.state === "open";
-    this.start.disabled = !connected || this.busy || this.running || !this.select.value;
-    this.stop.disabled = !connected || this.busy || !this.running || this.active === null;
+    const name = this.running ? "Stop agent" : "Start agent";
+    this.toggle.dataset.action = this.running ? "stop" : "start";
+    this.toggle.title = name;
+    this.toggle.setAttribute("aria-label", name);
+    this.toggle.disabled = !connected || this.busy || (this.running ? this.active === null : !this.select.value);
     this.select.disabled = this.busy || this.running;
   }
 
