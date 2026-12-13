@@ -12,6 +12,7 @@ from urllib.parse import parse_qs
 from application.use_cases.read_app_snapshot import Principal
 from bootstrap.browser_access import BrowserAccess
 from bootstrap.loopback_http import first, respond
+from bootstrap.loopback_limits import drain
 from bootstrap.loopback_websocket import LoopbackWebSocket
 from presentation.transport.ws_gateway import WsGateway
 
@@ -62,7 +63,7 @@ async def accept_websocket(
             f"Sec-WebSocket-Accept: {accept}\r\n\r\n"
         ).encode("ascii"),
     )
-    await writer.drain()
+    await drain(writer)
     socket = LoopbackWebSocket(reader, writer, origin=origin, token=token)
     principal = Principal(project_id=project_id, actor_id="local-browser", epoch=epoch or "")
     await websocket.serve(socket, principal)

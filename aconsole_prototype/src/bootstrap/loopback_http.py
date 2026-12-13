@@ -16,6 +16,9 @@ from urllib.parse import unquote
 
 import msgspec
 
+from bootstrap import loopback_limits as limits
+from bootstrap.loopback_limits import drain
+
 MAX_HEADERS = 16 * 1024
 type ParsedRequest = tuple[str, str, dict[str, str]]
 
@@ -52,10 +55,11 @@ def bound_address(server: asyncio.Server) -> tuple[str, int]:
 
 
 async def read_request(reader: asyncio.StreamReader) -> ParsedRequest | None:
-    """Read one HTTP request head. The body is never part of E0 GET."""
+    """Read one HTTP request head in time. The body is never part of E0 GET."""
     try:
-        raw = await reader.readuntil(b"\r\n\r\n")
-    except asyncio.IncompleteReadError, asyncio.LimitOverrunError:
+        async with asyncio.timeout(limits.HEADERS_S):
+            raw = await reader.readuntil(b"\r\n\r\n")
+    except asyncio.IncompleteReadError, asyncio.LimitOverrunError, TimeoutError:
         return None
     try:
         lines = raw.decode("latin-1").split("\r\n")
@@ -90,7 +94,7 @@ async def respond(
         f"X-Content-Type-Options: nosniff\r\nConnection: close\r\n{extra_headers}\r\n"
     ).encode("ascii")
     writer.write(head + body)
-    await writer.drain()
+    await drain(writer)
 
 
 def resolve_static(root: Path, target: str) -> Path | None:

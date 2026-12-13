@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 from typing import override
 
+from bootstrap import loopback_limits as limits
 from presentation.transport.ws_gateway_protocol import WebSocketPort
 
 MAX_MESSAGE_BYTES = 256 * 1024
@@ -79,14 +80,12 @@ class LoopbackWebSocket(WebSocketPort):
             return
         self._closed = True
         try:
-            await self._send_frame(_OP_CLOSE, b"")
-        except ConnectionError, OSError:
+            # A blocked sender may hold the lock; the farewell is not worth its whole term.
+            async with asyncio.timeout(limits.CLOSE_S):
+                await self._send_frame(_OP_CLOSE, b"")
+        except OSError:
             pass
-        self._writer.close()
-        try:
-            await self._writer.wait_closed()
-        except ConnectionError, OSError:
-            pass
+        await limits.finish(self._writer)
 
     async def _read_frame(self) -> tuple[int, bytes] | None:
         head = await self._readexactly(2)
@@ -143,7 +142,7 @@ class LoopbackWebSocket(WebSocketPort):
             header.extend(length.to_bytes(8, "big"))
         async with self._send_lock:
             self._writer.write(bytes(header) + payload)
-            await self._writer.drain()
+            await limits.drain(self._writer)
 
 
 def _unmask(payload: bytes, mask: bytes) -> bytes:

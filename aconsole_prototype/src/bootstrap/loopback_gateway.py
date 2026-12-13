@@ -15,6 +15,7 @@ from http import HTTPStatus
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from bootstrap import loopback_limits as limits
 from bootstrap.app_config import AppConfig
 from bootstrap.browser_access import BrowserAccess
 from bootstrap.gateway_port_protocol import LoopbackEndpoint
@@ -100,13 +101,7 @@ class LoopbackGateway:
         self._close_listener()
         writers = tuple(self._writers)
         self._writers.clear()
-        for writer in writers:
-            writer.close()
-        for writer in writers:
-            try:
-                await writer.wait_closed()
-            except ConnectionError, OSError:
-                continue
+        _ = await asyncio.gather(*map(limits.finish, writers))
 
     def _close_listener(self) -> None:
         server = self._server
@@ -119,6 +114,9 @@ class LoopbackGateway:
         reader: asyncio.StreamReader,
         writer: asyncio.StreamWriter,
     ) -> None:
+        if len(self._writers) >= limits.CONNECTIONS:
+            writer.transport.abort()
+            return
         self._writers.add(writer)
         try:
             request = await read_request(reader)
@@ -160,14 +158,8 @@ class LoopbackGateway:
         except Exception:
             await respond(writer, HTTPStatus.INTERNAL_SERVER_ERROR, b"")
         finally:
+            await limits.finish(writer)
             self._writers.discard(writer)
-            if not writer.is_closing():
-                writer.close()
-            try:
-                await writer.wait_closed()
-            except ConnectionError, OSError:
-                pass
-
 
 
 def _static_root(client_dir: Path | None) -> Path | None:

@@ -11,6 +11,7 @@ import asyncio
 from collections.abc import Awaitable, Callable, Mapping
 from http import HTTPStatus
 
+from bootstrap import loopback_limits as limits
 from bootstrap.loopback_http import respond, respond_json
 from core.errors.aconsole_error import AconsoleError
 from core.tools.json_serializer import JsonSerializer
@@ -33,9 +34,11 @@ async def serve_hook(handler: HookHandler | None, reader: asyncio.StreamReader,
         await respond(writer, HTTPStatus.FORBIDDEN, b"")
         return
     try:
-        raw = await reader.readexactly(length)
+        async with asyncio.timeout(limits.BODY_S):
+            raw = await reader.readexactly(length)
         document = JsonSerializer.loads(raw.decode("utf-8"))
-    except (asyncio.IncompleteReadError, UnicodeDecodeError, ValueError, AconsoleError):
+    except (asyncio.IncompleteReadError, TimeoutError, UnicodeDecodeError, ValueError,
+            AconsoleError):
         document = None
     if not isinstance(document, dict):
         await respond(writer, HTTPStatus.BAD_REQUEST, b"")
