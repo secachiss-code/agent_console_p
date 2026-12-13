@@ -264,7 +264,7 @@ def remove_file(
     _check_project(project_id)
     canonical = _canonical_path(path)
     with _atomic(connection):
-        _delete_fts(connection, canonical)
+        _ = _delete_fts(connection, canonical)
         _execute(connection, "DELETE FROM code_files WHERE path = ?", (canonical,))
 
 
@@ -516,6 +516,7 @@ def _replace(connection: sqlite3.Connection, path: str, parsed: FileIndex) -> No
         stamp = time.time_ns() // 1_000_000
     loc = parsed.loc if parsed.loc is not None else _line_count(snippet)
 
+    known = _one_row(connection, "SELECT 1 FROM code_files WHERE path = ?", (path,)) is not None
     _upsert_file(
         connection,
         path,
@@ -527,7 +528,7 @@ def _replace(connection: sqlite3.Connection, path: str, parsed: FileIndex) -> No
         last_indexed_epoch_ms=int(stamp),
     )
     _replace_symbols_and_edges(connection, path, symbols, edges)
-    _replace_fts(connection, path, snippet)
+    _replace_fts(connection, path, snippet, known=known)
 
 
 def _replace_symbols_and_edges(
@@ -942,38 +943,37 @@ def _upsert_file(
     )
 
 
-def _replace_fts(connection: sqlite3.Connection, path: str, snippet: str) -> None:
-    """Replace the file's FTS document while preserving its stable rowid."""
-    row = _one_row(
+def _replace_fts(
+    connection: sqlite3.Connection, path: str, snippet: str, *, known: bool,
+) -> None:
+    """Replace the file's FTS document while preserving its stable rowid.
+
+    A file without a ``code_files`` row has no document yet, so none is looked for.
+    """
+    rows = _delete_fts(connection, path) if known else ()
+    _execute(
         connection,
-        "SELECT rowid FROM files_fts WHERE path = ? ORDER BY rowid LIMIT 1",
-        (path,),
+        "INSERT INTO files_fts (rowid, path, content_snippet) VALUES (?, ?, ?)",
+        (rows[0] if rows else None, path, snippet),
     )
-    rowid = None if row is None else int(cast(int, row[0]))
-    if rowid is not None:
+
+
+def _delete_fts(connection: sqlite3.Connection, path: str) -> tuple[int, ...]:
+    """Delete the documents of ``path`` and return their row ids.
+
+    FTS5 has no index on the column value: a plain ``path = ?`` reads the text of
+    the whole project. The phrase finds the candidates through the token index.
+    """
+    sql = "SELECT rowid FROM files_fts WHERE path = ?"
+    parameters: tuple[str, ...] = (path,)
+    if any(character.isalnum() for character in path):
+        phrase = path.replace('"', '""')
+        sql, parameters = f"{sql} AND files_fts MATCH ?", (path, f'path : "{phrase}"')
+    found = _all_rows(connection, f"{sql} ORDER BY rowid", parameters)
+    rows = tuple(int(cast(int, row[0])) for row in found)
+    for rowid in rows:
         _execute(connection, "DELETE FROM files_fts WHERE rowid = ?", (rowid,))
-    _delete_fts(connection, path)
-    if rowid is None:
-        _execute(
-            connection,
-            "INSERT INTO files_fts (path, content_snippet) VALUES (?, ?)",
-            (path, snippet),
-        )
-    else:
-        _execute(
-            connection,
-            " ".join(
-                (
-                    "INSERT INTO files_fts (rowid, path, content_snippet)",
-                    "VALUES (?, ?, ?)",
-                )
-            ),
-            (rowid, path, snippet),
-        )
-
-
-def _delete_fts(connection: sqlite3.Connection, path: str) -> None:
-    _execute(connection, "DELETE FROM files_fts WHERE path = ?", (path,))
+    return rows
 
 
 @contextmanager

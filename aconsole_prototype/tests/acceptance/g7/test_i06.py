@@ -214,7 +214,10 @@ def test_failure_after_symbols_and_before_fts_restores_the_old_generation(
         _connection: sqlite3.Connection,
         _path: str,
         _snippet: str,
+        *,
+        known: bool,
     ) -> None:
+        del known
         raise RuntimeError("injected failure before FTS")
 
     monkeypatch.setattr(code_index_store, "_replace_fts", fail_fts)

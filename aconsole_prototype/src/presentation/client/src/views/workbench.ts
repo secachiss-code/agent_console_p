@@ -4,8 +4,8 @@ import {
 import { WorkbenchLayout } from "../store/workbench_layout";
 import { ControlLink, type PageData } from "../transport/control_link";
 import { ProjectPane, type PaneClient } from "./project_pane";
+import type { CardActions } from "./project_card";
 import { ProjectSwitcher } from "./project_switcher";
-import { ProjectTabs } from "./project_tabs";
 import { showSetupForm } from "./workspace_setup_view";
 
 const NARROW = "(max-width: 900px)";
@@ -21,14 +21,14 @@ export interface PaneContext {
 
 export type StartPane = (host: HTMLElement, context: PaneContext) => PaneClient;
 
-/** The window: tabs of the open projects and one or two of them on the screen. */
+/** The window: one or two of the open projects; the sidebar of each switches between them. */
 export class Workbench {
   private readonly doc: Document;
   private readonly layout: WorkbenchLayout;
   private readonly link: ControlLink;
-  private readonly tabs: ProjectTabs;
-  private readonly menu: ProjectSwitcher;
-  private readonly side: HTMLButtonElement;
+  private readonly actions: CardActions;
+  /** The project list of the start screen. */
+  private recent: ProjectSwitcher | null = null;
   private readonly notes: HTMLElement;
   private readonly offline: HTMLElement;
   private readonly area: HTMLElement;
@@ -50,30 +50,17 @@ export class Workbench {
     this.doc = doc;
     this.layout = new WorkbenchLayout(storage());
     this.link = new ControlLink(load, () => { this.update(); });
-    this.tabs = new ProjectTabs(doc, {
-      select: (id) => { this.select(id); },
+    this.actions = {
+      select: (id) => { this.select(id); this.panes.get(id)?.card.focus(); },
       move: (id, before) => { this.layout.move(id, before); this.render(); },
-      keepOpen: (project) => { this.run(() => this.keepOpen(project)); },
-      close: (project) => { this.run(() => this.close(project)); },
-    });
-    const bar = this.el("header", "workbench-bar");
-    const add = this.button("workbench-add", "+", () => { this.menu.toggle(); });
-    add.title = "Открыть проект";
-    add.setAttribute("aria-label", "Открыть проект");
-    this.side = this.button("workbench-side", "Рядом", () => {
-      this.layout.toggleSide();
-      this.render();
-    });
-    this.menu = new ProjectSwitcher(doc, add, {
+      toggleSide: () => { this.layout.toggleSide(); this.render(); },
+      run: (action) => { this.run(action); },
       list: async () => { await this.link.refresh(); return this.link.projects; },
       open: (path) => this.open(path),
       keepOpen: (project) => this.keepOpen(project),
       close: (project) => this.close(project),
       forget: async (path) => { await this.link.call("project.forget", { root: path }); },
-    });
-    const adding = this.el("div", "workbench-adding");
-    adding.append(add, this.menu.element);
-    bar.append(this.tabs.element, adding, this.side);
+    };
     this.notes = this.el("div", "workbench-notes");
     this.notes.setAttribute("role", "status");
     this.offline = this.el("p", "workbench-note");
@@ -85,7 +72,7 @@ export class Workbench {
     this.welcomeState = this.el("div", "client-connection");
     this.welcomeState.dataset.role = "connection";
     const shell = this.el("div", "workbench");
-    shell.append(bar, this.offline, this.notes, this.welcome, this.area);
+    shell.append(this.offline, this.notes, this.welcome, this.area);
     root.replaceChildren(shell);
     this.narrow = matchMedia(NARROW);
     this.narrow.addEventListener("change", () => { this.render(); });
@@ -99,7 +86,7 @@ export class Workbench {
   dispose(): void {
     clearInterval(this.clock);
     this.link.dispose();
-    this.menu.dispose();
+    this.recent?.dispose();
     for (const pane of this.panes.values()) pane.dispose();
   }
 
@@ -121,7 +108,8 @@ export class Workbench {
       }
       this.known = new Map(open.map((project) => [project.project_id, project]));
       this.layout.reconcile(ids, this.link.page.projectId);
-      this.menu.render(this.link.projects);
+      for (const pane of this.panes.values()) pane.card.menu.render(this.link.projects);
+      this.recent?.render(this.link.projects);
     }
     this.render();
   }
@@ -136,7 +124,7 @@ export class Workbench {
       const pane = new ProjectPane(this.doc, project, (host) => this.startPane(host, {
         page, project, layout: this.layout,
         waiting: (count) => { this.waiting.set(id, count); this.render(); },
-      }), () => { if (this.layout.active !== id) this.select(id); }, () => { this.leave(id); });
+      }), this.actions, () => { if (this.layout.active !== id) this.select(id); }, () => { this.leave(id); });
       this.panes.set(id, pane);
       this.area.append(pane.element);
     }
@@ -145,13 +133,10 @@ export class Workbench {
       const place = shown.indexOf(id);
       pane.show(place === -1 ? null : place, shown.length > 1, id === this.layout.active,
         project === undefined ? "" : labelOf(project, open), project?.state === "warning");
+      pane.card.render({
+        projects: open, visible: shown, waiting: this.waiting, side: this.layout.pair !== null,
+      });
     }
-    this.tabs.render(open, this.layout.active, shown, this.waiting);
-    this.side.disabled = open.length < 2;
-    this.side.setAttribute("aria-pressed", String(this.layout.pair !== null));
-    this.side.title = open.length < 2 ? "Откройте второй проект, чтобы показать два рядом"
-      : this.layout.pair === null ? "Показать два проекта рядом"
-        : this.narrow.matches ? "Окно узкое: пара сохранена, показан один проект" : "Показать один проект";
     const active = this.known.get(this.layout.active ?? "");
     this.doc.title = active === undefined ? "AConsole" : `${active.name} · AConsole`;
     this.renderWelcome(open.length === 0 && page !== null);
@@ -163,12 +148,14 @@ export class Workbench {
     this.welcomeState.textContent = this.link.ready ? "Ready" : "Connecting";
     if (visible === !this.welcome.hidden) return;
     this.welcome.hidden = !visible;
+    this.recent?.dispose();
+    this.recent = null;
     this.welcome.replaceChildren();
     if (!visible) return;
     showSetupForm(this.welcome, {
       title: "Open a project",
       instruction: "Enter the absolute path to an existing folder on this machine, " +
-        "or choose a recent one with “+”.",
+        "or choose a recent one below.",
       fields: [{ label: "Project folder", placeholder: "/home/user/projects/my-project" }],
       button: "Open project",
       submit: async ([path = ""]) => {
@@ -179,7 +166,11 @@ export class Workbench {
         }
       },
     });
-    this.welcome.append(this.welcomeState);
+    const recent = this.el("div", "workbench-recent");
+    const pick = this.button("", "Недавние проекты", () => { this.recent?.toggle(); });
+    this.recent = new ProjectSwitcher(this.doc, pick, this.actions);
+    recent.append(pick, this.recent.element);
+    this.welcome.append(recent, this.welcomeState);
   }
 
   private select(id: string): void {

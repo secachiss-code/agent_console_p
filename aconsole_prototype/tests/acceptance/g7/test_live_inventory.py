@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import sqlite3
 from collections.abc import Mapping
 from pathlib import Path
 from typing import final
@@ -12,9 +13,10 @@ import pytest
 
 from domain.analysis.analysis_dto import FileRecord
 from domain.analysis.analysis_enums import FileState
+from infrastructure.index import project_indexer
 from infrastructure.index.project_indexer import ProjectIndexer
 from infrastructure.index.project_indexer_dto import IndexState
-from infrastructure.persistence.code_index_reads import line_hits
+from infrastructure.persistence.code_index_reads import index_counts, line_hits
 from infrastructure.persistence.file_inventory_store import (
     counters,
     load_inventory,
@@ -134,6 +136,60 @@ def test_watch_notices_files_without_a_request(tmp_path: Path) -> None:
         async with asyncio.timeout(10):
             while "new.py" not in (rig.published or [(frozenset[str](), 0)])[-1][0]:
                 await asyncio.sleep(0.05)
+        await rig.close()
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.thread_unsafe
+def test_other_writes_do_not_wait_for_the_first_index(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A new session of a large project must not wait for its whole index."""
+    monkeypatch.setattr(project_indexer, "_PORTION_S", 0.0)
+
+    async def scenario() -> None:
+        rig = _Rig(tmp_path)
+        for number in range(40):
+            rig.write(f"m{number}.py", f"def f{number}() -> None: ...\n")
+
+        def progress(connection: sqlite3.Connection) -> tuple[int, int]:
+            return index_counts(connection)[0], counters(connection)[0]
+
+        task = rig.indexer.refresh()
+        while (seen := await rig.writer.submit(progress))[0] == 0:
+            assert not task.done()
+        assert seen[0] < 40
+        assert seen[1] == 0
+
+        # An interrupted first pass goes on from what it has saved.
+        await rig.indexer.close()
+        saved = (await rig.writer.submit(progress))[0]
+        rig.indexer = rig.open()
+        ready = await rig.indexer.refresh()
+        assert (ready.state, ready.files, ready.parsed) == (IndexState.READY, 40, 40 - saved)
+        assert (ready.revision, len(await rig.records())) == (1, 40)
+        await rig.close()
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.thread_unsafe
+def test_a_changed_file_replaces_only_its_own_text(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        rig = _Rig(tmp_path)
+        rig.write("a.md", "needle one\n")
+        rig.write("b/a.md", "needle two\n")
+        _ = await rig.indexer.refresh()
+        rig.write("a.md", "needle three\n")
+        _ = await rig.indexer.refresh(full=False)
+
+        def lines(connection: sqlite3.Connection) -> list[tuple[object, object]]:
+            return sorted((hit["path"], hit["content_snippet"])
+                          for hit in line_hits(connection, "prj", "needle"))
+
+        assert await rig.writer.submit(lines) == [
+            ("a.md", "needle three"), ("b/a.md", "needle two")]
         await rig.close()
 
     asyncio.run(scenario())

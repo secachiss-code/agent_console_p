@@ -7,10 +7,11 @@ and tree-sitter walks; on CPython 3.15t without the GIL the pool runs it on
 all cores of this process, while grammars that still need the GIL stay behind
 ``tree_sitter_gate.parse_lock`` (see ``docs/09_FREE_THREADING.md``).
 
-Records and symbols of one pass are committed together under the next revision.
-A file that stopped parsing keeps its previous symbols in ``code_files``; its
-inventory record already carries the new digest, so readers see them as
-outdated. Only one pass runs at a time.
+Symbols are committed in short portions, so that other writes of the project
+never wait for the whole pass; the records follow under the next revision, and an
+interrupted first pass goes on from what it has saved. A file that stopped parsing
+keeps its previous symbols in ``code_files``; its inventory record already carries
+the new digest, so readers see them as outdated. Only one pass runs at a time.
 """
 
 from __future__ import annotations
@@ -29,10 +30,10 @@ from domain.analysis.analysis_dto import FileRecord
 from domain.analysis.analysis_enums import FileState
 from infrastructure.index.file_parsing import ReadFile, read_changed
 from infrastructure.index.project_indexer_dto import IndexState, IndexStatus
-from infrastructure.index.saved_inventory import paths_in, saved_records
+from infrastructure.index.saved_inventory import paths_in, save_portion, saved_records
 from infrastructure.index.tree_walk import TreeEntry, walk_tree
 from infrastructure.persistence.code_index_reads import index_counts
-from infrastructure.persistence.code_index_store import remove_file, replace_file
+from infrastructure.persistence.code_index_store import remove_file
 from infrastructure.persistence.file_inventory_store import counters, save_inventory
 from infrastructure.persistence.sqlite_writer_thread import SqliteWriterThread
 
@@ -40,6 +41,7 @@ POLL_S = 2.0
 _QUIET_S = 0.5
 _QUIET_TRIES = 10
 _FULL_S = 300.0
+_PORTION_S = 0.1  # how long one commit of the index may hold the writer
 _SHARE = 20  # watching may take at most 1/20 of the time
 _UNREAD = (FileState.UNREADABLE, FileState.TOO_LARGE)
 
@@ -170,10 +172,13 @@ class ProjectIndexer:
         if not (first or changed or removed):
             return
 
+        parsed = [item.index for item in changed if item.index is not None]
+        while parsed:
+            done = await self._writer.submit(
+                lambda connection: save_portion(connection, self._project, parsed, _PORTION_S))
+            del parsed[:done]
+
         def commit(connection: sqlite3.Connection) -> tuple[int, tuple[int, int, int | None]]:
-            for item in changed:
-                if item.index is not None:
-                    replace_file(connection, self._project, item.index)
             for path in removed:
                 remove_file(connection, self._project, path)
             records = known.values() if first else ()

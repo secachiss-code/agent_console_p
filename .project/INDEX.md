@@ -56,7 +56,7 @@
 | `aconsole_prototype/src/presentation/interfaces/` | Контракты MVP: IViewChannel, IPresenter, IMcpTool, IEventRing | FGate 1+6, Note UI |
 | `aconsole_prototype/src/presentation/transport/` | WebSocket, RPC, PTY-мультиплексор, управляющее соединение и приём hook-событий | CTR-01, FGate 3+9, Gate 9, CHANGELOG 0.2.16 |
 | `aconsole_prototype/src/presentation/mcp/` | Lean MCP и фильтрация инструментов по режиму | FGate 8, Gate 8 |
-| `aconsole_prototype/src/presentation/client/` | Passive View: Vite, strict TypeScript, xterm.js, диагностика, расширения, вкладки проектов и «Рядом» | Note UI, Gate 10, CHANGELOG 0.2.14–0.2.16 |
+| `aconsole_prototype/src/presentation/client/` | Passive View: Vite, strict TypeScript, xterm.js, диагностика, расширения, карточка проектов и «Рядом» | Note UI, Gate 10, CHANGELOG 0.2.14–0.2.16 |
 | `aconsole_prototype/extensions/` | Исходники пяти стартовых пакетов: Ruff, Pyright, Vulture, Python Profiler, pre-commit | CHANGELOG 0.2.14 и 0.2.15 |
 | `aconsole_prototype/hatch_build.py` | Хук wheel: встроенный `bundle.json` и пакеты в `bootstrap/starter_extensions` | CHANGELOG 0.2.15 |
 | `aconsole_prototype/tests/unit/` | Модульные тесты слоёв core, domain, contracts, bootstrap, infrastructure, включая анализ, запуск расширений, изоляцию и закрытие проектов | Gate 0, Gate 1+6, CHANGELOG 0.2.14–0.2.16 |

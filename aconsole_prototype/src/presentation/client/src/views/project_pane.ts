@@ -1,9 +1,11 @@
 import type { ProjectEntry } from "../store/project_list";
+import { ProjectCard, type CardActions, type ProjectSlots } from "./project_card";
 
 const TOUCH_MS = 20_000;
 
 /** What runs inside a pane: the client of one project. */
 export interface PaneClient {
+  readonly slots: ProjectSlots;
   dispose(): void;
   touch(): void;
 }
@@ -15,6 +17,8 @@ export interface PaneClient {
 export class ProjectPane {
   readonly element: HTMLElement;
   readonly epoch: string;
+  /** The open projects in the sidebar of this one. */
+  readonly card: ProjectCard;
   private readonly head: HTMLElement;
   private readonly name: HTMLElement;
   private readonly client: PaneClient;
@@ -24,7 +28,7 @@ export class ProjectPane {
 
   constructor(
     doc: Document, project: ProjectEntry, start: (host: HTMLElement) => PaneClient,
-    selected: () => void, alone: () => void,
+    actions: CardActions, selected: () => void, alone: () => void,
   ) {
     this.epoch = project.epoch ?? "";
     this.element = doc.createElement("section");
@@ -58,6 +62,7 @@ export class ProjectPane {
     });
     this.observer.observe(this.element);
     this.client = start(body);
+    this.card = new ProjectCard(doc, project.project_id, this.client.slots, actions);
   }
 
   /** ``place`` is the position on the screen, or ``null`` for a hidden project. */
@@ -73,6 +78,7 @@ export class ProjectPane {
 
   dispose(): void {
     this.observer.disconnect();
+    this.card.dispose();
     this.client.dispose();
     this.element.remove();
   }

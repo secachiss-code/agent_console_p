@@ -14,6 +14,7 @@ import { SettingsMenu } from "./views/settings_menu";
 import { liveWorkspacePanels } from "./views/live_workspace_panels";
 import { isPanelId, ShellView } from "./views/shell_view";
 import { Workbench } from "./views/workbench";
+import type { ProjectSlots } from "./views/project_card";
 import type { PageData } from "./transport/control_link";
 import type { Place } from "./store/workbench_layout";
 import { SessionMenu, type SessionActions } from "./views/session_menu";
@@ -359,6 +360,10 @@ export class ClientApplication {
     return this.clientValue;
   }
 
+  get projectSlots(): ProjectSlots {
+    return this.view.projectSlots;
+  }
+
   get shell(): ShellView {
     return this.shellValue;
   }
@@ -612,7 +617,10 @@ class ClientView {
 
   private readonly showSkin: () => void;
 
-  private readonly projectSwitch: HTMLElement;
+  private readonly projectSwitch: HTMLButtonElement;
+
+  /** Where the window shows the open projects. */
+  readonly projectSlots: ProjectSlots;
 
   private sessionMenu: SessionMenu | null = null;
 
@@ -706,8 +714,10 @@ class ClientView {
     const icon = this.createElement("span");
     icon.className = "project-icon";
     icon.setAttribute("aria-hidden", "true");
-    this.projectSwitch = this.createElement("div");
+    this.projectSwitch = this.createElement("button");
+    this.projectSwitch.type = "button";
     this.projectSwitch.className = "project-switch";
+    this.projectSwitch.disabled = true;
     const text = this.createElement("span");
     text.className = "project-text";
     this.projectName = this.createElement("strong");
@@ -717,7 +727,10 @@ class ClientView {
     this.projectPath.className = "client-project-path";
     this.projectPath.hidden = true;
     text.append(this.projectName, this.projectPath);
-    this.projectSwitch.append(icon, text);
+    const chevron = this.createElement("span");
+    chevron.className = "project-chevron";
+    chevron.setAttribute("aria-hidden", "true");
+    this.projectSwitch.append(icon, text, chevron);
     this.projectCount = this.createElement("span");
     this.projectCount.className = "project-count";
     this.addButton = this.createElement("button");
@@ -745,6 +758,7 @@ class ClientView {
     this.archivedList.dataset.role = "archived-list";
     this.archivedBox.append(archivedHead, this.archivedList);
     project.append(row, this.list, this.archivedBox);
+    this.projectSlots = { section: project, row, pick: this.projectSwitch };
 
     this.workspaceHost = this.createElement("section");
     this.workspaceHost.className = "sidebar-workspace";
@@ -795,7 +809,7 @@ class ClientView {
     // The path is clipped from the left (rtl); the LRM keeps its slashes in place.
     this.projectPath.textContent = `\u200e${cut <= 0 ? "/" : trimmed.slice(0, cut)}\u200e`;
     this.projectPath.hidden = false;
-    this.projectSwitch.title = projectRoot;
+    this.projectSwitch.title = `${projectRoot} — список проектов`;
   }
 
   setSessionActions(actions: SessionActions): void {
@@ -900,7 +914,9 @@ class ClientView {
     form.append(heading, where, titleLabel, agentRow, error, actions);
     form.addEventListener("submit", (event) => {
       event.preventDefault();
-      if (submit.disabled || this.status.dataset.state !== "ready") {
+      if (submit.disabled) return;
+      if (this.status.dataset.state !== "ready") {
+        error.textContent = "The project is not connected yet. Try again in a moment.";
         return;
       }
       error.textContent = "";
@@ -1423,6 +1439,7 @@ async function bootPage(root: HTMLElement): Promise<void> {
     });
     void application.connectAndLoadSnapshot();
     return {
+      slots: application.projectSlots,
       dispose: () => { application.dispose(); },
       touch: () => { void application.client.request("project.touch").catch(() => {}); },
     };

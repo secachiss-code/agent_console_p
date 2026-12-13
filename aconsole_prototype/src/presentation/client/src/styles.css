@@ -45,55 +45,20 @@ select {
   white-space: nowrap;
 }
 
-/* ---- workbench: tabs of the open projects, one or two on the screen ---- */
+/* ---- workbench: one or two of the open projects on the screen ---- */
 
 .workbench { display: flex; flex-direction: column; height: 100%; }
 .workbench [hidden] { display: none !important; }
-.workbench-bar {
-  display: flex; align-items: center; gap: 0.4rem; min-height: 2.3rem; padding: 0.25rem 0.5rem;
-  border-bottom: 1px solid var(--line); background: var(--panel); font-size: 0.82rem;
-}
-.project-tabs { display: flex; gap: 0.25rem; min-width: 0; overflow-x: auto; scrollbar-width: none; }
-.project-tab {
-  display: flex; align-items: center; gap: 0.3rem; flex: 0 0 auto; max-width: 28rem;
-  border: 1px solid transparent; border-radius: 0.45rem; color: var(--muted);
-}
-.project-tab:hover { background: color-mix(in srgb, var(--panel-strong) 70%, transparent); }
-.project-tab[data-visible="true"] { border-color: var(--line); background: var(--panel-strong); color: var(--text); }
-.project-tab[data-active="true"] { border-color: color-mix(in srgb, var(--accent) 65%, var(--line)); }
-.project-tab[data-state="warning"] { border-color: var(--warn); }
-.project-tab-pick {
-  min-width: 0; max-width: 14rem; padding: 0.3rem 0 0.3rem 0.6rem; border: 0; background: transparent;
-  color: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer;
-}
-.project-tab[data-busy="true"] .project-tab-pick::before {
-  content: ""; display: inline-block; width: 0.42rem; height: 0.42rem; margin: 0 0.4rem 0.1rem 0;
-  border-radius: 50%; background: var(--ok);
-}
-.project-tab-waiting {
-  margin-left: 0.4rem; padding: 0 0.35rem; border-radius: 999px; background: var(--warn);
-  color: var(--bg); font-size: 0.7rem; font-weight: 600;
-}
-.project-tab-time { color: var(--warn); font-size: 0.75rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.project-tab-close, .project-pane-head button, .workbench-note-hide, .workbench-add {
+.project-pane-head button, .workbench-note-hide {
   flex: 0 0 auto; width: 1.5rem; height: 1.5rem; padding: 0; border: 0; border-radius: 0.35rem;
   background: transparent; color: var(--muted); line-height: 1; cursor: pointer;
 }
-:is(.project-tab-close, .project-pane-head button, .workbench-note-hide, .workbench-add):hover { color: var(--text); background: var(--bg); }
-.workbench-add { font-size: 1.1rem; }
-.workbench-adding { position: relative; flex: 0 0 auto; }
-.workbench-adding .project-menu { left: 0; right: auto; z-index: 20; }
+:is(.project-pane-head button, .workbench-note-hide):hover { color: var(--text); background: var(--bg); }
 .project-keep {
   flex: 0 0 auto; padding: 0.15rem 0.5rem; border: 1px solid var(--warn); border-radius: 0.35rem;
   background: transparent; color: var(--warn); font-size: 0.75rem; white-space: nowrap; cursor: pointer;
 }
 .project-keep:hover { background: color-mix(in srgb, var(--warn) 16%, transparent); }
-.workbench-side {
-  margin-left: auto; flex: 0 0 auto; padding: 0.25rem 0.65rem; border: 1px solid var(--line);
-  border-radius: 0.4rem; background: transparent; color: var(--text); cursor: pointer;
-}
-.workbench-side[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
-.workbench-side:disabled { opacity: 0.5; cursor: default; }
 .workbench button:focus-visible, .workbench-confirm button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .workbench-note {
   display: flex; align-items: center; gap: 0.6rem; margin: 0; padding: 0.4rem 0.8rem;
@@ -113,6 +78,9 @@ select {
 .project-pane-head button { margin-left: auto; }
 .workbench-welcome { flex: 1 1 auto; overflow: auto; padding: 1rem; }
 .workbench-welcome .client-connection { margin: 1rem auto; width: max-content; display: flex; }
+.workbench-recent { position: relative; width: min(26rem, 100%); margin: 0.75rem auto 0; text-align: center; }
+.workbench-recent > button { padding: 0.35rem 0.8rem; border: 1px solid var(--line); border-radius: 0.4rem; background: transparent; color: var(--text); cursor: pointer; }
+.workbench-recent .project-menu { text-align: left; }
 .workbench-confirm {
   width: min(92vw, 26rem); border: 1px solid var(--line); border-radius: 0.7rem;
   background: var(--panel); color: var(--text); font-size: 0.9rem;
@@ -246,13 +214,66 @@ select {
   text-align: left;
 }
 
+.project-switch:not(:disabled) { cursor: pointer; }
+.project-switch:hover:not(:disabled),
+.project-switch[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--panel-strong) 75%, transparent);
+  border-color: var(--line);
+}
+.project-switch:disabled .project-chevron { display: none; }
+
+.project-chevron {
+  flex: 0 0 auto;
+  width: 0.42rem;
+  height: 0.42rem;
+  margin: 0 0.2rem 0.15rem 0;
+  border-right: 1.5px solid var(--muted);
+  border-bottom: 1.5px solid var(--muted);
+  transform: rotate(45deg);
+}
+.project-switch[aria-expanded="true"] .project-chevron { transform: rotate(225deg); margin: 0.2rem 0.2rem 0 0; }
+
+/* The other open projects: a row each, above and below the own project. */
+.project-other { border-radius: 0.5rem; }
+.project-other .project-switch { padding-block: 0.4rem; color: var(--muted); }
+.project-other .project-switch:hover, .project-other[data-visible="true"] .project-switch { color: var(--text); }
+.project-other .project-icon { background: color-mix(in srgb, var(--muted) 55%, var(--panel)); }
+.project-other[data-visible="true"] .project-icon { background: color-mix(in srgb, var(--accent) 70%, var(--panel)); }
+.project-other .project-name { min-width: 0; font-weight: 500; }
+.project-other[data-busy="true"] .project-name::after {
+  content: ""; display: inline-block; width: 0.42rem; height: 0.42rem; margin: 0 0 0.1rem 0.45rem;
+  border-radius: 50%; background: var(--ok);
+}
+.project-waiting {
+  flex: 0 0 auto; margin-left: auto; padding: 0 0.35rem; border-radius: 999px; background: var(--warn);
+  color: var(--bg); font-size: 0.7rem; font-weight: 600;
+}
+.project-close {
+  flex: 0 0 auto; width: 1.6rem; height: 1.6rem; padding: 0; border: 0; border-radius: 0.4rem;
+  background: transparent; color: var(--muted); line-height: 1; cursor: pointer;
+}
+.project-close:hover { color: var(--error); background: var(--panel-strong); }
+.project-own-state {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.5rem; padding: 0 0.45rem 0.4rem 2rem;
+}
+.project-time { color: var(--warn); font-size: 0.75rem; font-variant-numeric: tabular-nums; }
+.project-foot { display: flex; align-items: center; gap: 0.3rem; margin-top: 0.4rem; }
+.project-foot button {
+  padding: 0.3rem 0.5rem; border: 1px solid transparent; border-radius: 0.4rem;
+  background: transparent; color: var(--muted); font-size: 0.78rem; cursor: pointer;
+}
+.project-foot button:hover { color: var(--text); background: var(--panel-strong); }
+.project-side { margin-left: auto; }
+.project-foot .project-side { border-color: var(--line); }
+.project-side[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+
 /* ---- project switcher drop-down ---------------------------------------- */
 
 .project-menu {
   position: absolute;
   z-index: 5;
   right: 0;
-  width: min(26rem, 92vw);
+  left: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 0.35rem;
