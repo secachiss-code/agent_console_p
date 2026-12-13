@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from infrastructure.index.parse_pool import ParsePool
 from infrastructure.index.project_indexer import ProjectIndexer
 from infrastructure.index.project_indexer_dto import IndexState
 from infrastructure.persistence.code_index_reads import line_hits
@@ -22,7 +23,7 @@ async def _index(project: Path, database: Path) -> None:
     writer = SqliteWriterThread(database, connect=open_project_writer)
     writer.start()
     reads = SqliteReadPool(database, size=1, connect=open_project_reader)
-    indexer = ProjectIndexer("prj", project, writer, workers=2)
+    indexer = ProjectIndexer("prj", project, writer, pool=ParsePool(2))
     try:
         first = await indexer.refresh()
         assert first.state is IndexState.READY, first.error

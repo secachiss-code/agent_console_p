@@ -1,4 +1,4 @@
-"""Read the current findings, the runs and one file of the project state."""
+"""Read the runs and the symbols of one file of the project state."""
 
 from __future__ import annotations
 
@@ -9,9 +9,8 @@ from contextlib import closing
 import msgspec
 
 from contracts.project_state_dto import LinkItem, SymbolItem
-from domain.analysis.analysis_dto import Finding, LocatedFinding, Measurement, Run
+from domain.analysis.analysis_dto import Measurement, Run
 from domain.analysis.analysis_enums import CheckKind, CheckTrigger, RunState
-from domain.quality.finding_enums import FindingSeverity
 from infrastructure.persistence.sqlite_read_pool import SqliteReadPool
 
 _MEASUREMENT = msgspec.json.Decoder(Measurement)
@@ -25,22 +24,6 @@ def consistent[T](pool: SqliteReadPool, load: Callable[[sqlite3.Connection], T])
             return load(connection)
         finally:
             connection.execute("ROLLBACK").close()
-
-
-def current_findings(connection: sqlite3.Connection) -> tuple[LocatedFinding, ...]:
-    """Findings whose report was made from the newest bytes of its scope."""
-    with closing(connection.execute(
-        """SELECT extension_id, check_id, scope, tool_key, rule, severity, path, line, col,
-        message, fingerprint FROM analysis_targets JOIN analysis_findings USING (input_key)
-        WHERE state = 'fresh' ORDER BY path, line, col, rule, extension_id, check_id, ordinal""",
-    )) as cursor:
-        rows: list[tuple[str, str, str, str, str, str, str, int, int, str, str]] = (
-            cursor.fetchall())
-    return tuple(LocatedFinding(
-        extension, check, scope, tool,
-        Finding(rule, FindingSeverity(severity), path, line, column, message, fingerprint))
-        for extension, check, scope, tool, rule, severity, path, line, column, message,
-        fingerprint in rows)
 
 
 def recent_runs(connection: sqlite3.Connection, limit: int) -> tuple[Run, ...]:
@@ -61,6 +44,14 @@ def recent_runs(connection: sqlite3.Connection, limit: int) -> tuple[Run, ...]:
         None if measured is None else _MEASUREMENT.decode(measured))
         for ident, extension, check, kind, package, revision, trigger, state, files, started,
         finished, reason, measured in rows)
+
+
+def blamed_runs(connection: sqlite3.Connection) -> frozenset[str]:
+    """Runs that a failed target still points at."""
+    with closing(connection.execute(
+        "SELECT DISTINCT run_id FROM analysis_targets WHERE state = 'failed'")) as cursor:
+        rows: list[tuple[str]] = cursor.fetchall()
+    return frozenset(run for (run,) in rows)
 
 
 def file_symbols(connection: sqlite3.Connection, path: str) -> tuple[SymbolItem, ...]:

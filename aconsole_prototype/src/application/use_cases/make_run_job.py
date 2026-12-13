@@ -12,7 +12,7 @@ from domain.analysis.check_keys import readable
 
 def make_job(
     check: EnabledCheck, targets: Iterable[Target], files: Mapping[str, FileRecord],
-    revision: int,
+    inputs: tuple[FileRecord, ...], revision: int,
 ) -> RunJob:
     """A project check and a profiler read every matching file, a file check its targets."""
     spec = check.spec
@@ -20,4 +20,4 @@ def make_job(
         chosen = tuple(readable(files, spec.files))
     else:
         chosen = tuple(files[item.scope] for item in targets if item.scope in files)
-    return RunJob(check, chosen, tuple(readable(files, spec.inputs)), revision)
+    return RunJob(check, chosen, inputs, revision)

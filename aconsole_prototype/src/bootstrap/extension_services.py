@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import os
 import tempfile
-import threading
 from collections.abc import Callable
 from pathlib import Path
 from typing import final
@@ -23,6 +22,7 @@ from infrastructure.extensions.extension_runner import ExtensionRunner
 from infrastructure.extensions.manifest_reader import compatible, valid_setting, version_key
 from infrastructure.extensions.package_storage import PackageStorage
 from infrastructure.extensions.worker_runtime import system_runtime
+from infrastructure.index.parse_pool import ParsePool
 from infrastructure.persistence.extension_registry_store import ExtensionRegistryStore
 from infrastructure.runtime.runtime_profile import RuntimeProfile
 
@@ -41,8 +41,8 @@ class ExtensionServices:
         self._folder = base / "extensions"
         self._runtime = runtime
         self.slots = asyncio.Semaphore(_DAEMON_RUNS)
-        self.parsing = threading.BoundedSemaphore(os.process_cpu_count() or 1)
-        """Files parsed at the same time by the indexes of all projects."""
+        self.parsing = ParsePool()
+        """Reads and parses files for the indexes of all projects."""
         self.registry = ExtensionRegistryStore(lambda: settings.connection)
         self._storage = PackageStorage(self._folder)
         catalog: ICatalog | None = None
@@ -81,6 +81,7 @@ class ExtensionServices:
 
     async def close(self) -> None:
         await self.manage.close()
+        self.parsing.close()
 
     def _worker(self) -> RuntimeProfile:
         return self._runtime or system_runtime(self._folder / "worker")

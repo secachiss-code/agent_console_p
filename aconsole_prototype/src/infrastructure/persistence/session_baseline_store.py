@@ -3,13 +3,10 @@
 from __future__ import annotations
 
 import sqlite3
-from collections import defaultdict
 from collections.abc import Mapping
 from contextlib import closing
 from time import time_ns
 
-from domain.analysis.analysis_dto import Baseline
-from domain.quality.finding_enums import FindingSeverity
 from infrastructure.persistence.file_inventory_store import bump, counters
 
 
@@ -42,37 +39,3 @@ def capture_baseline(
         (session_id,)).close()
     _ = bump(connection)
     return True
-
-
-def load_baseline(connection: sqlite3.Connection, session_id: str) -> Baseline | None:
-    with closing(connection.execute(
-        "SELECT revision, created_at_epoch_ms FROM session_baselines WHERE session_id = ?",
-        (session_id,),
-    )) as cursor:
-        heads: list[tuple[int, int]] = cursor.fetchall()
-    if not heads:
-        return None
-    with closing(connection.execute(
-        """SELECT extension_id, check_id, tool_key FROM session_baseline_checks
-        WHERE session_id = ?""", (session_id,),
-    )) as cursor:
-        tools: list[tuple[str, str, str]] = cursor.fetchall()
-    with closing(connection.execute(
-        """SELECT extension_id, check_id, scope, input_key IS NOT NULL
-        FROM session_baseline_scopes WHERE session_id = ?""", (session_id,),
-    )) as cursor:
-        scopes: list[tuple[str, str, str, int]] = cursor.fetchall()
-    with closing(connection.execute(
-        """SELECT extension_id, check_id, fingerprint, severity
-        FROM session_baseline_scopes JOIN analysis_findings USING (input_key)
-        WHERE session_id = ?""", (session_id,),
-    )) as cursor:
-        rows: list[tuple[str, str, str, str]] = cursor.fetchall()
-    findings: defaultdict[tuple[str, str, str], list[FindingSeverity]] = defaultdict(list)
-    for extension, check, fingerprint, severity in rows:
-        findings[extension, check, fingerprint].append(FindingSeverity(severity))
-    revision, created = heads[0]
-    return Baseline(
-        revision, created, {(extension, check): key for extension, check, key in tools},
-        {(extension, check, scope): known == 1 for extension, check, scope, known in scopes},
-        {key: tuple(values) for key, values in findings.items()})

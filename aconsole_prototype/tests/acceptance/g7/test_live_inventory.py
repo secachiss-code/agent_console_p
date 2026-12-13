@@ -5,63 +5,25 @@ from __future__ import annotations
 import asyncio
 import os
 import sqlite3
-from collections.abc import Mapping
 from pathlib import Path
-from typing import final
 
 import pytest
+from index_rig import IndexRig  # pyright: ignore[reportImplicitRelativeImport]
 
-from domain.analysis.analysis_dto import FileRecord
 from domain.analysis.analysis_enums import FileState
-from infrastructure.index import project_indexer
-from infrastructure.index.project_indexer import ProjectIndexer
+from infrastructure.index import index_publication
 from infrastructure.index.project_indexer_dto import IndexState
 from infrastructure.persistence.code_index_reads import index_counts, line_hits
 from infrastructure.persistence.file_inventory_store import (
     counters,
-    load_inventory,
     outdated_paths,
 )
-from infrastructure.persistence.migrations.state.upgrade import upgrade
-from infrastructure.persistence.project_connection import open_project_writer
-from infrastructure.persistence.sqlite_writer_thread import SqliteWriterThread
-
-
-@final
-class _Rig:
-    def __init__(self, base: Path) -> None:
-        self.root = base / "project"
-        self.root.mkdir()
-        self.database = base / "state.db"
-        upgrade(self.database)
-        self.writer = SqliteWriterThread(self.database, connect=open_project_writer)
-        self.writer.start()
-        self.published: list[tuple[frozenset[str], int]] = []
-        self.indexer = self.open()
-
-    def open(self) -> ProjectIndexer:
-        def published(files: Mapping[str, FileRecord], revision: int) -> None:
-            self.published.append((frozenset(files), revision))
-
-        return ProjectIndexer("prj", self.root, self.writer, workers=2, published=published)
-
-    def write(self, name: str, text: str) -> None:
-        path = self.root / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        _ = path.write_text(text, encoding="utf-8")
-
-    async def records(self) -> dict[str, FileRecord]:
-        return await self.writer.submit(load_inventory)
-
-    async def close(self) -> None:
-        await self.indexer.close()
-        await self.writer.aclose()
 
 
 @pytest.mark.thread_unsafe
 def test_syntax_error_keeps_old_symbols_marked_as_outdated(tmp_path: Path) -> None:
     async def scenario() -> None:
-        rig = _Rig(tmp_path)
+        rig = IndexRig(tmp_path)
         rig.write("a.py", "def kept() -> None: ...\n")
         rig.write("notes.md", "text\n")
         first = await rig.indexer.refresh()
@@ -86,7 +48,7 @@ def test_syntax_error_keeps_old_symbols_marked_as_outdated(tmp_path: Path) -> No
 @pytest.mark.thread_unsafe
 def test_quiet_pass_publishes_nothing_and_full_pass_finds_hidden_edit(tmp_path: Path) -> None:
     async def scenario() -> None:
-        rig = _Rig(tmp_path)
+        rig = IndexRig(tmp_path)
         rig.write("a.py", "x = 1\n")
         _ = await rig.indexer.refresh()
         _ = await rig.indexer.refresh(full=False)
@@ -109,7 +71,7 @@ def test_quiet_pass_publishes_nothing_and_full_pass_finds_hidden_edit(tmp_path: 
 @pytest.mark.thread_unsafe
 def test_coverage_names_large_files_and_skips_secrets_and_links(tmp_path: Path) -> None:
     async def scenario() -> None:
-        rig = _Rig(tmp_path)
+        rig = IndexRig(tmp_path)
         rig.write("a.py", "x = 1\n")
         rig.write("big.py", "#" * (1 << 20) + "\n")
         rig.write(".env", "TOKEN=1\n")
@@ -129,7 +91,7 @@ def test_coverage_names_large_files_and_skips_secrets_and_links(tmp_path: Path) 
 @pytest.mark.thread_unsafe
 def test_watch_notices_files_without_a_request(tmp_path: Path) -> None:
     async def scenario() -> None:
-        rig = _Rig(tmp_path)
+        rig = IndexRig(tmp_path)
         rig.indexer.watch()
         await asyncio.sleep(0.3)
         rig.write("new.py", "x = 1\n")
@@ -146,10 +108,10 @@ def test_other_writes_do_not_wait_for_the_first_index(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A new session of a large project must not wait for its whole index."""
-    monkeypatch.setattr(project_indexer, "_PORTION_S", 0.0)
+    monkeypatch.setattr(index_publication, "_PORTION_S", 0.0)
 
     async def scenario() -> None:
-        rig = _Rig(tmp_path)
+        rig = IndexRig(tmp_path)
         for number in range(40):
             rig.write(f"m{number}.py", f"def f{number}() -> None: ...\n")
 
@@ -177,7 +139,7 @@ def test_other_writes_do_not_wait_for_the_first_index(
 @pytest.mark.thread_unsafe
 def test_a_changed_file_replaces_only_its_own_text(tmp_path: Path) -> None:
     async def scenario() -> None:
-        rig = _Rig(tmp_path)
+        rig = IndexRig(tmp_path)
         rig.write("a.md", "needle one\n")
         rig.write("b/a.md", "needle two\n")
         _ = await rig.indexer.refresh()

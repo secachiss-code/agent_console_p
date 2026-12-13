@@ -47,8 +47,8 @@ if TYPE_CHECKING:
 
 _APP = Path(__file__).resolve().parents[2]
 _REPO = _APP.parent
-_HEAD_REVISION = "0013"
-_OLD_REVISIONS = tuple(f"{number:04d}" for number in range(1, 13))
+_HEAD_REVISION = "0014"
+_OLD_REVISIONS = tuple(f"{number:04d}" for number in range(1, 14))
 _SETTINGS_KEY = "g2-settings-key"
 _SETTINGS_WRONG_KEY = "g2-settings-wrong-key"
 _PARALLEL_KEY = "g2-parallel-settings-key"
@@ -959,6 +959,11 @@ def _seed_at_revision(connection: sqlite3.Connection, revision: str) -> None:
             )),
             ("provider-" + revision, ids["session"], _NOW_MS),
         ).close()
+    elif revision == "0013":
+        connection.execute(
+            "INSERT INTO file_inventory VALUES (?, ?, 1, 'parsed', '', 1)",
+            ("file-" + revision, "digest-" + revision),
+        ).close()
     else:
         raise AssertionError(f"unexpected revision {revision}")
 
@@ -1049,6 +1054,14 @@ def _verify_seed(connection: sqlite3.Connection, revision: str) -> list[str]:
             "SELECT provider_session_id FROM usage_sources WHERE work_session_id = ?",
             (ids["session"],),
             "provider-" + revision,
+        )
+    elif revision == "0013":
+        checks.append("file-inventory")
+        _require_value(
+            connection,
+            "SELECT digest FROM file_inventory WHERE path = ?",
+            ("file-" + revision,),
+            "digest-" + revision,
         )
     else:
         raise AssertionError(f"unexpected revision {revision}")

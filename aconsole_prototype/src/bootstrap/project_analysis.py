@@ -10,25 +10,23 @@ from typing import final
 
 import msgspec
 
-from application.interfaces.outbound.project_state_protocol import FileDetails, ProjectState
+from application.interfaces.outbound import project_state_protocol as port
 from application.use_cases.read_project_state import ReadProjectState
 from bootstrap.analysis_coordinator import AnalysisCoordinator
 from bootstrap.extension_services import ExtensionServices
 from infrastructure.index.project_indexer import ProjectIndexer
 from infrastructure.index.project_indexer_dto import IndexState
 from infrastructure.persistence import analysis_reads as reads
-from infrastructure.persistence.analysis_queue_store import load_targets
-from infrastructure.persistence.file_inventory_store import (
-    counters,
-    load_inventory,
-    outdated_paths,
-)
+from infrastructure.persistence import state_fact_reads as facts
+from infrastructure.persistence.finding_reads import file_findings, read_findings
 from infrastructure.persistence.project_db_registry import ProjectResources
-from infrastructure.persistence.session_baseline_store import capture_baseline, load_baseline
+from infrastructure.persistence.session_baseline_store import capture_baseline
+from infrastructure.persistence.session_marks import find_baseline
 
 _NOTICE_S = 0.25
 _BASELINE_WAIT_S = 5.0
 _RUNS = 200
+_FILE_FINDINGS = 500  # more than an answer of 32 KiB can hold
 
 
 @final
@@ -48,7 +46,7 @@ class ProjectAnalysis:
             self._changed)
         self.indexer = ProjectIndexer(
             resources.project_id, root, resources.writer, published=self.queue.publish,
-            budget=extensions.parsing)
+            pool=extensions.parsing)
         self.read = ReadProjectState(self, lambda value: len(msgspec.json.encode(value)))
         self._unlisten = extensions.listen(self._configure)
 
@@ -89,35 +87,49 @@ class ProjectAnalysis:
                 connection, session_id, tools, replace=reset)):
             self._changed()
 
-    async def state(self, session_id: str | None) -> ProjectState:
-        status = self.indexer.status
-        queue = self.queue
-        checks = tuple(queue.checks[key] for key in sorted(queue.checks))
-        running, settled, planned = queue.running, queue.settled, queue.planned_revision
+    async def summary(self, session_id: str | None) -> port.ProjectSummary:
+        return await self._view(lambda connection, live: port.ProjectSummary(
+            facts.read_facts(connection, live), facts.count_files(connection),
+            facts.count_findings(connection), facts.compare_session(connection, session_id)))
 
-        def load(connection: sqlite3.Connection) -> ProjectState:
-            revision, state_seq = counters(connection)
-            targets = load_targets(connection)
-            return ProjectState(
-                revision=revision, state_seq=state_seq,
-                observed_at_ms=status.checked_at_epoch_ms,
-                updating=not settled or planned != revision
-                or status.state is IndexState.INDEXING,
-                index_error=status.error if status.state is IndexState.FAILED else None,
-                files=load_inventory(connection), checks=checks, running=running,
-                targets=tuple(targets.values()), findings=reads.current_findings(connection),
-                runs=reads.recent_runs(connection, _RUNS),
-                baseline=load_baseline(connection, session_id) if session_id else None)
+    async def findings(
+        self, session_id: str | None, chosen: port.FindingsFilter, *, after: int | None,
+        limit: int,
+    ) -> port.FindingsPart:
+        def load(connection: sqlite3.Connection, live: facts.LiveState) -> port.FindingsPart:
+            return port.FindingsPart(facts.read_facts(connection, live), *read_findings(
+                connection, find_baseline(connection, session_id), chosen, after, limit))
 
-        return await asyncio.to_thread(reads.consistent, self._resources.reads, load)
+        return await self._view(load)
 
-    async def file(self, path: str) -> FileDetails:
-        def load(connection: sqlite3.Connection) -> FileDetails:
-            return FileDetails(path in outdated_paths(connection),
-                               reads.file_symbols(connection, path),
-                               reads.file_links(connection, path))
+    async def runs(self) -> port.RunHistory:
+        return await self._view(lambda connection, live: port.RunHistory(
+            facts.read_facts(connection, live), reads.recent_runs(connection, _RUNS),
+            reads.blamed_runs(connection)))
 
-        return await asyncio.to_thread(reads.consistent, self._resources.reads, load)
+    async def file(self, session_id: str | None, path: str) -> port.FileDetails:
+        def load(connection: sqlite3.Connection, live: facts.LiveState) -> port.FileDetails:
+            found = facts.find_record(connection, path)
+            record, outdated = found or (None, False)
+            return port.FileDetails(
+                facts.read_facts(connection, live), record, outdated,
+                reads.file_symbols(connection, path), reads.file_links(connection, path),
+                facts.file_checks(connection, live.checks, path),
+                file_findings(connection, find_baseline(connection, session_id), path,
+                              _FILE_FINDINGS))
+
+        return await self._view(load)
+
+    async def _view[T](self, load: Callable[[sqlite3.Connection, facts.LiveState], T]) -> T:
+        status, queue = self.indexer.status, self.queue
+        live = facts.LiveState(
+            checks=tuple(queue.checks[key] for key in sorted(queue.checks)),
+            running=queue.running, observed_at_ms=status.checked_at_epoch_ms,
+            planned_revision=queue.planned_revision if queue.settled else -1,
+            indexing=status.state is IndexState.INDEXING,
+            index_error=status.error if status.state is IndexState.FAILED else None)
+        return await asyncio.to_thread(
+            reads.consistent, self._resources.reads, lambda connection: load(connection, live))
 
     def _configure(self) -> None:
         self.queue.configure(self._extensions.manage.enabled(self._resources.project_id))

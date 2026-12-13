@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from domain.analysis.analysis_enums import (
     CheckKind,
@@ -127,21 +127,3 @@ class LocatedFinding:
     scope: str
     tool_key: str
     finding: Finding
-
-
-@dataclass(frozen=True, slots=True)
-class Baseline:
-    """What a session saw at its first start.
-
-    ``tools`` holds the tool key of every check enabled then. ``scopes`` maps a
-    scope to ``True`` when it had a fresh report. A scope that is absent did not
-    exist yet, so everything found in it appeared during the session.
-    """
-
-    revision: int
-    created_at_ms: int
-    tools: dict[tuple[str, str], str] = field(default_factory=dict)
-    scopes: dict[tuple[str, str, str], bool] = field(default_factory=dict)
-    findings: dict[tuple[str, str, str], tuple[FindingSeverity, ...]] = field(
-        default_factory=dict)
-    """Severities by extension, check and fingerprint."""

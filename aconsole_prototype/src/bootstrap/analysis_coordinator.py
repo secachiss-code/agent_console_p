@@ -1,21 +1,25 @@
-"""Schedule checks against the newest inventory and cap worker concurrency."""
+"""Schedule checks against the newest inventory and cap worker concurrency.
+
+A new inventory or another choice of checks makes a new plan. The end of a run
+changes only its own targets and takes the next batch from the same plan.
+"""
 
 from __future__ import annotations
 
 import asyncio
 import logging
-import time
 from collections.abc import Callable, Mapping
-from dataclasses import replace
+from functools import partial
 from typing import final
-from uuid import uuid4
 
 from application.interfaces.outbound import extension_runner_protocol as port
 from application.use_cases.make_run_job import make_job
-from domain.analysis.analysis_dto import EnabledCheck, FileRecord, Run, Target
+from bootstrap.check_execution import CheckExecution
+from domain.analysis.analysis_dto import EnabledCheck, FileRecord
 from domain.analysis.analysis_enums import CheckKind as Kind
-from domain.analysis.analysis_enums import CheckScope, CheckTrigger, RunState
-from domain.analysis.check_keys import by_scope, plan_checks, tool_key, waiting
+from domain.analysis.analysis_enums import CheckScope, CheckTrigger
+from domain.analysis.check_keys import plan_checks, plan_inputs, tool_key
+from domain.analysis.check_plan import CheckKey, CheckPlan
 from infrastructure.persistence import analysis_queue_store as store
 from infrastructure.persistence.sqlite_writer_thread import SqliteWriterThread
 
@@ -23,7 +27,6 @@ _LOG = logging.getLogger(__name__)
 _PER_PROJECT = 2
 _BATCH = 200
 _RETRY_S = 1.0
-type CheckKey = tuple[str, str]
 
 
 @final
@@ -34,14 +37,14 @@ class AnalysisCoordinator:
     ) -> None:
         self._project = project_id
         self._writer = writer
-        self._runner = runner
-        self._slots = slots
         self._changed = changed
+        self._execution = CheckExecution(
+            project_id, writer, runner, slots, changed, lambda: self._targets)
         self._files: Mapping[str, FileRecord] = {}
         self._revision = 0
         self.planned_revision = 0
         self.checks: dict[CheckKey, EnabledCheck] = {}
-        self._targets: dict[store.TargetKey, Target] = {}
+        self._targets = CheckPlan()
         self._runs: dict[CheckKey, asyncio.Task[None]] = {}
         self._asked: set[CheckKey] = set()
         self._wake = asyncio.Event()
@@ -90,8 +93,10 @@ class AnalysisCoordinator:
         spec = self.checks[key].spec
         if spec.trigger is not CheckTrigger.MANUAL or spec.scope is CheckScope.FILE:
             await self._writer.submit(lambda connection: store.retry_failed(connection, *key))
+            self._targets.retry(key)
         self._asked.add(key)
-        self._poke()
+        self._start_runs()
+        self._changed()
 
     async def close(self) -> None:
         self._closed = True
@@ -125,14 +130,16 @@ class AnalysisCoordinator:
             return
         self._planning = True
         checks, files, revision = tuple(self.checks.values()), self._files, self._revision
-        wanted = await asyncio.to_thread(plan_checks, self._project, checks, files)
-        self._targets = await self._writer.submit(
-            lambda connection: store.plan_targets(connection, wanted))
+        inputs = await asyncio.to_thread(plan_inputs, checks, files)
+        wanted = await asyncio.to_thread(plan_checks, self._project, checks, files, inputs)
+        # Built before the writer goes on: a run that ends now finds the new plan.
+        self._targets = await self._writer.submit(lambda connection: CheckPlan(
+            store.plan_targets(connection, wanted).values(), inputs))
         self._planning, self.planned_revision = False, revision
 
     def _start_runs(self) -> None:
         """Jobs take their files here: the targets belong to exactly this inventory."""
-        if self._wake.is_set():
+        if self._closed or self._planning or self._wake.is_set() or not self.planned_revision:
             return  # Something newer is about to be planned.
         for key, check in self.checks.items():
             if len(self._runs) >= _PER_PROJECT:
@@ -142,59 +149,19 @@ class AnalysisCoordinator:
                 continue
             profile = check.spec.kind is Kind.PROFILE
             rerun = manual and check.spec.scope is CheckScope.PROJECT
-            targets = waiting(self._targets.values(), key, rerun=rerun)
+            targets = self._targets.every(key) if rerun else \
+                self._targets.waiting(key, _BATCH + 1)
             if len(targets) <= _BATCH:
                 self._asked.discard(key)
             if (profile and asked) or targets:
-                job = make_job(check, targets[:_BATCH], self._files, self._revision)
-                task = asyncio.create_task(self._guarded(job, targets[:_BATCH]))
+                build = partial(make_job, check, targets[:_BATCH], self._files,
+                                self._targets.inputs[key], self._revision)
+                task = asyncio.create_task(self._execution.run(build, targets[:_BATCH]))
                 self._runs[key] = task
                 task.add_done_callback(lambda _, ended=key: self._ended(ended))
 
     def _ended(self, key: CheckKey) -> None:
         del self._runs[key]
+        self._start_runs()
         if not self._closed:
-            self._poke()
-
-    async def _guarded(self, job: port.RunJob, targets: list[Target]) -> None:
-        try:
-            await self._run(job, targets)
-        except Exception:
-            _LOG.exception("could not record a run of %s", job.check.key)
-            await asyncio.sleep(_RETRY_S)
-
-    async def _run(self, job: port.RunJob, targets: list[Target]) -> None:
-        check, spec = job.check, job.check.spec
-        async with self._slots:
-            run = Run(f"run_{uuid4().hex}", *check.key, spec.kind, check.package_sha256,
-                      job.revision, spec.trigger, RunState.RUNNING, len(job.files), _now())
-            await self._writer.submit(lambda connection: store.start_run(connection, run))
             self._changed()
-            try:
-                outcome = await self._runner.run(job)
-            except asyncio.CancelledError:
-                await asyncio.shield(self._finish(run, spec.scope, targets, port.RunOutcome(
-                    RunState.CANCELLED, "The check was stopped")))
-                raise
-            except Exception as error:
-                _LOG.exception("check %s failed", check.key)
-                outcome = port.RunOutcome(RunState.FAILED, f"AConsole could not run it: {error}")
-            await self._finish(run, spec.scope, targets, outcome)
-        if outcome.changed:
-            await asyncio.sleep(_RETRY_S)
-
-    async def _finish(
-        self, run: Run, scope: CheckScope, targets: list[Target], outcome: port.RunOutcome,
-    ) -> None:
-        if outcome.state is RunState.UNAVAILABLE:
-            # The next batch would meet the same obstacle.
-            targets = waiting(self._targets.values(), (run.extension_id, run.check_id))
-        done = replace(run, state=outcome.state, finished_at_ms=_now(), reason=outcome.reason,
-                       measurement=outcome.report.measurement)
-        await self._writer.submit(lambda connection: store.finish_run(
-            connection, done, targets, by_scope(scope, outcome.report.findings)))
-        self._changed()
-
-
-def _now() -> int:
-    return time.time_ns() // 1_000_000

@@ -1,41 +1,42 @@
-"""Read what an earlier pass has saved, and save a new one in portions."""
+"""Read what an earlier pass has saved, and distrust whatever does not agree."""
 
 from __future__ import annotations
 
 import sqlite3
-import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
+from dataclasses import dataclass, replace
 
 from domain.analysis.analysis_dto import FileRecord
 from domain.analysis.analysis_enums import FileState
-from infrastructure.index.file_parsing import language
 from infrastructure.persistence.code_index_reads import indexed_stamps
-from infrastructure.persistence.code_index_store import FileIndex, replace_file
-from infrastructure.persistence.file_inventory_store import load_inventory
+from infrastructure.persistence.file_inventory_store import counters, load_inventory, unfinished
 
 
-def saved_records(connection: sqlite3.Connection) -> dict[str, FileRecord]:
-    """The saved inventory; an index built before revision 0013 counts as parsed."""
-    saved = load_inventory(connection)
-    if saved:
-        return saved
-    return {path: FileRecord(path, stamp.digest, stamp.size, FileState.PARSED
-                             if language(path) in ("python", "rust", "typescript", "csharp")
-                             else FileState.TEXT)
-            for path, stamp in indexed_stamps(connection).items()}
+@dataclass(frozen=True, slots=True)
+class SavedInventory:
+    files: dict[str, FileRecord]
+    unfinished: bool
+    """An earlier pass has saved files without publishing them."""
+    revision: int
 
 
-def save_portion(
-    connection: sqlite3.Connection, project_id: str, parsed: Sequence[FileIndex], seconds: float,
-) -> int:
-    """Save files for about ``seconds``, at least one; return how many were saved."""
-    end = time.monotonic() + seconds
-    for count, item in enumerate(parsed, start=1):
-        replace_file(connection, project_id, item)
-        if time.monotonic() >= end:
-            return count
-    return len(parsed)
+def saved_inventory(connection: sqlite3.Connection) -> SavedInventory:
+    """A record without a digest is read again: its symbols belong to other bytes.
+
+    The same holds for a file that only the code index knows. A file that does not
+    parse keeps the symbols of an earlier version, so its digests differ rightly.
+    """
+    indexed = {path: stamp.digest for path, stamp in indexed_stamps(connection).items()}
+    files = {path: replace(record, digest="") if record.state in _INDEXED
+             and indexed.get(path) != record.digest else record
+             for path, record in load_inventory(connection).items()}
+    for path in indexed.keys() - files.keys():
+        files[path] = FileRecord(path, "", 0, FileState.TEXT)
+    return SavedInventory(files, unfinished(connection), counters(connection)[0])
 
 
 def paths_in(files: Mapping[str, FileRecord], *states: FileState) -> tuple[str, ...]:
     return tuple(sorted(path for path, record in files.items() if record.state in states))
+
+
+_INDEXED = (FileState.PARSED, FileState.TEXT)

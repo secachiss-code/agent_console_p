@@ -497,7 +497,7 @@ def _replace(connection: sqlite3.Connection, path: str, parsed: FileIndex) -> No
     """Write every projection of ``path``; the caller holds the savepoint."""
     language = _language(path, parsed.language)
     symbols = _normalise_symbols(path, parsed.symbols)
-    import_symbols, import_edges = _import_projection(
+    import_symbols, import_edges = import_projection(
         path,
         language,
         parsed.imports,
@@ -727,7 +727,7 @@ def _normalise_symbols(
     return symbols
 
 
-def _import_projection(
+def import_projection(
     path: str,
     language: str,
     imports: Sequence[object],
@@ -849,7 +849,7 @@ def _normalise_edges(
         if is_file(value):
             candidates = symbols_at(value)
             if candidates:
-                return _pick_symbol(candidates, value)
+                return pick_symbol(candidates, value)
         candidates = by_name.get(value)
         if candidates:
             return sorted(candidates)[0]
@@ -890,7 +890,7 @@ def _edge_parts(raw: EdgeLike) -> tuple[object, object, object]:
     return source, target, kind
 
 
-def _pick_symbol(symbols: Sequence[CodeSymbol], endpoint: str) -> str:
+def pick_symbol(symbols: Sequence[CodeSymbol], endpoint: str) -> str:
     """Choose the declaration a file-level endpoint denotes, deterministically."""
     stem = PurePosixPath(endpoint).stem
     ordered = sorted(

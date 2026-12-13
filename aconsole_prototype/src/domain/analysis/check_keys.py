@@ -7,9 +7,9 @@ from collections.abc import Iterable, Mapping
 from pathlib import PurePosixPath
 
 from domain.analysis.analysis_dto import EnabledCheck, FileRecord, Finding, Target
-from domain.analysis.analysis_enums import CheckKind, CheckScope, FileState, TargetState
+from domain.analysis.analysis_enums import CheckKind, CheckScope, FileState
 
-_UNREAD = frozenset((FileState.UNREADABLE, FileState.TOO_LARGE))
+UNREAD = frozenset((FileState.UNREADABLE, FileState.TOO_LARGE))
 
 
 def matches(path: str, patterns: Iterable[str]) -> bool:
@@ -36,30 +36,34 @@ def tool_key(check: EnabledCheck) -> str:
 def readable(files: Mapping[str, FileRecord], patterns: Iterable[str]) -> list[FileRecord]:
     wanted = tuple(patterns)
     return [record for path, record in sorted(files.items())
-            if record.state not in _UNREAD and matches(path, wanted)]
-
-
-def unread(files: Mapping[str, FileRecord], check: EnabledCheck) -> tuple[str, ...]:
-    """Files the check should read but the inventory could not."""
-    return tuple(sorted(path for path, record in files.items()
-                        if record.state in _UNREAD and matches(path, check.spec.files)))
+            if record.state not in UNREAD and matches(path, wanted)]
 
 
 def plan_checks(
     project_id: str, checks: Iterable[EnabledCheck], files: Mapping[str, FileRecord],
+    inputs: Mapping[tuple[str, str], Iterable[FileRecord]],
 ) -> dict[tuple[str, str, str], Target]:
     """Every report the project needs now. A measurement is made only on request."""
     return {(*check.key, scope): target
             for check in checks if check.spec.kind is not CheckKind.PROFILE
-            for scope, target in wanted_targets(project_id, check, files).items()}
+            for scope, target in wanted_targets(
+                project_id, check, files, inputs[check.key]).items()}
+
+
+def plan_inputs(
+    checks: Iterable[EnabledCheck], files: Mapping[str, FileRecord],
+) -> dict[tuple[str, str], tuple[FileRecord, ...]]:
+    """Configuration files that every run of a check receives."""
+    return {check.key: tuple(readable(files, check.spec.inputs)) for check in checks}
 
 
 def wanted_targets(
     project_id: str, check: EnabledCheck, files: Mapping[str, FileRecord],
+    inputs: Iterable[FileRecord],
 ) -> dict[str, Target]:
     """The reports this revision needs, by scope. No matching file needs no report."""
     tool = tool_key(check)
-    shared = _set_digest(readable(files, check.spec.inputs))
+    shared = _set_digest(inputs)
     matched = readable(files, check.spec.files)
     if check.spec.scope is CheckScope.PROJECT:
         if not matched:
@@ -82,11 +86,3 @@ def by_scope(scope: CheckScope, findings: Iterable[Finding]) -> dict[str, list[F
 
 def _set_digest(records: Iterable[FileRecord]) -> str:
     return digest(*(text for record in records for text in (record.path, record.digest)))
-
-
-def waiting(
-    targets: Iterable[Target], key: tuple[str, str], *, rerun: bool = False,
-) -> list[Target]:
-    """The targets of a check that still need a result, or all of them for a repeat."""
-    return [item for item in targets if (item.extension_id, item.check_id) == key
-            and (rerun or item.state is TargetState.PENDING)]

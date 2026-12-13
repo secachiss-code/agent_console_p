@@ -9,17 +9,18 @@ from collections.abc import Iterable
 from pathlib import Path
 
 from domain.analysis.analysis_dto import FileRecord
+from infrastructure.index.project_root import ProjectRoot
 
 
 def copy_inputs(root: Path, records: Iterable[FileRecord], target: Path) -> frozenset[str]:
     """Return the paths that changed since the inventory; they are not in ``target``."""
     changed: set[str] = set()
+    project = ProjectRoot(root)
     for record in records:
         try:
-            fd = os.open(root / record.path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-            with os.fdopen(fd, "rb") as stream:
-                source = stream.read(record.size + 1 if record.size else -1)
-                executable = bool(os.fstat(fd).st_mode & stat.S_IXUSR)
+            with open(project.open(record.path), "rb") as stream:
+                source = stream.read(record.size + 1)
+                executable = bool(os.fstat(stream.fileno()).st_mode & stat.S_IXUSR)
         except OSError:
             changed.add(record.path)
             continue

@@ -8,7 +8,6 @@ answer it holds is older than another one.
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Iterable
 from contextlib import closing
 from time import time_ns
 
@@ -43,23 +42,37 @@ def load_inventory(connection: sqlite3.Connection) -> dict[str, FileRecord]:
             for path, digest, size, state, error in rows}
 
 
-def save_inventory(
-    connection: sqlite3.Connection, changed: Iterable[FileRecord], removed: Iterable[str],
-) -> int:
-    """Publish the next revision together with the files that differ in it."""
-    revision, _ = bump(connection, inventory=True)
-    connection.executemany(
+def begin_changes(connection: sqlite3.Connection) -> int:
+    """Mark the index as unfinished until ``publish`` and return the coming revision."""
+    connection.execute("UPDATE project_revision SET unfinished = 1 WHERE id = 1").close()
+    return bump(connection)[0] + 1
+
+
+def unfinished(connection: sqlite3.Connection) -> bool:
+    """Whether files were saved after the last published revision."""
+    with closing(connection.execute(
+        "SELECT unfinished FROM project_revision WHERE id = 1")) as cursor:
+        rows: list[tuple[int]] = cursor.fetchall()
+    return rows[0][0] == 1
+
+
+def publish(connection: sqlite3.Connection) -> int:
+    """Give everything saved since the last revision the next number."""
+    connection.execute("UPDATE project_revision SET unfinished = 0 WHERE id = 1").close()
+    return bump(connection, inventory=True)[0]
+
+
+def save_record(connection: sqlite3.Connection, item: FileRecord, revision: int) -> None:
+    connection.execute(
         """INSERT INTO file_inventory (path, digest, size, state, error, revision)
         VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(path) DO UPDATE SET digest = excluded.digest,
         size = excluded.size, state = excluded.state, error = excluded.error,
         revision = excluded.revision""",
-        [(item.path, item.digest, item.size, item.state.value, item.error, revision)
-         for item in changed],
-    ).close()
-    connection.executemany(
-        "DELETE FROM file_inventory WHERE path = ?", [(path,) for path in removed],
-    ).close()
-    return revision
+        (item.path, item.digest, item.size, item.state.value, item.error, revision)).close()
+
+
+def delete_record(connection: sqlite3.Connection, path: str) -> None:
+    connection.execute("DELETE FROM file_inventory WHERE path = ?", (path,)).close()
 
 
 def outdated_paths(connection: sqlite3.Connection) -> frozenset[str]:

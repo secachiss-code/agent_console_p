@@ -2,46 +2,41 @@
 
 ``watch`` compares metadata every two seconds. Files that changed are read
 after half a second of rest; every few minutes, and whenever a person asks, a
-full pass compares the contents as well. Parsing is CPU-bound Python (``ast``)
-and tree-sitter walks; on CPython 3.15t without the GIL the pool runs it on
-all cores of this process, while grammars that still need the GIL stay behind
-``tree_sitter_gate.parse_lock`` (see ``docs/09_FREE_THREADING.md``).
+full pass compares the contents as well.
 
-Symbols are committed in short portions, so that other writes of the project
-never wait for the whole pass; the records follow under the next revision, and an
-interrupted first pass goes on from what it has saved. A file that stopped parsing
-keeps its previous symbols in ``code_files``; its inventory record already carries
+Files are read by the pool of the daemon and written as they get ready, in short
+portions (see ``index_publication``): other writes of the project never wait for
+the whole pass, and the sources in memory stay limited. After a failure the saved
+state is read anew, because a part of the pass may already be in the database. A
+file that stopped parsing keeps its previous symbols; its record already carries
 the new digest, so readers see them as outdated. Only one pass runs at a time.
 """
 
 from __future__ import annotations
 
 import asyncio
-import os
-import sqlite3
 import time
 from collections.abc import Callable, Mapping, Sequence
-from contextlib import AbstractContextManager
+from contextlib import aclosing
 from dataclasses import replace
 from pathlib import Path
 from typing import final
 
 from domain.analysis.analysis_dto import FileRecord
 from domain.analysis.analysis_enums import FileState
-from infrastructure.index.file_parsing import ReadFile, read_changed
+from infrastructure.index.file_parsing import read_changed
+from infrastructure.index.index_publication import IndexPublication
+from infrastructure.index.parse_pool import ParsePool
 from infrastructure.index.project_indexer_dto import IndexState, IndexStatus
-from infrastructure.index.saved_inventory import paths_in, save_portion, saved_records
+from infrastructure.index.project_root import ProjectRoot
+from infrastructure.index.saved_inventory import paths_in, saved_inventory
 from infrastructure.index.tree_walk import TreeEntry, walk_tree
-from infrastructure.persistence.code_index_reads import index_counts
-from infrastructure.persistence.code_index_store import remove_file
-from infrastructure.persistence.file_inventory_store import counters, save_inventory
 from infrastructure.persistence.sqlite_writer_thread import SqliteWriterThread
 
 POLL_S = 2.0
 _QUIET_S = 0.5
 _QUIET_TRIES = 10
 _FULL_S = 300.0
-_PORTION_S = 0.1  # how long one commit of the index may hold the writer
 _SHARE = 20  # watching may take at most 1/20 of the time
 _UNREAD = (FileState.UNREADABLE, FileState.TOO_LARGE)
 
@@ -53,15 +48,13 @@ class ProjectIndexer:
     """Owns the background index pass of one open project."""
     def __init__(
         self, project_id: str, root: Path, writer: SqliteWriterThread,
-        *, workers: int | None = None, published: Published | None = None,
-        budget: AbstractContextManager[object] | None = None,
+        *, pool: ParsePool, published: Published | None = None,
     ) -> None:
         self._project = project_id
         self._root = root
         self._writer = writer
-        self._workers = workers or os.process_cpu_count() or 1
+        self._pool = pool
         self._published = published
-        self._budget = budget
         self._walking = asyncio.Event()
         self._walking.set()
         self._status: IndexStatus = IndexStatus(IndexState.IDLE)
@@ -114,12 +107,14 @@ class ProjectIndexer:
     async def _run(self, full: bool) -> IndexStatus:
         started = time.monotonic()
         before: IndexStatus = self._status
+        work: IndexPublication | None = None
         try:
             if full:
                 self._status = replace(before, state=IndexState.INDEXING, error=None)
-            known, first = self._files, self._files is None
-            if known is None:
-                known = await self._writer.submit(saved_records)
+            known, unfinished = self._files, False
+            if first := known is None:
+                saved = await self._writer.submit(saved_inventory)
+                known, unfinished = saved.files, saved.unfinished
             entries = await asyncio.to_thread(walk_tree, self._root)
             self._walk_s = time.monotonic() - started
             paths = self._suspects(entries)
@@ -127,15 +122,18 @@ class ProjectIndexer:
                 self._status = replace(before, state=IndexState.INDEXING, error=None)
                 entries = await self._settled(entries, paths)
                 paths = self._suspects(entries)
-            changed = await asyncio.to_thread(
-                read_changed, self._root, entries, known,
-                sorted(entries) if full else paths, self._workers, self._budget)
-            removed = sorted(known.keys() - entries.keys())
-            await self._publish(known, changed, removed, first)
-        except asyncio.CancelledError:
-            self._status = replace(before, state=IndexState.IDLE)
-            raise
-        except Exception as error:  # noqa: BLE001 - reported to the panel, not raised
+            work = IndexPublication(self._project, self._writer, relink=unfinished)
+            await self._save(work, known, entries, sorted(entries) if full else paths)
+            changed = bool(work.records or work.removed)
+            if first or changed:
+                await self._publish(work, known)
+        except BaseException as error:
+            if work is not None:
+                # A part of the pass may be saved: the memory of this object is not true now.
+                self._files, self._seen = None, {}
+            if not isinstance(error, Exception):
+                self._status = replace(before, state=IndexState.IDLE)
+                raise
             self._status = replace(before, state=IndexState.FAILED, error=str(error))
             return self._status
         self._seen = entries
@@ -143,9 +141,8 @@ class ProjectIndexer:
         self._status = replace(
             self._status, state=IndexState.READY, error=None,
             checked_at_epoch_ms=time.time_ns() // 1_000_000)
-        if full or changed or removed:
-            parsed = sum(item.index is not None for item in changed)
-            self._status = replace(self._status, parsed=parsed, removed=len(removed),
+        if full or changed:
+            self._status = replace(self._status, parsed=work.parsed, removed=len(work.removed),
                                    duration_ms=int((time.monotonic() - started) * 1000))
         return self._status
 
@@ -165,32 +162,23 @@ class ProjectIndexer:
                 break
         return entries
 
-    async def _publish(
-        self, known: dict[str, FileRecord], changed: Sequence[ReadFile], removed: Sequence[str],
-        first: bool,
+    async def _save(
+        self, work: IndexPublication, known: Mapping[str, FileRecord],
+        entries: Mapping[str, TreeEntry], paths: Sequence[str],
     ) -> None:
-        if not (first or changed or removed):
-            return
+        root = ProjectRoot(self._root)
+        async with aclosing(self._pool.read(
+            lambda part: read_changed(root, entries, known, part), paths,
+        )) as batches:
+            async for batch in batches:
+                await work.save(batch)
+                batch.clear()  # The pool counts these files as gone from memory.
+        await work.remove(sorted(known.keys() - entries.keys()))
 
-        parsed = [item.index for item in changed if item.index is not None]
-        while parsed:
-            done = await self._writer.submit(
-                lambda connection: save_portion(connection, self._project, parsed, _PORTION_S))
-            del parsed[:done]
-
-        def commit(connection: sqlite3.Connection) -> tuple[int, tuple[int, int, int | None]]:
-            for path in removed:
-                remove_file(connection, self._project, path)
-            records = known.values() if first else ()
-            revision = save_inventory(
-                connection, (*records, *(item.record for item in changed)), removed) \
-                if changed or removed or counters(connection)[0] == 0 else counters(connection)[0]
-            return revision, index_counts(connection)
-
-        revision, (files, symbols, stamp) = await self._writer.submit(commit)
-        gone = frozenset(removed)
-        records = {path: record for path, record in known.items() if path not in gone}
-        records.update((item.record.path, item.record) for item in changed)
+    async def _publish(self, work: IndexPublication, known: Mapping[str, FileRecord]) -> None:
+        revision, (files, symbols, stamp) = await work.finish()
+        records = {path: record for path, record in known.items() if path not in work.removed}
+        records.update(work.records)
         self._files = records
         self._status = replace(
             self._status, files=files, symbols=symbols, updated_at_epoch_ms=stamp,
