@@ -71,9 +71,10 @@ Thumbs.db
 !data/projects/.gitkeep
 data/settings.db*
 data/projects/*/
-# Installed analyzer packages, the TUF catalog cache and the worker of the daemon.
+# Installed analyzer packages, the external TUF catalog cache and the worker.
 data/extensions/
 
-# Wheels and the Vite build. Produced by aconsole_prototype/scripts/build.sh.
+# Wheels, the Vite build, starter extensions and their download cache.
+# Produced by aconsole_prototype/scripts/build.sh.
 aconsole_prototype/pack/*
 !aconsole_prototype/pack/.gitkeep

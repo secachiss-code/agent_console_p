@@ -32,14 +32,14 @@
 |---|---|
 | `data/settings.db` | Контур 1, SQLCipher, E0: настройки, реестр проектов, профили агентов, квоты, установленные расширения и включённые проверки |
 | `data/projects/<id>/state.db` | Контур 2, SQLite WAL, E1: сессии, H-DAG, квитанции, граф кода, база знаний, ревизии, запуски и отчёты анализа |
-| `data/extensions/` | Рабочий каталог расширений E0: `packages/<sha256>`, кеш TUF-каталога и helper песочницы. Создаётся демоном, в git не входит |
+| `data/extensions/` | Рабочий каталог расширений E0: `packages/<sha256>`, кеш внешнего TUF-каталога и helper песочницы. Создаётся демоном, в git не входит |
 | `$XDG_RUNTIME_DIR/aconsole/cache.db` | Контур 3, tmpfs, потолок 64 МиБ: AST-скелеты, кэш линтеров и ворот. На диск `data/` не пишется |
 
 Базы проектов создаются при первом открытии проекта из веб-клиента или через `ACONSOLE_PROJECT_ROOT`.
 
 ## Расширения
 
-Исходники стартовых пакетов — `aconsole_prototype/extensions/`. Пакеты собирает `aconsole_prototype/scripts/build_extensions.py`, каталог подписывает `extension_catalog.py`; устройство, протокол и хранение — [docs/10_PROJECT_STATE.md](docs/10_PROJECT_STATE.md).
+Исходники пяти стартовых пакетов — `aconsole_prototype/extensions/`. `scripts/build_extensions.py` собирает ZIP и `bundle.json` с SHA-256, `scripts/build.sh` вкладывает их в wheel через `hatch_build.py`; установка идёт без сети. Внешний TUF-каталог собирает `extension_catalog.py`. Устройство, протокол и хранение — [docs/10_PROJECT_STATE.md](docs/10_PROJECT_STATE.md).
 
 ## Приложение
 
@@ -57,16 +57,18 @@
 | `aconsole_prototype/src/presentation/transport/` | WebSocket, RPC, PTY-мультиплексор и приём hook-событий | CTR-01, FGate 3+9, Gate 9 |
 | `aconsole_prototype/src/presentation/mcp/` | Lean MCP и фильтрация инструментов по режиму | FGate 8, Gate 8 |
 | `aconsole_prototype/src/presentation/client/` | Passive View: Vite, strict TypeScript, xterm.js, диагностика и расширения | Note UI, Gate 10, CHANGELOG 0.2.14 |
-| `aconsole_prototype/extensions/` | Исходники стартовых пакетов Ruff и профилировщика Python | CHANGELOG 0.2.14 |
+| `aconsole_prototype/extensions/` | Исходники пяти стартовых пакетов: Ruff, Pyright, Vulture, Python Profiler, pre-commit | CHANGELOG 0.2.14 и 0.2.15 |
+| `aconsole_prototype/hatch_build.py` | Хук wheel: встроенный `bundle.json` и пакеты в `bootstrap/starter_extensions` | CHANGELOG 0.2.15 |
 | `aconsole_prototype/tests/unit/` | Модульные тесты слоёв core, domain, contracts, bootstrap, infrastructure, включая анализ и запуск расширений | Gate 0, Gate 1+6, CHANGELOG 0.2.14 |
 | `aconsole_prototype/scripts/ci.sh` | Прогон CI в формате журнала GitHub Actions | FGate 1+6, пункт F1-10 в `description.html` |
 | `aconsole_prototype/scripts/check.sh` | Тот же прогон и запись `.project/docs/iterations/ITER-F1.md` | F1-10 |
-| `aconsole_prototype/scripts/build.sh` | Wheel и сборка клиента в `pack/` | каталог `pack/` |
-| `aconsole_prototype/scripts/build_extensions.py` | ZIP-пакеты стартовых анализаторов в `pack/extensions/` | CHANGELOG 0.2.14 |
-| `aconsole_prototype/scripts/extension_catalog.py` | Ключи, сборка и подпись TUF-каталога, продление метаданных | `docs/10_PROJECT_STATE.md` |
+| `aconsole_prototype/scripts/build.sh` | Стартовые пакеты, wheel и сборка клиента в `pack/` | каталог `pack/`, CHANGELOG 0.2.15 |
+| `aconsole_prototype/scripts/build_extensions.py` | ZIP-пакеты пяти анализаторов, `bundle.json` и кеш загрузок в `pack/extensions/` | CHANGELOG 0.2.14 и 0.2.15 |
+| `aconsole_prototype/scripts/extension_artifacts.py` и `.json` | Закреплённые по хешу загрузки Ruff, Pyright, Vulture, pre-commit и Node | CHANGELOG 0.2.15 |
+| `aconsole_prototype/scripts/extension_catalog.py` | Ключи, сборка и подпись внешнего TUF-каталога, продление метаданных | `docs/10_PROJECT_STATE.md` |
 | `aconsole_prototype/scripts/clear_cache.py` | Снятие кэша инструментов вручную | — |
-| `aconsole_prototype/pack/` | Wheel, статика клиента и ZIP-пакеты расширений. В git остаётся только `.gitkeep` | — |
-| `aconsole_prototype/pyproject.toml` | Пакет `aconsole`, зависимости, ruff, basedpyright, pytest, import-linter, сборка wheel | — |
+| `aconsole_prototype/pack/` | Wheel со встроенным каталогом, статика клиента, ZIP-пакеты и `bundle.json` расширений. В git остаётся только `.gitkeep` | — |
+| `aconsole_prototype/pyproject.toml` | Пакет `aconsole`, зависимости, ruff, basedpyright, pytest, import-linter, сборка wheel и хук `hatch_build.py` | CHANGELOG 0.2.15 |
 | `aconsole_prototype/main.py` | Запуск демона через `bootstrap.daemon.main` | — |
 
 Зависимости идут к `domain` и `core`. `presentation` и `infrastructure` друг друга не импортируют. `domain` не импортирует внешние слои и сторонние библиотеки. Оба правила записаны в import-linter. `bootstrap` собирает граф объектов.

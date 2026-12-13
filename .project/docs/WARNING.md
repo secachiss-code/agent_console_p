@@ -1,8 +1,9 @@
 # WARNING
 
-## Состояние на 0.2.14
+## Состояние на 0.2.15
 
-- `scripts/ci.sh` проходит целиком: asyncio-preflight, GIL, ruff, basedpyright, import-linter, гранулярность по baseline, запрет сырого SQL, запрет JS, `tsc --noEmit --strict`, pytest без GIL (911), SQLCipher (9), release G1 (5), клиентские тесты (148), e2e (6), сборка, стартовые пакеты в песочнице, e2e собранного кандидата и релизные ворота G0–G10.
+- На 0.2.14 `scripts/ci.sh` проходил целиком: asyncio-preflight, GIL, ruff, basedpyright, import-linter, гранулярность по baseline, запрет сырого SQL, запрет JS, `tsc --noEmit --strict`, pytest без GIL (911), SQLCipher (9), release G1 (5), клиентские тесты (148), e2e (6), сборка, стартовые пакеты в песочнице, e2e собранного кандидата и релизные ворота G0–G10.
+- 0.2.15 добавляет встроенный каталог из `bundle.json`: `scripts/build.sh` собирает пять пакетов до wheel, `hatch_build.py` вкладывает их в `bootstrap/starter_extensions`, `ci.sh` проверяет установку из собранного кандидата. Сборка wheel и unit-тесты стартовых пакетов проходят; тестов собирается 912 pytest, 148 клиентских и 7 e2e. Полный `scripts/ci.sh` на 0.2.15 отдельно не перезапускался.
 - `check_granularity.py` с [baseline](../../aconsole_prototype/scripts/granularity-baseline.txt) зелёный. Без baseline он показывает накопленный долг; таблица ниже — срез 0.2.3 и остаётся ориентиром.
 - `check_no_raw_sql.py` на текущем дереве зелёный. Раздел T10 ниже — историческое свидетельство той ревизии.
 - Полный pytest в одном процессе сохраняет известное загрязнение release G1; CI запускает G1 отдельным процессом и в профиле без GIL.
