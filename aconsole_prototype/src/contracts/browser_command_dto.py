@@ -22,6 +22,13 @@ class ForgetProjectParams(msgspec.Struct, frozen=True, kw_only=True):
     root: str
 
 
+class ProjectRefParams(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):
+    """One generation of an open project, as ``project.list`` names it."""
+
+    project_id: str
+    epoch: str
+
+
 class RegisterProfileParams(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):
     name: str
     executable: str

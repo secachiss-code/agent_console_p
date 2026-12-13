@@ -12,8 +12,10 @@ import { AgentLimitsSidebar } from "./views/agent_limits_sidebar";
 import { ApprovalPanel } from "./views/approval_panel";
 import { SettingsMenu } from "./views/settings_menu";
 import { liveWorkspacePanels } from "./views/live_workspace_panels";
-import { ShellView } from "./views/shell_view";
-import { ProjectSwitcher, readProjects, type ProjectActions } from "./views/project_switcher";
+import { isPanelId, ShellView } from "./views/shell_view";
+import { Workbench } from "./views/workbench";
+import type { PageData } from "./transport/control_link";
+import type { Place } from "./store/workbench_layout";
 import { SessionMenu, type SessionActions } from "./views/session_menu";
 import { showAgentChoices, showSetupForm, type DetectedAgent } from "./views/workspace_setup_view";
 
@@ -82,6 +84,11 @@ export interface ClientBootstrap {
   readonly hello_timeout_ms?: number;
   /** Optional pre-created store; the entrypoint creates one when omitted. */
   readonly store?: SessionStore;
+  /** The session and panel to show again, and where to report later choices. */
+  readonly place?: Place | null;
+  readonly onPlace?: (place: Place) => void;
+  /** Hears how many permission requests wait for a person. */
+  readonly onWaiting?: (count: number) => void;
   readonly [key: string]: unknown;
 }
 
@@ -156,6 +163,11 @@ export class ClientApplication {
 
   private loadGeneration = 0;
 
+  /** The saved choice; used once, after the first snapshot. */
+  private place: Place | null;
+
+  private readonly onPlace: (place: Place) => void;
+
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
   private readonly agentLimits: AgentLimitsSidebar | null;
@@ -179,11 +191,15 @@ export class ClientApplication {
       bootstrap.store instanceof SessionStore
         ? bootstrap.store
         : new SessionStore();
+    this.place = bootstrap.place ?? null;
+    this.onPlace = bootstrap.onPlace ?? (() => {});
     this.view = new ClientView(root);
     const diagnostics = new DiagnosticsLink();
     this.shellValue = new ShellView(this.view.shellHost, {
       store: this.storeValue,
       navHost: this.view.workspaceHost,
+      onPanelChange: () => { this.reportPlace(); },
+      onWorkspaceChange: () => { this.reportPlace(); },
       panels: bootstrap.setup === true ? liveWorkspacePanels(() => this.clientValue, diagnostics,
         () => { void this.settingsMenu?.open("extensions"); }) : undefined,
       createTerminal: bootstrap.setup === true
@@ -222,13 +238,17 @@ export class ClientApplication {
 
     const live = bootstrap.setup === true && Boolean(bootstrap.projectRoot);
     this.approvals = live ? new ApprovalQueue(this.clientValue) : null;
-    this.approvals?.subscribe(() => { this.renderSessions(); });
+    this.approvals?.subscribe(() => {
+      this.renderSessions();
+      bootstrap.onWaiting?.(this.approvals?.requests.length ?? 0);
+    });
     this.approvalPanel = this.approvals !== null
       ? new ApprovalPanel(this.view.approvalHost, this.approvals, (id) =>
           this.storeValue.list(this.projectId).find((session) => session.sessionId === id)?.title,
         (id) => { this.openWorkspace(this.projectId, id); })
       : null;
-    this.settingsMenu = live ? new SettingsMenu(this.view.headActions, root, this.clientValue) : null;
+    this.settingsMenu = live ? new SettingsMenu(
+      this.view.headActions, root, this.clientValue, projectNameOf(bootstrap.projectRoot ?? "")) : null;
 
     this.unsubscribeStore = this.storeValue.subscribe((): void => {
       this.renderSessions();
@@ -247,11 +267,6 @@ export class ClientApplication {
     if (bootstrap.setup === true) {
       const rpc = (method: string, params: Record<string, unknown> = {}): Promise<unknown> =>
         (this.clientValue.request as (m: string, p: unknown) => Promise<unknown>)(method, params);
-      this.view.setProjectActions({
-        list: async () => readProjects(await rpc("project.list")),
-        open: async (root) => { await rpc("workspace.open", { root }); window.location.reload(); },
-        forget: async (root) => { await rpc("project.forget", { root }); },
-      });
       this.view.setSessionActions({
         rename: async (sessionId, title) => { await rpc("session.rename", { session_id: sessionId, title }); },
         stop: async (sessionId) => {
@@ -300,44 +315,31 @@ export class ClientApplication {
     }
     if (bootstrap.setup === true) {
       this.view.showProject(bootstrap.projectRoot ?? null);
-      if (this.projectId === "local") {
-        showSetupForm(this.view.shellHost, {
-          title: "Open a project",
-          instruction: "Enter the absolute path to an existing folder on this machine.",
-          fields: [{ label: "Project folder", placeholder: "/home/user/projects/my-project" }],
-          button: "Open project",
-          submit: async ([rootPath = ""]) => {
-            await this.clientValue.request("workspace.open", { root: rootPath });
-            window.location.reload();
-          },
-        });
+      const saveProfile = async (name: string, executable: string) => {
+        await this.clientValue.request("profile.register", { name, executable });
+        window.location.reload();
+      };
+      const customProfile = () => showSetupForm(this.view.shellHost, {
+        title: "Add an agent profile",
+        instruction: "Use the absolute path to an executable installed on this machine.",
+        fields: [
+          { label: "Profile name" },
+          { label: "Agent executable", placeholder: "/usr/local/bin/agent" },
+        ],
+        button: "Save profile",
+        submit: ([name = "", executable = ""]) => saveProfile(name, executable),
+      });
+      const existing = new Set(bootstrap.profiles ?? []);
+      const showProfile = () => showAgentChoices(
+        this.view.shellHost, bootstrap.agents ?? [], existing,
+        (agent) => saveProfile(agent.name, agent.executable),
+        customProfile,
+      );
+      this.view.setProfileHandler(showProfile);
+      if ((bootstrap.profiles ?? []).length === 0) {
+        showProfile();
       } else {
-        const saveProfile = async (name: string, executable: string) => {
-          await this.clientValue.request("profile.register", { name, executable });
-          window.location.reload();
-        };
-        const customProfile = () => showSetupForm(this.view.shellHost, {
-          title: "Add an agent profile",
-          instruction: "Use the absolute path to an executable installed on this machine.",
-          fields: [
-            { label: "Profile name" },
-            { label: "Agent executable", placeholder: "/usr/local/bin/agent" },
-          ],
-          button: "Save profile",
-          submit: ([name = "", executable = ""]) => saveProfile(name, executable),
-        });
-        const existing = new Set(bootstrap.profiles ?? []);
-        const showProfile = () => showAgentChoices(
-          this.view.shellHost, bootstrap.agents ?? [], existing,
-          (agent) => saveProfile(agent.name, agent.executable),
-          customProfile,
-        );
-        this.view.setProfileHandler(showProfile);
-        if ((bootstrap.profiles ?? []).length === 0) {
-          showProfile();
-        } else {
-          this.view.showEmptyWorkspace();
-        }
+        this.view.showEmptyWorkspace();
       }
     }
     this.stateValue = "connecting";
@@ -427,12 +429,28 @@ export class ClientApplication {
       }
       this.everReady = true;
       this.setConnection("ready", null);
+      this.restorePlace();
     } catch (error) {
       if (this.isStale(generation)) {
         return;
       }
       this.setConnection("error", messageOf(error));
     }
+  }
+
+  private restorePlace(): void {
+    const place = this.place;
+    this.place = null;
+    if (place === null || this.shellValue.activeWorkspace !== null ||
+      !this.storeValue.list(this.projectId).some((row) => row.sessionId === place.session)) return;
+    this.openWorkspace(this.projectId, place.session ?? "");
+    if (isPanelId(place.panel) && place.panel !== "terminal") this.shellValue.selectPanel(place.panel);
+  }
+
+  private reportPlace(): void {
+    this.onPlace({
+      session: this.shellValue.activeWorkspace?.sessionId ?? null, panel: this.shellValue.activePanel,
+    });
   }
 
   private handleTransportState(state: WsClientState): void {
@@ -514,6 +532,7 @@ export class ClientApplication {
 
   private closeWorkspace(): void {
     this.shellValue.dispose();
+    this.reportPlace();
     this.storeValue.selectProject(this.projectId);
     this.view.showEmptyWorkspace();
     this.renderSessions();
@@ -591,9 +610,9 @@ class ClientView {
 
   private readonly container: HTMLElement;
 
-  private readonly projectSwitch: HTMLButtonElement;
+  private readonly showSkin: () => void;
 
-  private switcher: ProjectSwitcher | null = null;
+  private readonly projectSwitch: HTMLElement;
 
   private sessionMenu: SessionMenu | null = null;
 
@@ -662,7 +681,8 @@ class ClientView {
     const skin = this.createElement("button");
     skin.type = "button";
     skin.className = "skin-toggle";
-    const showSkin = (): void => {
+    this.showSkin = (): void => {
+      container.dataset.skin = readSkin(container.dataset.skin);
       const cards = container.dataset.skin === "cards";
       skin.title = cards ? "Skin: cards — switch to panels" : "Skin: panels — switch to cards";
       skin.setAttribute("aria-label", skin.title);
@@ -671,9 +691,10 @@ class ClientView {
     skin.addEventListener("click", () => {
       container.dataset.skin = container.dataset.skin === "cards" ? "panels" : "cards";
       try { localStorage.setItem(SKIN_KEY, container.dataset.skin); } catch { /* private mode */ }
-      showSkin();
+      for (const show of skinListeners) show();
     });
-    showSkin();
+    skinListeners.add(this.showSkin);
+    this.showSkin();
     this.headActions.append(this.status, skin);
     head.append(brand, this.headActions);
 
@@ -685,10 +706,8 @@ class ClientView {
     const icon = this.createElement("span");
     icon.className = "project-icon";
     icon.setAttribute("aria-hidden", "true");
-    this.projectSwitch = this.createElement("button");
-    this.projectSwitch.type = "button";
+    this.projectSwitch = this.createElement("div");
     this.projectSwitch.className = "project-switch";
-    this.projectSwitch.disabled = true;
     const text = this.createElement("span");
     text.className = "project-text";
     this.projectName = this.createElement("strong");
@@ -698,11 +717,7 @@ class ClientView {
     this.projectPath.className = "client-project-path";
     this.projectPath.hidden = true;
     text.append(this.projectName, this.projectPath);
-    const chevron = this.createElement("span");
-    chevron.className = "project-chevron";
-    chevron.setAttribute("aria-hidden", "true");
-    this.projectSwitch.append(icon, text, chevron);
-    this.projectSwitch.addEventListener("click", () => { this.switcher?.toggle(); });
+    this.projectSwitch.append(icon, text);
     this.projectCount = this.createElement("span");
     this.projectCount.className = "project-count";
     this.addButton = this.createElement("button");
@@ -776,17 +791,11 @@ class ClientView {
     if (projectRoot === null) return;
     const trimmed = projectRoot.replace(/\/+$/, "");
     const cut = trimmed.lastIndexOf("/");
-    this.projectName.textContent = cut === -1 ? trimmed : trimmed.slice(cut + 1) || "/";
+    this.projectName.textContent = projectNameOf(projectRoot);
     // The path is clipped from the left (rtl); the LRM keeps its slashes in place.
     this.projectPath.textContent = `\u200e${cut <= 0 ? "/" : trimmed.slice(0, cut)}\u200e`;
     this.projectPath.hidden = false;
-    this.projectSwitch.title = `${projectRoot} — switch project`;
-  }
-
-  setProjectActions(actions: ProjectActions): void {
-    this.switcher = new ProjectSwitcher(this.documentValue, this.projectSwitch, actions);
-    this.projectSwitch.parentElement?.after(this.switcher.element);
-    this.projectSwitch.disabled = false;
+    this.projectSwitch.title = projectRoot;
   }
 
   setSessionActions(actions: SessionActions): void {
@@ -1044,7 +1053,7 @@ class ClientView {
   }
 
   dispose(): void {
-    this.switcher?.dispose();
+    skinListeners.delete(this.showSkin);
     this.sessionMenu?.dispose();
     this.selectHandler = null;
     this.openDialogHandler = null;
@@ -1079,13 +1088,21 @@ class ClientView {
 
 const SKIN_KEY = "aconsole.skin";
 
+/** All projects of the window wear one skin. */
+const skinListeners = new Set<() => void>();
+
 /** "panels" (flat, edge to edge) or "cards" (every area its own card). */
-function readSkin(): "panels" | "cards" {
+function readSkin(fallback = "panels"): string {
   try {
     return localStorage.getItem(SKIN_KEY) === "cards" ? "cards" : "panels";
   } catch {
-    return "panels";
+    return fallback;
   }
+}
+
+function projectNameOf(root: string): string {
+  const trimmed = root.replace(/\/+$/, "");
+  return trimmed.slice(trimmed.lastIndexOf("/") + 1) || "/";
 }
 
 function createHandle(application: ClientApplication): ClientHandle {
@@ -1396,30 +1413,48 @@ async function bootPage(root: HTMLElement): Promise<void> {
     boot(root, supplied);
     return;
   }
-  try {
-    const response = await fetch("/bootstrap", { credentials: "same-origin" });
-    if (!response.ok) {
-      throw new Error(`daemon bootstrap returned HTTP ${response.status}`);
-    }
-    const value: unknown = await response.json();
-    const bootstrap = asRecord(value);
-    if (bootstrap === null || typeof bootstrap["wsUrl"] !== "string") {
-      throw new Error("daemon bootstrap is invalid");
-    }
-    const wsUrl = new URL(bootstrap["wsUrl"], location.href);
-    if (wsUrl.origin !== location.origin) {
-      throw new Error("daemon WebSocket URL is outside this origin");
-    }
-    await startClient(root, {
-      ...bootstrap,
-      wsUrl: wsUrl.href,
-      agents: asDetectedAgents(bootstrap["agents"]),
-      profiles: typeof bootstrap["projectId"] === "string" && bootstrap["projectId"] !== "local"
-        ? asProfiles(bootstrap["profiles"]) : undefined,
+  const workbench = new Workbench(root, loadPage, (host, { page, project, layout, waiting }) => {
+    const id = project.project_id;
+    const application = new ClientApplication(host, {
+      wsUrl: `${page.wsUrl}?project_id=${encodeURIComponent(id)}&epoch=${project.epoch ?? ""}`,
+      projectId: id, projectRoot: project.root, setup: true,
+      profiles: page.profiles, agents: page.agents, place: layout.place(id),
+      onPlace: (place) => { layout.remember(id, place); }, onWaiting: waiting,
     });
+    void application.connectAndLoadSnapshot();
+    return {
+      dispose: () => { application.dispose(); },
+      touch: () => { void application.client.request("project.touch").catch(() => {}); },
+    };
+  });
+  try {
+    await workbench.connect();
   } catch (error) {
+    workbench.dispose();
     root.textContent = `AConsole could not start: ${messageOf(error)}`;
   }
+}
+
+async function loadPage(): Promise<PageData> {
+  const response = await fetch("/bootstrap", { credentials: "same-origin" });
+  if (!response.ok) {
+    throw new Error(`daemon bootstrap returned HTTP ${response.status}`);
+  }
+  const value = asRecord(await response.json() as unknown);
+  if (value === null || typeof value["wsUrl"] !== "string") {
+    throw new Error("daemon bootstrap is invalid");
+  }
+  const wsUrl = new URL(value["wsUrl"], location.href);
+  if (wsUrl.origin !== location.origin) {
+    throw new Error("daemon WebSocket URL is outside this origin");
+  }
+  wsUrl.protocol = wsUrl.protocol === "https:" ? "wss:" : "ws:";
+  return {
+    wsUrl: wsUrl.href,
+    projectId: typeof value["projectId"] === "string" ? value["projectId"] : null,
+    profiles: asProfiles(value["profiles"]),
+    agents: asDetectedAgents(value["agents"]),
+  };
 }
 
 const app =

@@ -2,23 +2,29 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from http.cookies import CookieError, SimpleCookie
 from secrets import compare_digest, token_urlsafe
 from typing import final
 
 from bootstrap.agent_discovery import discover_agents
 
+LOCAL = "local"
+"""The context of the control connection; it needs no open project."""
+
 
 @final
 class BrowserAccess:
-    """One daemon-local credential scoped to a selected project."""
+    """One daemon-local credential. ``project_id`` is the project used last, or ``local``."""
 
     def __init__(self, project_id: str, profiles: tuple[str, ...] = ()) -> None:
         self.project_id: str = project_id
         self.project_root: str | None = None
         self.setup_enabled: bool = False
         self.profiles = profiles
+        self.epoch_of: Callable[[str], str | None] = (
+            lambda project: "" if project == self.project_id else None)
+        """The generation of a project that accepts connections."""
         self._token: str = token_urlsafe(32)
         self._cookie_name: str = ""
         self._origins: frozenset[str] = frozenset()
@@ -60,6 +66,6 @@ class BrowserAccess:
     def authorize(self, origin: str, token: str, project_id: str) -> bool:
         return (
             self.origin_allowed(origin)
-            and project_id == self.project_id
+            and self.epoch_of(project_id) is not None
             and compare_digest(token.encode(), self._token.encode())
         )

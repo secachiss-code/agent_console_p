@@ -52,6 +52,7 @@ class Connection:
         self.subscriptions: set[str] = set()
         self.active_pty: UUID | None = None
         self._scoped_pty: bool = scoped_pty
+        self._control: set[asyncio.Task[None]] = set()
 
     def stats(self) -> ConnectionStats:
         return ConnectionStats(
@@ -91,6 +92,13 @@ class Connection:
             self.queues.acknowledge_resync()
 
     async def receive_loop(self) -> None:
+        try:
+            await self._receive()
+        finally:
+            for task in tuple(self._control):
+                _ = task.cancel()
+
+    async def _receive(self) -> None:
         while not self.queues.closed:
             raw = await self.socket.receive()
             if raw is None:
@@ -111,6 +119,14 @@ class Connection:
                 )
             return
         assert isinstance(decoded, RpcRequest)
+        if self.router.is_control(decoded.method):
+            task = asyncio.create_task(self._answer(decoded))
+            self._control.add(task)
+            task.add_done_callback(self._control.discard)
+        else:
+            await self._answer(decoded)
+
+    async def _answer(self, decoded: RpcRequest) -> None:
         reply = await self.router.route(self.principal, decoded)
         if reply is not None:
             if reply.ok and isinstance(reply.result, StreamSubscription):

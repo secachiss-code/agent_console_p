@@ -2,17 +2,15 @@
 
 from __future__ import annotations
 
-import asyncio
 import os
-from dataclasses import dataclass
 from pathlib import Path
 from typing import final
 
-from application.use_cases.create_session import CreateSession
 from application.use_cases.read_app_snapshot import Principal, ProjectStream, capture
 from bootstrap.app_config import AppConfig
 from bootstrap.browser_errors import invalid as _invalid
 from bootstrap.browser_gateway import catchup
+from bootstrap.browser_session_creation import SessionCreation
 from bootstrap.browser_sessions import BrowserSessions, require_session
 from bootstrap.browser_terminal_profile import SessionHome
 from bootstrap.extension_services import ExtensionServices
@@ -31,23 +29,12 @@ from infrastructure.persistence.local_workspace import list_nodes, list_sessions
 from infrastructure.persistence.project_db_registry import STATE_DB_NAME, ProjectDbRegistry
 from infrastructure.persistence.project_registry_store import ProjectRegistryStore
 from infrastructure.persistence.project_state_location import data_state_resolver, state_dir_for
-from infrastructure.persistence.session_create_uow import SqliteSessionCreateUnitOfWork
 from infrastructure.persistence.session_profile_store import store_profile, stored_profile
+from infrastructure.persistence.sqlite_writer_thread import SqliteWriterThread
 from infrastructure.persistence.terminal_profile_store import session_profile
-from infrastructure.persistence.worktree_preparer import DirectoryWorktreePreparer
 from presentation.transport.event_ring import EventRing
 from presentation.transport.ws_gateway import WsGateway
 from presentation.transport.ws_gateway_dto import StreamSubscription
-
-
-@dataclass(frozen=True, slots=True)
-class _ProjectAccess:
-    project_id: str
-    actor_id: str
-
-    @property
-    def project_ids(self) -> frozenset[str]:
-        return frozenset({self.project_id})
 
 
 @final
@@ -55,14 +42,16 @@ class BrowserWorkspace:
     def __init__(
         self, project_id: str, root: Path, config: AppConfig, settings: SettingsLease,
         socket: WsGateway, extensions: ExtensionServices | None = None,
+        epoch: str | None = None,
     ) -> None:
         """``root`` is passed in: a project opens before it enters the registry."""
+        self.root = root
         self._settings = settings
         self.project_id: str = project_id
         self._roots = ProjectRegistryStore(settings.connection)
         self._profiles = AgentProfileStore(settings.connection)
         self._ring = EventRing(1024, 2**20)
-        self._stream = ProjectStream(project_id, config.epoch, self._ring)
+        self._stream = ProjectStream(project_id, epoch or config.epoch, self._ring)
 
         def resolver(_project_id: str) -> Path:
             return root / STATE_DB_NAME
@@ -76,9 +65,9 @@ class BrowserWorkspace:
         self.sessions = BrowserSessions(
             project_id, settings, self.projects, self._stream, self._ring, socket)
         self.features = FeatureLifecycle({})
-        self._create: CreateSession | None = None
-        self._creating: set[asyncio.Task[SessionSnapshot]] = set()
-        self._announced: set[str] = set()
+        self._creation = SessionCreation(
+            project_id, self.projects, self._stream, self._roots, self._profiles,
+            lambda session: self.sessions.publish("session.created", {"session": session}))
         self.services = WorkspaceServices(
             project_id, self._roots, settings, state_dir,
             extensions or ExtensionServices(config, settings),
@@ -87,15 +76,39 @@ class BrowserWorkspace:
     def is_open(self) -> bool:
         return self.projects.is_active(self.project_id)
 
-    async def close_before(self, deadline: float) -> None:
+    async def open(self) -> None:
+        _ = await self.projects.activate(self.project_id, Principal(self.project_id))
+
+    def writer(self) -> SqliteWriterThread | None:
+        """The thread that holds the database, until it has really ended."""
+        return self.projects.writer(self.project_id)
+
+    def busy(self) -> bool:
+        writer = self.writer()
+        return self._creation.busy or (writer is not None and writer.depth > 0) \
+            or self.services.busy()
+
+    def pause(self, paused: bool) -> None:
+        """Hold back the planned walks of the tree; work in progress goes on."""
+        self.services.pause(paused)
+
+    async def close_services(self) -> None:
+        """Stop everything that writes in the background, after the last new session."""
+        await self._creation.finish()
         try:
-            if self._creating:
-                left = deadline - asyncio.get_running_loop().time()
-                _ = await asyncio.wait(tuple(self._creating), timeout=max(0.0, left))
             await self.services.close()
-            await self.features.close_before(deadline)
         finally:
-            await self.projects.close_before(deadline)
+            await self.features.close_before(0.0)
+
+    async def close_database(self) -> None:
+        """Let the thread finish what it accepted. Repeat after ``TimeoutError``."""
+        await self.projects.close_before(0.0)
+
+    async def close_before(self, _deadline: float) -> None:
+        try:
+            await self.close_services()
+        finally:
+            await self.close_database()
 
     async def snapshot(self, principal: Principal, _params: object) -> SnapshotEnvelope:
         resources = await self.projects.activate(self.project_id, principal)
@@ -118,31 +131,8 @@ class BrowserWorkspace:
     async def create_session(self, principal: Principal, raw: object) -> dict[str, object]:
         if not isinstance(raw, dto.CreateSessionParams):
             raise _invalid("Invalid create session parameters")
-        # A lost browser connection must not separate the commit from its event.
-        task = asyncio.create_task(self._create_and_announce(principal, raw))
-        self._creating.add(task)
-        task.add_done_callback(self._creating.discard)
-        return {"project_id": self.project_id, "session": await asyncio.shield(task)}
-
-    async def _create_and_announce(
-        self, principal: Principal, raw: dto.CreateSessionParams,
-    ) -> SessionSnapshot:
-        """A repeat announces a session whose event did not go out the first time."""
-        async with self._stream.sequencer:
-            resources = await self.projects.activate(self.project_id, principal)
-            if self._create is None:
-                uow = SqliteSessionCreateUnitOfWork(
-                    self.project_id, resources.writer, DirectoryWorktreePreparer(),
-                )
-                self._create = CreateSession(uow, self._roots, self._profiles)
-            session = await self._create.execute(
-                _ProjectAccess(principal.project_id, principal.actor_id),
-                raw.request_id, raw.title, raw.profile_id,
-            )
-            if session.session_id not in self._announced:
-                self.sessions.publish("session.created", {"session": session})
-                self._announced.add(session.session_id)
-        return session
+        return {"project_id": self.project_id,
+                "session": await self._creation.create(principal, raw)}
 
     async def terminal_home(
         self, principal: Principal, session_id: str, root: Path,

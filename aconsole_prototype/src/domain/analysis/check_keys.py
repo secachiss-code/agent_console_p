@@ -7,7 +7,7 @@ from collections.abc import Iterable, Mapping
 from pathlib import PurePosixPath
 
 from domain.analysis.analysis_dto import EnabledCheck, FileRecord, Finding, Target
-from domain.analysis.analysis_enums import CheckKind, CheckScope, FileState
+from domain.analysis.analysis_enums import CheckKind, CheckScope, FileState, TargetState
 
 _UNREAD = frozenset((FileState.UNREADABLE, FileState.TOO_LARGE))
 
@@ -82,3 +82,11 @@ def by_scope(scope: CheckScope, findings: Iterable[Finding]) -> dict[str, list[F
 
 def _set_digest(records: Iterable[FileRecord]) -> str:
     return digest(*(text for record in records for text in (record.path, record.digest)))
+
+
+def waiting(
+    targets: Iterable[Target], key: tuple[str, str], *, rerun: bool = False,
+) -> list[Target]:
+    """The targets of a check that still need a result, or all of them for a repeat."""
+    return [item for item in targets if (item.extension_id, item.check_id) == key
+            and (rerun or item.state is TargetState.PENDING)]

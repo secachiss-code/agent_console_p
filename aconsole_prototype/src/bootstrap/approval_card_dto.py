@@ -95,6 +95,7 @@ class DecisionEntry:
     by: str
     reason: str
     level: RiskLevel | None = None
+    project_id: str = ""
 
     def wire(self) -> dict[str, object]:
         return {"at_ms": self.at_ms, "agent": self.agent, "session_id": self.session_id,

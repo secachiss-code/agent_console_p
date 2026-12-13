@@ -59,6 +59,8 @@ function isConfig(raw: unknown): raw is ApprovalConfig {
   return typeof raw === "object" && raw !== null && "settings" in raw && "rules" in raw;
 }
 
+let menus = 0;
+
 /** The Settings menu: a gear in the sidebar head that opens a sectioned dialog. */
 export class SettingsMenu {
   private readonly doc: Document;
@@ -66,11 +68,14 @@ export class SettingsMenu {
   private readonly body: HTMLElement;
   private readonly nav: HTMLElement;
   private readonly status: HTMLElement;
+  /** Two projects on the screen must not share one radio group. */
+  private readonly radio = `approval-mode-${++menus}`;
   private section: string = "actions";
   private config: ApprovalConfig | null = null;
   private extensions: ExtensionsView | null = null;
 
-  constructor(head: HTMLElement, root: HTMLElement, private readonly client: WsClient) {
+  constructor(head: HTMLElement, root: HTMLElement, private readonly client: WsClient,
+    private readonly project = "") {
     this.doc = root.ownerDocument;
     const gear = this.el("button", "settings-gear");
     gear.type = "button";
@@ -88,7 +93,7 @@ export class SettingsMenu {
     });
     const title = this.el("header", "settings-head");
     const name = this.el("h2");
-    name.textContent = "Settings";
+    name.textContent = project ? `Settings · ${project}` : "Settings";
     const close = this.el("button", "settings-close");
     close.type = "button";
     close.textContent = "✕";
@@ -140,7 +145,7 @@ export class SettingsMenu {
     this.extensions = null;
     if (this.section === "extensions") {
       this.body.replaceChildren();
-      this.extensions = new ExtensionsView(this.body, this.client);
+      this.extensions = new ExtensionsView(this.body, this.client, this.project);
       return;
     }
     const config = this.config;
@@ -168,7 +173,7 @@ export class SettingsMenu {
       const row = this.el("label", "settings-radio");
       const input = this.el("input");
       input.type = "radio";
-      input.name = "approval-mode";
+      input.name = this.radio;
       input.checked = value.mode === id;
       input.addEventListener("change", () => { value.mode = id; showMode(); save(); });
       row.append(input, this.text("span", label), this.text("small", hint));

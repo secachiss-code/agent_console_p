@@ -39,7 +39,6 @@ class ExtensionRpc:
         router.register("extension.configure", dto.ExtensionConfigureParams, self.configure)
 
     def list(self, principal: Principal, _raw: object) -> dto.ExtensionList:
-        self._projects.authorize(principal)
         cached = self._manage.catalog.cached() if self._manage.catalog is not None else None
         published: dict[str, list[CatalogRelease]] = {}
         for release in cached[0].releases if cached else ():
@@ -58,28 +57,25 @@ class ExtensionRpc:
             obstacle=self._services.obstacle(), catalog_bundled=self._services.catalog_bundled)
 
     async def refresh(self, principal: Principal, raw: object) -> dto.ExtensionList:
-        self._projects.authorize(principal)
         await self._manage.refresh()
         return self.list(principal, raw)
 
     def install(self, principal: Principal, raw: object) -> dto.ExtensionList:
-        self._projects.authorize(principal)
         if not isinstance(raw, dto.ExtensionParams):
             raise _invalid("Invalid extension.")
         self._manage.install(raw.extension_id)
         return self.list(principal, raw)
 
     def uninstall(self, principal: Principal, raw: object) -> dto.ExtensionList:
-        self._projects.authorize(principal)
         if not isinstance(raw, dto.ExtensionParams):
             raise _invalid("Invalid extension.")
         self._manage.uninstall(raw.extension_id)
         return self.list(principal, raw)
 
     def configure(self, principal: Principal, raw: object) -> dto.ExtensionList:
-        self._projects.authorize(principal)
-        if not isinstance(raw, dto.ExtensionConfigureParams) or self._projects.workspace is None:
-            raise _invalid("Open a project folder first.")
+        _ = self._projects.entry(principal)
+        if not isinstance(raw, dto.ExtensionConfigureParams):
+            raise _invalid("Invalid check settings.")
         self._manage.configure(ProjectCheck(
             principal.project_id, raw.extension_id, raw.check_id, raw.enabled, raw.settings))
         return self.list(principal, raw)

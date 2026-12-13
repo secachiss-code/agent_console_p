@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import final
 
+from bootstrap.browser_errors import busy
 from bootstrap.extension_services import ExtensionServices
 from bootstrap.project_analysis import ProjectAnalysis
 from bootstrap.settings_lease import SettingsLease
@@ -42,6 +43,7 @@ class WorkspaceServices:
         self._notify = notify
         self._analysis: tuple[ProjectResources, ProjectAnalysis] | None = None
         self._usage: tuple[ProjectResources, UsageCollector] | None = None
+        self._closed = False
 
     def root(self) -> Path:
         """The project directory saved in the registry (state lives elsewhere)."""
@@ -49,6 +51,7 @@ class WorkspaceServices:
 
     def analysis(self, resources: ProjectResources) -> ProjectAnalysis:
         """Index and checks bound to the currently published project resources."""
+        self._require_open()
         if self._analysis is None or self._analysis[0] is not resources:
             analysis = ProjectAnalysis(self.root(), resources, self._extensions, self._notify)
             self._analysis = (resources, analysis)
@@ -59,6 +62,7 @@ class WorkspaceServices:
 
     def usage(self, resources: ProjectResources) -> UsageCollector:
         """The usage collector of the published resources; the first call resumes old reads."""
+        self._require_open()
         if self._usage is None or self._usage[0] is not resources:
             collector = UsageCollector(resources, self.root(), self._settings)
             self._usage = (resources, collector)
@@ -72,7 +76,20 @@ class WorkspaceServices:
                            saved_state_path(self._state_dir, project, Path(root)))
             for project, name, root, _ in list_projects(self._settings.connection))
 
+    def busy(self) -> bool:
+        return (self._analysis is not None and self._analysis[1].busy) \
+            or (self._usage is not None and self._usage[1].recovering)
+
+    def pause(self, paused: bool) -> None:
+        if self._analysis is not None:
+            self._analysis[1].indexer.pause(paused)
+
+    def _require_open(self) -> None:
+        if self._closed:
+            raise busy("This project is closing.", "closing")
+
     async def close(self) -> None:
+        self._closed = True
         if self._usage is not None:
             await self._usage[1].close()
         if self._analysis is not None:

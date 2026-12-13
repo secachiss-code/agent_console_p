@@ -77,10 +77,13 @@ class ApprovalRpc:
                 " It is no longer waiting."))
         return {"ok": True}
 
-    def config(self, _principal: Principal, _raw: object) -> dict[str, object]:
+    def config(self, principal: Principal, _raw: object) -> dict[str, object]:
         service = self._service
-        return {"settings": service.settings, "rules": service.rules,
-                "log": [entry.wire() for entry in service.queue.log],
+        project = principal.project_id
+        return {"settings": service.settings,
+                "rules": [rule for rule in service.rules if rule.project_id in ("", project)],
+                "log": [entry.wire() for entry in service.queue.log
+                        if entry.project_id == project],
                 "guards": GUARD_DESCRIPTIONS, "agents": KNOWN_AGENTS}
 
     def save_settings(self, _principal: Principal, raw: object) -> dict[str, object]:
@@ -117,10 +120,11 @@ class ApprovalRpc:
         self._store_rule(rule)
         return {"rule": rule}
 
-    def delete_rule(self, _principal: Principal, raw: object) -> dict[str, object]:
+    def delete_rule(self, principal: Principal, raw: object) -> dict[str, object]:
         if not isinstance(raw, dto.ApprovalRuleIdParams):
             raise _invalid("Invalid rule.")
-        kept = tuple(rule for rule in self._service.rules if rule.id != raw.rule_id)
+        kept = tuple(rule for rule in self._service.rules if rule.id != raw.rule_id
+                     or rule.project_id not in ("", principal.project_id))
         removed = len(kept) != len(self._service.rules)
         if removed:
             with self._service.lease.connection as settings:

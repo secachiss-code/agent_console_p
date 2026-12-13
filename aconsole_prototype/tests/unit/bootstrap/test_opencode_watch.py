@@ -91,10 +91,10 @@ def test_lost_connection_and_unconfirmed_reply_keep_the_request() -> None:
         await _until(lambda: service.queue.cards)
 
         server.broken_list = True
-        await _until(lambda: service.coverage["s1"].state == "lost")
+        await _until(lambda: service.coverage["prj", "s1"].state == "lost")
         assert len(service.queue.cards) == 1
         server.broken_list = False
-        await _until(lambda: service.coverage["s1"].state == "active")
+        await _until(lambda: service.coverage["prj", "s1"].state == "active")
         assert len(service.queue.cards) == 1
 
         server.broken_reply = True

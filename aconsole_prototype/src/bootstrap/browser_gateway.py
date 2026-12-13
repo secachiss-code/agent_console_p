@@ -23,6 +23,7 @@ def browser_gateway(
 ) -> tuple[LoopbackGateway, WsGateway]:
     websocket = WsGateway(
         router, authenticate=access.authorize, hello_epoch=config.epoch, pty_input=pty_input,
+        current=lambda who: access.epoch_of(who.project_id) == who.epoch,
     )
     return LoopbackGateway(websocket, browser_access=access), websocket
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections import defaultdict
 from collections.abc import Awaitable, Callable
 from typing import final
 from uuid import UUID
@@ -10,23 +11,17 @@ from uuid import UUID
 from application.use_cases.read_app_snapshot import Principal
 from bootstrap.browser_approvals import BrowserApprovals
 from bootstrap.browser_errors import invalid as _invalid
-from bootstrap.browser_terminal_approvals import abandon, follow_exit, prepare_launch
-from bootstrap.browser_terminal_entry import BrowserTerminal, stopped_status
-from bootstrap.browser_terminal_profile import SessionHome, launch_profile
+from bootstrap.browser_terminal_entry import BrowserTerminal, TerminalKey, stopped_status
+from bootstrap.browser_terminal_launch import TerminalLauncher, manager_key
+from bootstrap.browser_terminal_profile import SessionHome
 from bootstrap.browser_terminal_status import BrowserTerminalLimits
-from bootstrap.project_access import open_access
 from bootstrap.settings_lease import SettingsLease
 from bootstrap.terminal_exits import TerminalExits
-from bootstrap.usage_tracker import UsageTracker
 from contracts import command_dto as dto
 from contracts.cli_limits_dto import RunningCliLimits
 from contracts.pty_frame import MAX_PAYLOAD_BYTES, PtyFrame, PtyFrameKind
-from core.errors.aconsole_error import AconsoleError
-from infrastructure.agents.claude_quota_capture import prepare_claude_capture
-from infrastructure.pty.local_pty_launch import LocalPtyLaunch
 from infrastructure.pty.pty_error import PtyError
 from infrastructure.pty.pty_manager import PtyManager
-from infrastructure.pty.pty_session import PtySession
 from infrastructure.runtime.execution_services import ExecutionServices
 from presentation.transport.pty_command_scope import geometry, pty_id
 from presentation.transport.rpc_router import RpcRouter
@@ -43,17 +38,19 @@ class BrowserTerminals:
         self, resolve: _Resolve, settings: SettingsLease, execution: ExecutionServices | None,
         *, local: bool, approvals: BrowserApprovals | None = None,
     ) -> None:
-        self._approvals = approvals
         self._resolve = resolve
-        self._settings = settings
         self._execution = execution
         self._local = local
         self._manager = PtyManager()
-        self._sessions: dict[str, BrowserTerminal] = {}
+        self._sessions: dict[TerminalKey, BrowserTerminal] = {}
         self._exits = TerminalExits()
         self._limits = BrowserTerminalLimits()
         self._gateway: WsGateway | None = None
-        self._launch_lock = asyncio.Lock()
+        self._locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
+        """One launch or stop at a time in a project; projects do not wait for each other."""
+        self._launcher = TerminalLauncher(
+            settings, execution, approvals, self._manager, self._exits, self._sessions,
+            self._output)
         self._closed = False
 
     def register(self, router: RpcRouter) -> None:
@@ -68,67 +65,32 @@ class BrowserTerminals:
         self._gateway = gateway
 
     async def start(self, principal: Principal, raw: object) -> dict[str, object]:
+        """A lost connection must not leave a CLI that is started but not recorded."""
         if not isinstance(raw, dto.PtyCreateParams):
             raise _invalid("Invalid terminal request.")
+        task = asyncio.create_task(self._start(principal, raw))
+        task.add_done_callback(lambda done: done.cancelled() or done.exception())
+        return await asyncio.shield(task)
+
+    async def _start(self, principal: Principal, raw: dto.PtyCreateParams) -> dict[str, object]:
         cols, rows = geometry(raw.cols, raw.rows)
-        async with self._launch_lock:
+        project = principal.project_id
+        async with self._locks[project]:
             if self._closed or (not self._local and self._execution is None):
                 raise _invalid("Agent execution is disabled for this daemon.")
             home = await self._resolve(principal, raw.session_id)
-            existing = self._sessions.get(raw.session_id)
+            existing = self._sessions.get((project, raw.session_id))
             if existing is not None and existing.session.master_fd is not None:
                 if raw.profile_id not in (None, existing.profile):
                     raise _invalid("Stop the running agent before changing the profile.")
                 return existing.status()
-            profile, executable = await launch_profile(
-                self._settings, home, raw, local=self._execution is None)
-            await home.begin()
-            terminal_id: UUID | None = None
-            launch = LocalPtyLaunch(home.root, executable) if self._execution is None else None
-            capture = prepare_claude_capture(launch)
-            usage = UsageTracker(home.usage, raw.session_id, launch, capture)
-            access = await open_access(home.state, raw.session_id, launch, profile, executable)
-            launch, agent = await prepare_launch(self._approvals, launch, capture,
-                principal.project_id, raw.session_id, profile, usage, access)
-
-            def emit(chunk: bytes) -> None:
-                if terminal_id is not None:
-                    current = self._sessions.get(raw.session_id)
-                    if current is not None and current.pty_id == terminal_id:
-                        current.mark_output()
-                    self._output(principal.project_id, terminal_id, chunk)
-
-            def build(_sink: Callable[[bytes], None]) -> PtySession:
-                if self._execution is not None:
-                    return self._execution.agent(
-                        home.root, (str(executable),), emit,
-                        access=access.folder if access else None,
-                        deadline=asyncio.get_running_loop().time() + 20.0)
-                if launch is None:
-                    raise RuntimeError("Local CLI execution is unavailable")
-                return PtySession(launch, emit)
-
-            try:
-                handle = await self._manager.start(raw.session_id, build)
-                terminal_id = handle.pty_id
-                session = self._manager.get_session(raw.session_id, handle.pty_id)
-                session.resize(cols, rows)
-            except (OSError, RuntimeError, LookupError, ValueError, AconsoleError) as error:
-                abandon(self._approvals, agent, capture, access)
-                _ = await self._manager.stop(raw.session_id)
-                raise _invalid(f"Could not start {profile}: {error}") from error
-            terminal = self._sessions[raw.session_id] = BrowserTerminal(
-                principal.project_id, profile, handle.pty_id, session, launch, capture,
-                access.kind if access else "none")
-            self._exits.add(follow_exit(self._approvals, agent, session, capture, usage, access),
-                            principal.project_id, raw.session_id)
-            return terminal.status()
+            return (await self._launcher.launch(project, home, raw, cols, rows)).status()
 
     async def status(self, principal: Principal, raw: object) -> dict[str, object]:
         if not isinstance(raw, dto.PtyStatusParams):
             raise _invalid("Invalid terminal status request.")
         home = await self._resolve(principal, raw.session_id)
-        entry = self._sessions.get(raw.session_id)
+        entry = self._sessions.get((principal.project_id, raw.session_id))
         return stopped_status(home.profile) if entry is None else entry.status()
 
     def subscribe(self, principal: Principal, raw: object) -> PtySubscription:
@@ -149,22 +111,30 @@ class BrowserTerminals:
     async def stop(self, principal: Principal, raw: object) -> dict[str, object]:
         if not isinstance(raw, dto.PtyStopParams):
             raise _invalid("Invalid stop request.")
-        async with self._launch_lock:
+        async with self._locks[principal.project_id]:
             entry = self._get(principal, raw.session_id, pty_id(raw.pty_id))
-            _ = await self._manager.stop(raw.session_id)
+            _ = await self._manager.stop(manager_key((entry.project_id, raw.session_id)))
             return entry.status()
 
     async def stop_sessions(
         self, project_id: str, session_id: str | None = None, *, forget: bool = True,
     ) -> None:
         """Stop the CLI of one session, or of every session of a project."""
-        async with self._launch_lock:
-            keys = [key for key, entry in self._sessions.items()
-                    if entry.project_id == project_id and session_id in (None, key)]
-            _ = await asyncio.gather(*(self._manager.stop(key) for key in keys))
+        async with self._locks[project_id]:
+            keys = [key for key in self._sessions
+                    if key[0] == project_id and session_id in (None, key[1])]
+            _ = await asyncio.gather(*(self._manager.stop(manager_key(key)) for key in keys))
             await self._exits.wait(project_id, session_id)
             if forget:
-                self._sessions = {k: v for k, v in self._sessions.items() if k not in keys}
+                for key in keys:
+                    _ = self._sessions.pop(key, None)
+
+    def busy(self, project_id: str) -> bool:
+        """A CLI starts, runs or stops, or the handling of its exit is not finished."""
+        lock = self._locks.get(project_id)
+        return (lock is not None and lock.locked()) or self._exits.pending(project_id) \
+            or any(key[0] == project_id and entry.running
+                   for key, entry in self._sessions.items())
 
     def running_limits(self, principal: Principal, _raw: object) -> tuple[RunningCliLimits, ...]:
         return self._limits.list(principal.project_id, self._sessions.items())
@@ -181,14 +151,14 @@ class BrowserTerminals:
 
     async def close_before(self, deadline: float) -> None:
         self._closed = True
-        async with self._launch_lock:
-            _ = await asyncio.gather(*(self._manager.stop(key) for key in self._sessions))
-            await self._exits.wait_before(deadline - _CLOSE_RESERVE_S)
-            await self._limits.close()
+        _ = await asyncio.gather(
+            *(self._manager.stop(manager_key(key)) for key in tuple(self._sessions)))
+        await self._exits.finish_before(deadline - _CLOSE_RESERVE_S)
+        await self._limits.close()
 
     def _get(self, principal: Principal, session_id: str, terminal: UUID) -> BrowserTerminal:
-        entry = self._sessions.get(session_id)
-        if entry is None or entry.pty_id != terminal or entry.project_id != principal.project_id:
+        entry = self._sessions.get((principal.project_id, session_id))
+        if entry is None or entry.pty_id != terminal:
             raise _invalid("This terminal is unavailable in the selected session.")
         return entry
 

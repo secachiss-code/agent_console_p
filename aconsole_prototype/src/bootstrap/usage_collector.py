@@ -61,6 +61,10 @@ class UsageCollector:
             self._recovery = asyncio.create_task(
                 self.recover(), name=f"usage-recovery-{self._project}")
 
+    @property
+    def recovering(self) -> bool:
+        return self._recovery is not None and not self._recovery.done()
+
     async def close(self) -> None:
         if self._recovery is not None:
             _ = self._recovery.cancel()

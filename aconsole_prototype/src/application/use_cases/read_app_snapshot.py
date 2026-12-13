@@ -67,6 +67,8 @@ class _Principal:
     actor_id: str = ""
     actor: ActorRole = ActorRole.HUMAN
     tab_id: str = ""
+    epoch: str = ""
+    """The generation of the open project that the connection was made for."""
 
 
 @dataclass(frozen=True, slots=True)

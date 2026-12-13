@@ -9,7 +9,8 @@ them when a project or a feature is requested.
 
 from __future__ import annotations
 
-from contextlib import AbstractContextManager
+import asyncio
+from contextlib import AbstractContextManager, suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -33,6 +34,8 @@ from presentation.transport.ws_gateway import WsGateway
 
 if TYPE_CHECKING:
     from infrastructure.runtime.execution_services import ExecutionServices
+
+_ABORT_S = 5.0
 
 
 @dataclass(slots=True)
@@ -77,6 +80,7 @@ class AppContainer:
         settings = open_settings(config, app_config)
         transport: GatewayPort | None = None
         project_open = None
+        home = None
         try:
             if gateway is None and (
                 app_config.client_dir is not None or app_config.project_root is not None
@@ -87,6 +91,7 @@ class AppContainer:
                 self.e1 = home
                 gateway = home.gateway
                 project_open = home.is_open
+                await home.open_initial()
             transport = coerce_gateway(gateway, app_config)
             endpoint = await start_gateway(transport, app_config)
             runtime = E0Runtime(
@@ -99,6 +104,11 @@ class AppContainer:
             )
             attach_state(transport, runtime)
         except BaseException:
+            if home is not None:
+                # An open project holds a thread that would keep the process alive.
+                with suppress(TimeoutError):
+                    await home.close_before(asyncio.get_running_loop().time() + _ABORT_S)
+                self.e1 = None
             await close_gateway_quietly(transport)
             close_settings_quietly(settings)
             raise

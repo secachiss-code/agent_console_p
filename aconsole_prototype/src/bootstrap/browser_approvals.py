@@ -46,7 +46,7 @@ class BrowserApprovals:
         self.settings = load_settings(settings.connection)
         self.rules: tuple[ApprovalRule, ...] = load_rules(settings.connection)
         self.launches: dict[str, AgentLaunch] = {}
-        self.coverage: dict[str, Coverage] = {}
+        self.coverage: dict[tuple[str, str], Coverage] = {}
         self.queue = ApprovalQueue()
         self.port: Callable[[], int | None] = lambda: None
         self._grants: dict[tuple[str, ToolRequest], float] = {}
@@ -71,8 +71,8 @@ class BrowserApprovals:
     def cover(self, project_id: str, session_id: str, agent: str, state: str,
               detail: str = "") -> None:
         fresh = Coverage(project_id, session_id, agent, state, detail)
-        if self.coverage.get(session_id) != fresh:
-            self.coverage[session_id] = fresh
+        if self.coverage.get((project_id, session_id)) != fresh:
+            self.coverage[project_id, session_id] = fresh
             _ = self.queue.notify(project_id)
 
     def forget(self, launch: AgentLaunch) -> None:

@@ -71,10 +71,7 @@ class AnalysisRpc:
         return await analysis.read.status(raw.session_id)
 
     async def _open(self, principal: Principal, session_id: str | None) -> ProjectAnalysis:
-        self._projects.authorize(principal)
-        space = self._projects.workspace
-        if space is None:
-            raise _invalid("Open a project folder first.")
+        space = self._projects.entry(principal).workspace
         resources = await space.projects.activate(space.project_id, principal)
         if session_id is not None:
             _ = require_session(resources, session_id)

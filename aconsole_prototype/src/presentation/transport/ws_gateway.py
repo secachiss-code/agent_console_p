@@ -11,7 +11,7 @@ clears its subscriptions, and cancels both tasks.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 
 from application.use_cases.read_app_snapshot import Principal
 from contracts.pty_frame import PtyFrame, encode_pty_frame
@@ -42,6 +42,7 @@ class WsGateway:
         pty_capacity: int = DEFAULT_PTY_CAPACITY,
         pty_input: PtyInputSink | None = None,
         hello_epoch: str | None = None,
+        current: Callable[[Principal], bool] | None = None,
     ) -> None:
         if control_capacity < 1 or pty_capacity < 1:
             raise ValueError("frame queue capacities must be positive")
@@ -54,6 +55,7 @@ class WsGateway:
         self._pty_capacity: int = pty_capacity
         self._pty_input: PtyInputSink | None = pty_input
         self._hello_epoch: str | None = hello_epoch
+        self._current: Callable[[Principal], bool] | None = current
         self._connections: dict[int, Connection] = {}
         self._tasks: set[asyncio.Task[None]] = set()
         self._next_id: int = 1
@@ -72,7 +74,9 @@ class WsGateway:
 
     async def serve(self, socket: WebSocketPort, principal: Principal) -> None:
         """Admit ``principal`` and serve ``socket`` until either side closes."""
-        if not admit(socket, principal, self._allowed_origins, self._authenticate):
+        if not admit(socket, principal, self._allowed_origins, self._authenticate) or (
+            self._current is not None and not self._current(principal)
+        ):
             await close_socket(socket)
             return
 
@@ -90,7 +94,8 @@ class WsGateway:
         self._connections[connection_id] = connection
         if self._hello_epoch is not None:
             _ = queues.offer_control(
-                OutboundFrame.control(encode_hello(principal.project_id, self._hello_epoch)),
+                OutboundFrame.control(encode_hello(
+                    principal.project_id, principal.epoch or self._hello_epoch)),
             )
 
         send_task = asyncio.create_task(connection.send_loop())
@@ -113,6 +118,12 @@ class WsGateway:
             _ = await asyncio.gather(send_task, receive_task, return_exceptions=True)
             self._tasks.difference_update((send_task, receive_task))
             await close_socket(socket)
+
+    def revoke(self, project_id: str) -> None:
+        """End every connection of a project; their unfinished commands are cancelled."""
+        for connection in tuple(self._connections.values()):
+            if connection.principal.project_id == project_id:
+                connection.queues.close()
 
     def publish_event(
         self, event: EventDelta, *, project_id: str, session_id: str | None,
@@ -157,14 +168,6 @@ class WsGateway:
                 connection.queues.request_resync(reason)
                 marked += 1
         return marked
-
-    def push_event(
-        self, event: EventDelta, *, project_id: str, session_id: str | None,
-    ) -> int:
-        return self.publish_event(event, project_id=project_id, session_id=session_id)
-
-    def push_pty(self, frame: bytes | PtyFrame, *, project_id: str | None = None) -> int:
-        return self.publish_pty(frame, project_id=project_id)
 
 
 _default_gateway: WsGateway | None = None

@@ -167,6 +167,8 @@ test("without the catalog the installed tools work; without the daemon the last 
   await page.getByRole("button", { name: "Установленные" }).click();
   await expect(page.locator(".extension-card")).toHaveCount(2);
   await card(page, "broken").getByRole("button", { name: /Удалить/ }).click();
+  await expect(card(page, "broken").locator(".extension-confirm")).toContainText("включены в проектах");
+  await page.getByRole("button", { name: "Удалить пакет" }).click();
   await expect(page.locator(".extension-card")).toHaveCount(1);
   await page.getByRole("button", { name: "Close settings" }).click();
 

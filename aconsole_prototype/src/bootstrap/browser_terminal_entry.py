@@ -8,6 +8,9 @@ from infrastructure.agents.claude_quota_capture import ClaudeQuotaCapture
 from infrastructure.pty.local_pty_launch import LocalPtyLaunch
 from infrastructure.pty.pty_session import PtySession
 
+type TerminalKey = tuple[str, str]
+"""Project id and session id."""
+
 # Output this soon after a keystroke or resize is echo/redraw, not the model.
 _QUIET_AFTER_INPUT_S = 0.6
 # Working TUIs tick a spinner or timer at least once a second.

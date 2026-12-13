@@ -21,6 +21,7 @@ export class ExtensionsView {
   private readonly kind: HTMLSelectElement;
   private readonly tabs: readonly [HTMLButtonElement, HTMLButtonElement];
   private readonly refresh: HTMLButtonElement;
+  private readonly scope: HTMLElement;
   private readonly note: HTMLElement;
   private readonly cards: HTMLElement;
   private readonly errors = new Map<string, string>();
@@ -28,10 +29,14 @@ export class ExtensionsView {
   private list: ExtensionList | null = null;
   private installed = false;
   private asked = false;
+  /** A shared package waits here until a person has seen which projects use it. */
+  private confirming: { readonly id: string; readonly method: string } | null = null;
   private request = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
 
-  constructor(host: HTMLElement, private readonly client: WsClient) {
+  constructor(
+    host: HTMLElement, private readonly client: WsClient, private readonly project = "",
+  ) {
     this.doc = host.ownerDocument;
     const bar = this.el("div", "index-tabs");
     this.tabs = [this.button("Каталог", () => { this.select(false); }),
@@ -50,7 +55,8 @@ export class ExtensionsView {
     this.note = this.el("p", "settings-hint");
     this.note.setAttribute("role", "status");
     this.cards = this.el("ul", "extension-cards");
-    host.append(bar, tools, this.note, this.cards);
+    this.scope = this.el("p", "settings-hint");
+    host.append(bar, tools, this.scope, this.note, this.cards);
     void this.update("extension.list");
   }
 
@@ -109,6 +115,8 @@ export class ExtensionsView {
       return;
     }
     this.refresh.hidden = !list.catalog_configured || list.catalog_bundled === true;
+    this.scope.textContent = `Пакет ставится один раз и его версия общая для всех проектов. ` +
+      `Включение проверок и их параметры${this.project ? ` здесь относятся к проекту «${this.project}»` : " у каждого проекта свои"}.`;
     this.note.textContent = [failure, this.catalogText(list, failure !== ""),
       list.obstacle && `Расширения нельзя запустить на этом компьютере: ${list.obstacle}. ` +
         "Индекс кода продолжает работать."].filter(Boolean).join(" ");
@@ -160,6 +168,12 @@ export class ExtensionsView {
     const actions = this.el("div", "extension-actions");
     const act = (label: string, method: "extension.install" | "extension.uninstall"): void => {
       const button = this.button(label, () => {
+        if (item.installed_version !== null && item.projects.length > 0) {
+          this.confirming = { id: item.extension_id, method };
+          this.render();
+          this.cards.querySelector<HTMLElement>(".extension-confirm button")?.focus();
+          return;
+        }
         void this.update(method, { extension_id: item.extension_id });
       });
       button.dataset.key = `${item.extension_id}:${method}`;
@@ -180,6 +194,9 @@ export class ExtensionsView {
     }
     if (item.operation) actions.append(this.text("span", OPERATIONS[item.operation] ?? item.operation));
     card.append(actions);
+    if (this.confirming?.id === item.extension_id && item.operation === "") {
+      card.append(this.confirmation(item, this.confirming.method));
+    }
     if (error) {
       const line = this.text("p", error, "extension-error");
       line.setAttribute("role", "alert");
@@ -190,6 +207,22 @@ export class ExtensionsView {
     }
     card.append(this.details(item));
     return card;
+  }
+
+  private confirmation(item: ExtensionView, method: string): HTMLElement {
+    const box = this.el("div", "extension-confirm");
+    const remove = method === "extension.uninstall";
+    const done = (): void => { this.confirming = null; this.render(); };
+    const go = this.button(remove ? "Удалить пакет" : "Обновить пакет", () => {
+      this.confirming = null;
+      void this.update(remove ? "extension.uninstall" : "extension.install",
+        { extension_id: item.extension_id });
+    });
+    const stay = this.button("Отмена", done);
+    box.append(this.text("p", `Проверки этого пакета включены в проектах: ${item.projects.join(", ")}. ` +
+      (remove ? "После удаления они перестанут выполняться." : "После обновления они выполнятся заново.")),
+      stay, go);
+    return box;
   }
 
   private check(item: ExtensionView, check: CheckView): HTMLElement {
@@ -208,7 +241,7 @@ export class ExtensionsView {
     box.checked = check.enabled;
     box.dataset.key = `${item.extension_id}:${check.check_id}`;
     box.addEventListener("change", () => { save(box.checked); });
-    row.append(box, this.text("span", "Включить для текущего проекта"));
+    row.append(box, this.text("span", this.project ? `Включить для текущего проекта (${this.project})` : "Включить для текущего проекта"));
     if (check.trigger === "manual") row.append(this.text("small", "Запускается вручную в диагностике"));
     set.append(...check.settings.map((field) => this.setting(item, check, field, (value) => {
       values[field.name] = value;

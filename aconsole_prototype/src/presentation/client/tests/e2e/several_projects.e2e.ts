@@ -1,0 +1,181 @@
+/**
+ * Several projects in one window, against a real daemon: tabs, two side by side,
+ * one tool with different settings, the limit, the warning and the closing.
+ */
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+
+const APP = resolve(import.meta.dirname, "../../../../..");
+let daemon: ChildProcess;
+let url = "";
+let base = "";
+let bundle = "";
+
+test.describe.configure({ mode: "serial" });
+
+test.beforeAll(async () => {
+  test.setTimeout(90_000);
+  let client = process.env["ACONSOLE_E2E_CLIENT"];
+  if (client === undefined) {
+    client = bundle = mkdtempSync(join(tmpdir(), "aconsole-client-"));
+    execFileSync("node_modules/.bin/vite", ["build", "--outDir", bundle, "--emptyOutDir"],
+      { cwd: resolve(import.meta.dirname, "../.."), stdio: "ignore" });
+  }
+  daemon = spawn(resolve(APP, "../.venv/bin/python"),
+    [join(APP, "tests/e2e/project_state_daemon.py"), client, "--several"], {
+      stdio: ["pipe", "pipe", "inherit"],
+      env: {
+        ...process.env, PYTHON_GIL: "0", LD_LIBRARY_PATH: "",
+        PYTHONPATH: process.env["ACONSOLE_E2E_SITE"] ?? join(APP, "src"),
+      },
+    });
+  await new Promise<void>((ready, fail) => {
+    let text = "";
+    daemon.stdout?.on("data", (chunk: Buffer) => {
+      text += chunk.toString();
+      base = dirname(/"root": "([^"]+)"/.exec(text)?.[1] ?? "");
+      url = /listening at (http:\S+)/.exec(text)?.[1] ?? "";
+      if (url) ready();
+    });
+    daemon.once("exit", (code) => { fail(new Error(`the daemon exited with ${code}: ${text}`)); });
+  });
+  for (const name of ["second", "third"]) {
+    mkdirSync(join(base, name));
+    writeFileSync(join(base, name, "app.py"), "x = 1  # FIXME here\n");
+  }
+});
+
+test.afterAll(async () => {
+  if (daemon.exitCode === null) {
+    const ended = new Promise((done) => daemon.once("exit", done));
+    daemon.kill("SIGTERM");
+    await ended;
+  }
+  if (bundle) rmSync(bundle, { recursive: true, force: true });
+});
+
+const tab = (page: Page, name: string) =>
+  page.locator(".project-tab").filter({ has: page.getByRole("tab", { name }) });
+const pane = (page: Page, name: string) => page.getByRole("region", { name: `Проект ${name}` });
+
+async function openFolder(page: Page, path: string): Promise<void> {
+  await page.getByRole("button", { name: "Открыть проект" }).click();
+  await page.getByRole("textbox", { name: "Папка проекта" }).fill(path);
+  await page.getByRole("button", { name: "Открыть", exact: true }).click();
+}
+
+async function startAgent(page: Page, scope: Locator, title: string): Promise<void> {
+  await scope.getByRole("button", { name: "New session" }).first().click();
+  await page.getByRole("textbox", { name: /title/i }).fill(title);
+  await page.getByRole("button", { name: /Create/ }).click();
+  await scope.getByRole("button", { name: "Start agent" }).click();
+  await expect(scope.locator(".xterm-rows")).toContainText("agent ready", { timeout: 15_000 });
+}
+
+test("two projects work side by side and survive a reload", async ({ page }) => {
+  test.setTimeout(120_000);
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(String(error)));
+  await page.setViewportSize({ width: 1500, height: 850 });
+  await page.goto(url);
+  await startAgent(page, pane(page, "project"), "Alpha");
+  await openFolder(page, join(base, "second"));
+  await expect(tab(page, "second")).toHaveAttribute("data-active", "true");
+  await startAgent(page, pane(page, "second"), "Beta");
+  await expect(pane(page, "project")).toBeHidden();
+
+  // The third one does not fit, and the window stays where it was.
+  await openFolder(page, join(base, "third"));
+  await expect(page.locator(".project-menu-error")).toContainText("Открыто проектов: 2");
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".project-tab")).toHaveCount(2);
+
+  await page.getByRole("tab", { name: "project" }).click();
+  await pane(page, "project").locator('.shell-tab[data-panel="index"]').click();
+  await page.getByRole("button", { name: "Рядом", exact: true }).click();
+  for (const name of ["project", "second"]) await expect(pane(page, name)).toBeVisible();
+  await expect(pane(page, "second").locator(".xterm-rows")).toContainText("agent ready");
+  await expect(pane(page, "second").getByText("Alpha")).toHaveCount(0);
+  await page.screenshot({ path: "test-results/side-by-side.png" });
+
+  // One installed tool, two choices.
+  for (const name of ["project", "second"]) {
+    await pane(page, name).getByRole("button", { name: "Settings", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Settings" });
+    await expect(dialog.getByRole("heading")).toContainText(name);
+    await dialog.getByRole("button", { name: "Extensions" }).click();
+    const card = dialog.locator('.extension-card[data-extension="marks"]');
+    if (name === "project") {
+      await card.getByRole("button", { name: /Установить/ }).click();
+      await card.getByRole("checkbox", { name: /для текущего проекта/ }).check();
+      await expect(card.locator("dd", { hasText: /^project$/ })).toHaveCount(1);
+    } else {
+      await expect(card.getByRole("checkbox", { name: /для текущего проекта/ })).not.toBeChecked();
+      await card.getByRole("button", { name: /Удалить/ }).click();
+      await expect(card.locator(".extension-confirm")).toContainText("включены в проектах: project");
+      await page.screenshot({ path: "test-results/shared-tool.png" });
+      await card.getByRole("button", { name: "Отмена" }).click();
+    }
+    await dialog.getByRole("button", { name: "Close settings" }).click();
+  }
+  await expect(pane(page, "project").locator('[data-tab="diagnostics"]'))
+    .toContainText("Диагностика · 1", { timeout: 15_000 });
+
+  await page.reload();
+  for (const name of ["project", "second"]) await expect(pane(page, name)).toBeVisible();
+  await expect(pane(page, "project").locator('.shell-tab[data-panel="index"]'))
+    .toHaveAttribute("aria-pressed", "true");
+  await expect(pane(page, "second").locator(".xterm-rows")).toContainText("agent ready");
+
+  await page.setViewportSize({ width: 800, height: 850 });
+  await expect(page.locator(".project-pane:visible")).toHaveCount(1);
+  await page.screenshot({ path: "test-results/narrow.png" });
+  await page.setViewportSize({ width: 1500, height: 850 });
+  await expect(page.locator(".project-pane:visible")).toHaveCount(2);
+  expect(errors).toEqual([]);
+});
+
+test("a busy project asks first; another window closes it; it opens again", async ({ page, context }) => {
+  test.setTimeout(90_000);
+  await page.goto(url);
+  const other = await context.newPage();
+  await other.goto(url);
+  await expect(tab(other, "second")).toBeVisible();
+  await tab(other, "second").getByRole("button", { name: /Закрыть проект/ }).click();
+  const ask = other.getByRole("dialog", { name: "Закрыть проект?" });
+  await ask.getByRole("button", { name: "Отмена" }).click();
+  await expect(tab(other, "second")).toBeVisible();
+  await tab(other, "second").getByRole("button", { name: /Закрыть проект/ }).click();
+  await ask.getByRole("button", { name: "Закрыть проект" }).click();
+  await expect(tab(other, "second")).toHaveCount(0, { timeout: 15_000 });
+  await expect(tab(page, "second")).toHaveCount(0);
+  await page.getByRole("button", { name: "Открыть снова" }).click();
+  await expect(tab(page, "second")).toHaveAttribute("data-active", "true");
+  await expect(pane(page, "second").getByRole("button", { name: "Beta", exact: true })).toBeVisible();
+});
+
+test("an unused project warns, stays on request and closes by itself", async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.goto(url);
+  await expect(page.locator(".project-tab")).toHaveCount(2);
+  const second = tab(page, "second");
+  const keep = second.getByRole("button", { name: "Оставить открытым" });
+  await expect(keep).toBeVisible({ timeout: 25_000 });
+  await expect(second).toContainText(/закроется через 0:0\d/);
+  await page.screenshot({ path: "test-results/warning.png" });
+  await keep.click();
+  await expect(keep).toHaveCount(0);
+  await expect(keep).toBeVisible({ timeout: 25_000 });
+  await expect(second).toHaveCount(0, { timeout: 20_000 });
+  await expect(page.locator(".workbench-notes")).toContainText("«second» закрыт");
+  // The agent of the first project keeps it open without any action.
+  await expect(tab(page, "project")).toHaveAttribute("data-state", "open");
+  await page.getByRole("button", { name: "Открыть проект" }).click();
+  await page.screenshot({ path: "test-results/project-list.png" });
+  await page.locator('.project-menu-item[data-state="closed"]').first()
+    .locator(".project-menu-pick").click();
+  await expect(tab(page, "second")).toHaveAttribute("data-active", "true");
+});

@@ -24,6 +24,7 @@ sys.path[:0] = [str(_APP / "scripts"), str(_APP / "tests/unit/infrastructure"),
 
 from extension_rig import CatalogRig, package  # noqa: E402
 
+from bootstrap import project_idle  # noqa: E402
 from bootstrap.app_config import AppConfig  # noqa: E402
 from bootstrap.daemon import serve_until_signal  # noqa: E402
 from bootstrap.settings_lease import SettingsLease  # noqa: E402
@@ -79,6 +80,10 @@ def main() -> int:
             return asyncio.run(serve_until_signal(AppConfig(
                 settings_path=settings_path, client_dir=client, project_root=root,
                 read_password=_password, local_agents=True)))
+        limit = None
+        if "--several" in sys.argv[2:]:
+            # Minutes become seconds, and the third project meets the limit.
+            project_idle.IDLE_S, project_idle.WARNING_S, limit = 12.0, 8.0, 2
         catalog = CatalogRig(base)
         broken = "#!/usr/bin/python3 -IS\nimport sys\nsys.exit('no licence')\n"
         archives: list[Path] = [package(base), package(base, ident="broken", source=broken)]
@@ -90,7 +95,7 @@ def main() -> int:
         print(json.dumps({"root": str(root)}), flush=True)
         return asyncio.run(serve_until_signal(AppConfig(
             settings_path=settings_path, client_dir=client, project_root=root,
-            read_password=_password, local_agents=True,
+            read_password=_password, local_agents=True, max_open_projects=limit,
             catalog_url=str(catalog.url),
             catalog_root=base / "catalog" / "metadata" / "1.root.json")))
 

@@ -177,6 +177,9 @@ def _has_timeout(error: Exception) -> bool:
 
 def _report_failure(stage: str, error: BaseException) -> None:
     print(f"aconsoled {stage} failed: {type(error).__name__}: {error}", file=sys.stderr)
+    if isinstance(error, ExceptionGroup):
+        for child in error.exceptions:
+            print(f"aconsoled {stage}: {child}", file=sys.stderr)
     traceback.print_exception(error, file=sys.stderr)
 
 

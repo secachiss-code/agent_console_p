@@ -108,5 +108,5 @@ class ApprovalQueue:
                level: RiskLevel | None) -> Decision:
         self.log.appendleft(DecisionEntry(
             int(time.time() * 1000), launch.agent, launch.session_id, request.summary,
-            decision[0], by, decision[1], level))
+            decision[0], by, decision[1], level, launch.project_id))
         return decision

@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -41,11 +42,17 @@ class _Parsed:
 
 def read_changed(
     root: Path, entries: Mapping[str, TreeEntry], known: Mapping[str, FileRecord],
-    paths: Sequence[str], workers: int,
+    paths: Sequence[str], workers: int, budget: AbstractContextManager[object] | None = None,
 ) -> list[ReadFile]:
-    """Return only the files whose bytes or state differ from ``known``."""
+    """Return only the files whose bytes or state differ from ``known``.
+
+    ``budget`` limits the threads that read and parse in the whole daemon.
+    """
+    shared = nullcontext() if budget is None else budget
+
     def read(path: str) -> _Parsed | FileRecord | None:
-        return _read(root, path, entries[path], known.get(path))
+        with shared:
+            return _read(root, path, entries[path], known.get(path))
 
     with ThreadPoolExecutor(workers, thread_name_prefix="index") as pool:
         results = list(pool.map(read, paths))

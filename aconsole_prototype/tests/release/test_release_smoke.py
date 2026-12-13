@@ -120,7 +120,7 @@ _APP = Path(__file__).resolve().parents[2]
 _REPO = _APP.parent
 _PACK = _APP / "pack"
 _CLIENT = _APP / "src" / "presentation" / "client"
-_VERSION = "0.2.15"
+_VERSION = "0.2.16"
 _WHEEL = f"aconsole-{_VERSION}-py3-none-any.whl"
 _PACKAGES = (
     "application",

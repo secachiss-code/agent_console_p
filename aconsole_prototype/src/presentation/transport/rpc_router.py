@@ -13,13 +13,16 @@ returns ``None``, as JSON-RPC requires.
 
 The principal is the value T03 already confirmed. The project check below is a
 second barrier: a params DTO that names another project cannot reach a
-project-scoped use case.
+project-scoped use case. ``control`` methods manage projects, so they may name
+any of them and check the caller themselves. Every other method runs inside
+``guard``, where the daemon admits or refuses commands of a project.
 """
 
 from __future__ import annotations
 
 import inspect
 from collections.abc import Awaitable, Callable, Mapping
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
 from typing import NoReturn, cast
 
@@ -33,6 +36,7 @@ from presentation.transport.rpc_decoder import RpcId, RpcRequest
 
 Handler = Callable[[Principal, object], object | Awaitable[object]]
 ParamsType = type | None
+type Guard = Callable[[Principal, str], AbstractContextManager[None]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,21 +61,30 @@ class RpcReply:
 class _Binding:
     params_type: ParamsType
     handler: Handler
+    control: bool = False
 
 
 class RpcRouter:
     """Typed method table behind the JSON-RPC transport."""
 
-    def __init__(self) -> None:
+    def __init__(self, guard: Guard | None = None) -> None:
+        self._guard: Guard = guard or (lambda _principal, _method: nullcontext())
         self._bindings: dict[str, _Binding] = {}
 
-    def register(self, method: str, params_type: ParamsType, handler: Handler) -> None:
+    def register(
+        self, method: str, params_type: ParamsType, handler: Handler, *, control: bool = False,
+    ) -> None:
         """Bind ``method`` once. T11 supplies the params DTO and use case."""
         if not method:
             raise ValueError("RPC method must not be empty")
         if method in self._bindings:
             raise ValueError(f"RPC method '{method}' is already registered")
-        self._bindings[method] = _Binding(params_type, handler)
+        self._bindings[method] = _Binding(params_type, handler, control)
+
+    def is_control(self, method: str) -> bool:
+        """Control commands may take long and must not hold up their connection."""
+        binding = self._bindings.get(method)
+        return binding is not None and binding.control
 
     @property
     def methods(self) -> tuple[str, ...]:
@@ -86,11 +99,13 @@ class RpcRouter:
             return None if request.notification else RpcReply(request.request_id, error=error)
         try:
             params = _decode_params(binding.params_type, request.params)
-            _require_scope(principal, params)
+            if not binding.control:
+                _require_scope(principal, params)
         except AconsoleError as error:
             return None if request.notification else RpcReply(request.request_id, error=error)
         try:
-            result = await _invoke(binding.handler, principal, params)
+            with nullcontext() if binding.control else self._guard(principal, request.method):
+                result = await _invoke(binding.handler, principal, params)
         except AconsoleError as error:
             return None if request.notification else RpcReply(request.request_id, error=error)
         if request.notification:

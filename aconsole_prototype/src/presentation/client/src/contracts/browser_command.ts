@@ -17,6 +17,11 @@ export interface ForgetProjectParams {
   readonly root: string;
 }
 
+export interface ProjectRefParams {
+  readonly project_id: string;
+  readonly epoch: string;
+}
+
 export interface RegisterProfileParams {
   readonly name: string;
   readonly executable: string;

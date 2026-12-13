@@ -47,9 +47,15 @@ class ProjectAnalysis:
             resources.project_id, resources.writer, extensions.runner(root), extensions.slots,
             self._changed)
         self.indexer = ProjectIndexer(
-            resources.project_id, root, resources.writer, published=self.queue.publish)
+            resources.project_id, root, resources.writer, published=self.queue.publish,
+            budget=extensions.parsing)
         self.read = ReadProjectState(self, lambda value: len(msgspec.json.encode(value)))
         self._unlisten = extensions.listen(self._configure)
+
+    @property
+    def busy(self) -> bool:
+        """Checks that run, wait for a slot or are ready to start, and changed files."""
+        return self.queue.busy or self.indexer.status.state is IndexState.INDEXING
 
     def start(self) -> None:
         """Watch the files and run the enabled checks until ``close``."""

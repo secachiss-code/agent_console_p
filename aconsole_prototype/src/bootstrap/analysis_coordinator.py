@@ -14,8 +14,8 @@ from application.interfaces.outbound import extension_runner_protocol as port
 from application.use_cases.make_run_job import make_job
 from domain.analysis.analysis_dto import EnabledCheck, FileRecord, Run, Target
 from domain.analysis.analysis_enums import CheckKind as Kind
-from domain.analysis.analysis_enums import CheckScope, CheckTrigger, RunState, TargetState
-from domain.analysis.check_keys import by_scope, plan_checks, tool_key
+from domain.analysis.analysis_enums import CheckScope, CheckTrigger, RunState
+from domain.analysis.check_keys import by_scope, plan_checks, tool_key, waiting
 from infrastructure.persistence import analysis_queue_store as store
 from infrastructure.persistence.sqlite_writer_thread import SqliteWriterThread
 
@@ -23,7 +23,6 @@ _LOG = logging.getLogger(__name__)
 _PER_PROJECT = 2
 _BATCH = 200
 _RETRY_S = 1.0
-
 type CheckKey = tuple[str, str]
 
 
@@ -47,8 +46,7 @@ class AnalysisCoordinator:
         self._asked: set[CheckKey] = set()
         self._wake = asyncio.Event()
         self._task: asyncio.Task[None] | None = None
-        self._closed = False
-        self._planning = False
+        self._closed = self._planning = False
 
     @property
     def running(self) -> frozenset[CheckKey]:
@@ -58,6 +56,11 @@ class AnalysisCoordinator:
     def settled(self) -> bool:
         """Whether the targets describe the newest inventory and choice of checks."""
         return not self._wake.is_set() and not self._planning and self._revision > 0
+
+    @property
+    def busy(self) -> bool:
+        """A run that waits for a slot of the daemon is work too."""
+        return bool(self._runs) or self._planning or self._wake.is_set()
 
     def tools(self) -> dict[CheckKey, str]:
         return {key: tool_key(check) for key, check in self.checks.items()
@@ -71,6 +74,8 @@ class AnalysisCoordinator:
     def configure(self, checks: tuple[EnabledCheck, ...]) -> None:
         """Take over the choice of checks; runs of another package or settings stop."""
         fresh = {check.key: check for check in checks}
+        if self._task is not None and fresh == self.checks:
+            return  # Another project or another package has changed.
         for key, task in self._runs.items():
             if fresh.get(key) != self.checks.get(key):
                 _ = task.cancel()
@@ -91,7 +96,8 @@ class AnalysisCoordinator:
     async def close(self) -> None:
         self._closed = True
         tasks = [*self._runs.values(), *([self._task] if self._task else ())]
-        _ = [task.cancel() for task in tasks]
+        for task in tasks:
+            _ = task.cancel()
         _ = await asyncio.gather(*tasks, return_exceptions=True)
 
     def _poke(self) -> None:
@@ -131,15 +137,12 @@ class AnalysisCoordinator:
         for key, check in self.checks.items():
             if len(self._runs) >= _PER_PROJECT:
                 return
-            asked = key in self._asked
-            manual = check.spec.trigger is CheckTrigger.MANUAL
+            asked, manual = key in self._asked, check.spec.trigger is CheckTrigger.MANUAL
             if key in self._runs or (manual and not asked):
                 continue
             profile = check.spec.kind is Kind.PROFILE
             rerun = manual and check.spec.scope is CheckScope.PROJECT
-            targets = [item for item in self._targets.values()
-                       if (item.extension_id, item.check_id) == key
-                       and (rerun or item.state is TargetState.PENDING)]
+            targets = waiting(self._targets.values(), key, rerun=rerun)
             if len(targets) <= _BATCH:
                 self._asked.discard(key)
             if (profile and asked) or targets:
@@ -185,14 +188,11 @@ class AnalysisCoordinator:
     ) -> None:
         if outcome.state is RunState.UNAVAILABLE:
             # The next batch would meet the same obstacle.
-            targets = [item for item in self._targets.values()
-                       if (item.extension_id, item.check_id) == (run.extension_id, run.check_id)
-                       and item.state is TargetState.PENDING]
+            targets = waiting(self._targets.values(), (run.extension_id, run.check_id))
         done = replace(run, state=outcome.state, finished_at_ms=_now(), reason=outcome.reason,
                        measurement=outcome.report.measurement)
-        found = by_scope(scope, outcome.report.findings)
-        await self._writer.submit(
-            lambda connection: store.finish_run(connection, done, targets, found))
+        await self._writer.submit(lambda connection: store.finish_run(
+            connection, done, targets, by_scope(scope, outcome.report.findings)))
         self._changed()
 
 

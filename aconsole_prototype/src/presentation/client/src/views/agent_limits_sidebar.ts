@@ -97,6 +97,8 @@ function loadFold(): FoldState {
   }
 }
 
+let sidebars = 0;
+
 /**
  * Quotas belong to the CLI account, not to one session: two Claude sessions
  * draw on the same 5h window. Rows are merged per profile and the freshest
@@ -159,7 +161,8 @@ export class AgentLimitsSidebar {
     const head = this.el("header", "agent-limits-head");
     this.toggle = this.el("button", "agent-limits-toggle");
     this.toggle.type = "button";
-    this.toggle.setAttribute("aria-controls", "agent-limits-body");
+    const body = `agent-limits-body-${++sidebars}`;
+    this.toggle.setAttribute("aria-controls", body);
     const title = this.el("h2");
     title.textContent = "Limits";
     this.summary = this.el("span", "agent-limits-summary");
@@ -190,7 +193,7 @@ export class AgentLimitsSidebar {
     this.buildSettings();
 
     this.content = this.el("div", "agent-limits-content");
-    this.content.id = "agent-limits-body";
+    this.content.id = body;
     host.append(head, this.settings, this.content);
     this.applyColors();
     this.message("Connecting…");

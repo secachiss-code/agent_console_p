@@ -44,7 +44,11 @@ async def accept_websocket(
         headers.get("x-aconsole-token") or first(values, "token")
         if access is None else access.token(headers)
     )
-    if access is not None and not access.authorize(origin, token, project_id):
+    epoch = "" if access is None else access.epoch_of(project_id)
+    if access is not None and not (
+        access.authorize(origin, token, project_id)
+        and first(values, "epoch") in ("", epoch)
+    ):
         await respond(writer, HTTPStatus.FORBIDDEN, b"")
         return
     accept = base64.b64encode(
@@ -60,5 +64,5 @@ async def accept_websocket(
     )
     await writer.drain()
     socket = LoopbackWebSocket(reader, writer, origin=origin, token=token)
-    principal = Principal(project_id=project_id, actor_id="local-browser")
+    principal = Principal(project_id=project_id, actor_id="local-browser", epoch=epoch or "")
     await websocket.serve(socket, principal)

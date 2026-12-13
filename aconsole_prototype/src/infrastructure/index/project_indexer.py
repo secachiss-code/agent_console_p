@@ -20,22 +20,20 @@ import os
 import sqlite3
 import time
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import AbstractContextManager
 from dataclasses import replace
 from pathlib import Path
 from typing import final
 
 from domain.analysis.analysis_dto import FileRecord
 from domain.analysis.analysis_enums import FileState
-from infrastructure.index.file_parsing import ReadFile, language, read_changed
+from infrastructure.index.file_parsing import ReadFile, read_changed
 from infrastructure.index.project_indexer_dto import IndexState, IndexStatus
+from infrastructure.index.saved_inventory import paths_in, saved_records
 from infrastructure.index.tree_walk import TreeEntry, walk_tree
-from infrastructure.persistence.code_index_reads import index_counts, indexed_stamps
+from infrastructure.persistence.code_index_reads import index_counts
 from infrastructure.persistence.code_index_store import remove_file, replace_file
-from infrastructure.persistence.file_inventory_store import (
-    counters,
-    load_inventory,
-    save_inventory,
-)
+from infrastructure.persistence.file_inventory_store import counters, save_inventory
 from infrastructure.persistence.sqlite_writer_thread import SqliteWriterThread
 
 POLL_S = 2.0
@@ -54,12 +52,16 @@ class ProjectIndexer:
     def __init__(
         self, project_id: str, root: Path, writer: SqliteWriterThread,
         *, workers: int | None = None, published: Published | None = None,
+        budget: AbstractContextManager[object] | None = None,
     ) -> None:
         self._project = project_id
         self._root = root
         self._writer = writer
         self._workers = workers or os.process_cpu_count() or 1
         self._published = published
+        self._budget = budget
+        self._walking = asyncio.Event()
+        self._walking.set()
         self._status: IndexStatus = IndexStatus(IndexState.IDLE)
         self._files: dict[str, FileRecord] | None = None
         self._seen: dict[str, TreeEntry] = {}
@@ -89,9 +91,17 @@ class ProjectIndexer:
 
     async def _repeat(self) -> None:
         while True:
+            _ = await self._walking.wait()
             full = self._files is None or time.monotonic() - self._full_at > _FULL_S
             _ = await asyncio.shield(self.refresh(full=full))
             await asyncio.sleep(max(POLL_S, self._walk_s * _SHARE))
+
+    def pause(self, paused: bool) -> None:
+        """Hold back the planned walks; a pass that has started is finished."""
+        if paused:
+            self._walking.clear()
+        else:
+            self._walking.set()
 
     async def close(self) -> None:
         for task in (self._watch, self._task):
@@ -107,7 +117,7 @@ class ProjectIndexer:
                 self._status = replace(before, state=IndexState.INDEXING, error=None)
             known, first = self._files, self._files is None
             if known is None:
-                known = await self._writer.submit(_saved_records)
+                known = await self._writer.submit(saved_records)
             entries = await asyncio.to_thread(walk_tree, self._root)
             self._walk_s = time.monotonic() - started
             paths = self._suspects(entries)
@@ -117,7 +127,7 @@ class ProjectIndexer:
                 paths = self._suspects(entries)
             changed = await asyncio.to_thread(
                 read_changed, self._root, entries, known,
-                sorted(entries) if full else paths, self._workers)
+                sorted(entries) if full else paths, self._workers, self._budget)
             removed = sorted(known.keys() - entries.keys())
             await self._publish(known, changed, removed, first)
         except asyncio.CancelledError:
@@ -180,21 +190,6 @@ class ProjectIndexer:
         self._status = replace(
             self._status, files=files, symbols=symbols, updated_at_epoch_ms=stamp,
             revision=revision,
-            skipped=_paths(records, FileState.SYNTAX_ERROR), unread=_paths(records, *_UNREAD))
+            skipped=paths_in(records, FileState.SYNTAX_ERROR), unread=paths_in(records, *_UNREAD))
         if self._published is not None:
             self._published(records, revision)
-
-
-def _saved_records(connection: sqlite3.Connection) -> dict[str, FileRecord]:
-    """The saved inventory; an index built before revision 0013 counts as parsed."""
-    saved = load_inventory(connection)
-    if saved:
-        return saved
-    return {path: FileRecord(path, stamp.digest, stamp.size, FileState.PARSED
-                             if language(path) in ("python", "rust", "typescript", "csharp")
-                             else FileState.TEXT)
-            for path, stamp in indexed_stamps(connection).items()}
-
-
-def _paths(files: Mapping[str, FileRecord], *states: FileState) -> tuple[str, ...]:
-    return tuple(sorted(path for path, record in files.items() if record.state in states))

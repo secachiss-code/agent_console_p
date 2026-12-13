@@ -40,13 +40,22 @@ def main() -> int:
     if config is None:
         print("aconsoled: set ACONSOLE_SETTINGS_DB to the settings database path", file=sys.stderr)
         return 2
-    return asyncio.run(
-        serve_until_signal(
-            config,
-            container=_boot_container(),
-            shutdown_timeout=_shutdown_timeout_from_env(),
-        )
-    )
+    return asyncio.run(_serve_process(config))
+
+
+async def _serve_process(config: AppConfig) -> int:
+    """A thread that outlived the shutdown deadline must not keep the process alive.
+
+    Both ``asyncio.run`` and the interpreter would wait for it, so the process
+    ends here. The closing of the late projects has already been reported.
+    """
+    code = await serve_until_signal(
+        config, container=_boot_container(), shutdown_timeout=_shutdown_timeout_from_env())
+    if code == EXIT_SHUTDOWN_TIMEOUT:
+        _ = sys.stdout.flush()
+        _ = sys.stderr.flush()
+        os._exit(code)
+    return code
 
 
 async def serve_until_signal(
@@ -92,12 +101,18 @@ def _config_from_env() -> AppConfig | None:
         catalog_url=os.environ.get("ACONSOLE_CATALOG_URL") or None,
         catalog_root=Path(catalog_root) if catalog_root else None,
         bundled_extensions_dir=Path(bundled_extensions) if bundled_extensions else None,
+        max_open_projects=_max_open_projects_from_env(),
     )
 
 
 def _port_from_env() -> int:
     raw = os.environ.get("ACONSOLE_PORT")
     return 0 if raw is None else int(raw)
+
+
+def _max_open_projects_from_env() -> int | None:
+    limit = int(os.environ.get("ACONSOLE_MAX_OPEN_PROJECTS") or 0)
+    return limit if limit > 0 else None
 
 
 def _shutdown_timeout_from_env() -> float:

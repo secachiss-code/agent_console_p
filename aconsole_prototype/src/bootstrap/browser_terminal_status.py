@@ -16,7 +16,7 @@ from time import time
 
 import msgspec
 
-from bootstrap.browser_terminal_entry import BrowserTerminal
+from bootstrap.browser_terminal_entry import BrowserTerminal, TerminalKey
 from contracts.cli_limits_dto import CliLimitStatus, CliQuotaWindow, RunningCliLimits
 from infrastructure.agents.claude_quota_capture import ClaudeQuotaCapture
 from infrastructure.agents.codex_account_limits import fetch_codex_limits
@@ -61,19 +61,20 @@ def _account_fetch(launch: LocalPtyLaunch | None) -> _Fetch | None:
 class BrowserTerminalLimits:
     def __init__(self) -> None:
         self._accounts: dict[Path, _AccountRead] = {}
-        self._claude: dict[str, tuple[tuple[CliQuotaWindow, ...], int]] = {}
+        self._claude: dict[TerminalKey, tuple[tuple[CliQuotaWindow, ...], int]] = {}
 
     def list(
-        self, project: str, terminals: Iterable[tuple[str, BrowserTerminal]],
+        self, project: str, terminals: Iterable[tuple[TerminalKey, BrowserTerminal]],
     ) -> tuple[RunningCliLimits, ...]:
-        running = [(session_id, terminal) for session_id, terminal in terminals
-                   if terminal.project_id == project and terminal.running]
+        running = [(key[1], terminal) for key, terminal in terminals
+                   if key[0] == project and terminal.running]
         return tuple(msgspec.structs.replace(self._entry(session_id, terminal), busy=terminal.busy)
                      for session_id, terminal in running)
 
     def _entry(self, session_id: str, terminal: BrowserTerminal) -> RunningCliLimits:
         if terminal.claude is not None:
-            return self._claude_entry(session_id, terminal.profile, terminal.claude)
+            return self._claude_entry(
+                (terminal.project_id, session_id), terminal.profile, terminal.claude)
         launch = terminal.launch
         fetch = _account_fetch(launch)
         if launch is None or fetch is None:
@@ -90,15 +91,15 @@ class BrowserTerminalLimits:
         return RunningCliLimits(session_id, terminal.profile, status, windows, read.updated_at)
 
     def _claude_entry(
-        self, session_id: str, profile: str, capture: ClaudeQuotaCapture,
+        self, key: TerminalKey, profile: str, capture: ClaudeQuotaCapture,
     ) -> RunningCliLimits:
         current = capture.read()
         if current:
-            self._claude[session_id] = (current, int(time()))
-        windows, updated_at = self._claude.get(session_id, ((), None))
+            self._claude[key] = (current, int(time()))
+        windows, updated_at = self._claude.get(key, ((), None))
         windows = _fresh(windows)
         status = CliLimitStatus.READY if windows else CliLimitStatus.WAITING
-        return RunningCliLimits(session_id, profile, status, windows, updated_at)
+        return RunningCliLimits(key[1], profile, status, windows, updated_at)
 
     def _account(self, launch: LocalPtyLaunch, fetch: _Fetch) -> _AccountRead:
         read = self._accounts.get(launch.executable)

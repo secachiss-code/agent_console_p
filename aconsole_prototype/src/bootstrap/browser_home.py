@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import inspect
 from collections.abc import Awaitable, Callable
 from pathlib import Path
@@ -9,18 +10,19 @@ from typing import final
 
 from application.use_cases.read_app_snapshot import Principal
 from bootstrap.app_config import AppConfig
-from bootstrap.browser_access import BrowserAccess
+from bootstrap.browser_access import LOCAL, BrowserAccess
 from bootstrap.browser_analysis_rpc import AnalysisRpc
 from bootstrap.browser_approval_rpc import ApprovalRpc
 from bootstrap.browser_approvals import BrowserApprovals
-from bootstrap.browser_errors import invalid as _invalid
 from bootstrap.browser_extension_rpc import ExtensionRpc
 from bootstrap.browser_gateway import browser_gateway, catchup
+from bootstrap.browser_project_rpc import ProjectRpc
 from bootstrap.browser_projects import BrowserProjects
 from bootstrap.browser_terminal import BrowserTerminals
 from bootstrap.browser_terminal_profile import SessionHome
 from bootstrap.browser_workspace import BrowserWorkspace
 from bootstrap.extension_services import ExtensionServices
+from bootstrap.project_entry_dto import ProjectHooks
 from bootstrap.settings_lease import SettingsLease
 from contracts import browser_command_dto as browser_dto
 from contracts import command_dto as dto
@@ -32,8 +34,6 @@ from presentation.transport.rpc_router import Handler, RpcRouter
 
 type WorkspaceOperation = Callable[[BrowserWorkspace, Principal, object], Awaitable[object]]
 
-_LOCAL = "local"
-
 
 @final
 class BrowserHome:
@@ -43,7 +43,7 @@ class BrowserHome:
         self._config = config
         self._settings = settings
         self._empty_ring = EventRing(1, 4096)
-        self._access = BrowserAccess(_LOCAL, list_profiles(settings.connection))
+        self._access = BrowserAccess(LOCAL, list_profiles(settings.connection))
         self._access.setup_enabled = True
         self._approvals = BrowserApprovals(settings)
         self._terminals = BrowserTerminals(self._terminal_home, settings, execution,
@@ -52,14 +52,14 @@ class BrowserHome:
             config, settings, execution.profile if execution is not None else None)
         self._projects = BrowserProjects(
             config, settings, self._access,
-            lambda project, root: BrowserWorkspace(
-                project, root, config, settings, self._socket, self._extensions),
-            self._terminals.stop_sessions,
+            self._build,
+            ProjectHooks(
+                self._terminals.stop_sessions, self._terminals.busy,
+                lambda project: self._socket.revoke(project),
+                lambda: self._socket.publish_notice("project.changed", project_id=LOCAL)),
         )
-        router = RpcRouter()
-        router.register("workspace.open", browser_dto.OpenWorkspaceParams, self._projects.open)
-        router.register("profile.register", browser_dto.RegisterProfileParams,
-                        self._projects.register_profile)
+        router = RpcRouter(self._projects.guard)
+        ProjectRpc(self._projects, settings, self._access).register(router)
         router.register("app.snapshot", dto.AppSnapshotParams, self.snapshot)
         router.register("events.catchup", dto.CatchupParams, self.events)
         router.register("session.create", dto.CreateSessionParams,
@@ -72,8 +72,6 @@ class BrowserHome:
                         self._bind(lambda space, who, raw: space.sessions.restore(who, raw)))
         router.register("session.delete", browser_dto.SessionRefParams, self._stopping(
             lambda space, who, raw: space.sessions.delete(who, raw), forget=True))
-        router.register("project.list", None, self._projects.list)
-        router.register("project.forget", browser_dto.ForgetProjectParams, self._projects.forget)
         router.register("approval.removeRule", dto.RemoveApprovalRuleParams,
                         self._bind(BrowserWorkspace.remove_rule))
         router.register("feature.activate", dto.ActivateFeatureParams,
@@ -94,14 +92,17 @@ class BrowserHome:
         self._approvals.queue.notify = lambda project: self._socket.publish_notice(
             "approval.changed", project_id=project)
         self._approvals.port = lambda: (endpoint := self.gateway.endpoint) and endpoint.port
-        self._projects.select_initial()
+
+    def _build(self, project: str, root: Path, epoch: str) -> BrowserWorkspace:
+        return BrowserWorkspace(project, root, self._config, self._settings, self._socket,
+                                self._extensions, epoch)
+
+    async def open_initial(self) -> None:
+        await self._projects.open_initial()
 
     def _bind(self, operation: WorkspaceOperation) -> Handler:
         async def route(principal: Principal, raw: object) -> object:
-            self._projects.authorize(principal)
-            if self._projects.workspace is None:
-                raise _invalid("Open a project folder first.")
-            return await operation(self._projects.workspace, principal, raw)
+            return await operation(self._projects.entry(principal).workspace, principal, raw)
 
         return route
 
@@ -110,7 +111,6 @@ class BrowserHome:
         bound = self._bind(operation)
 
         async def route(principal: Principal, raw: object) -> object:
-            self._projects.authorize(principal)
             if isinstance(raw, browser_dto.SessionRefParams):
                 await self._terminals.stop_sessions(
                     principal.project_id, raw.session_id, forget=forget)
@@ -120,34 +120,31 @@ class BrowserHome:
         return route
 
     async def snapshot(self, principal: Principal, params: object) -> SnapshotEnvelope:
-        self._projects.authorize(principal)
-        if self._projects.workspace is None:
+        if principal.project_id == LOCAL:
             return SnapshotEnvelope(
                 epoch=self._config.epoch, snapshot=AppSnapshot(seq=0, sessions=(), nodes=()),
             )
-        return await self._projects.workspace.snapshot(principal, params)
+        return await self._projects.entry(principal).workspace.snapshot(principal, params)
 
     def events(self, principal: Principal, params: object) -> dict[str, object]:
-        self._projects.authorize(principal)
-        if self._projects.workspace is None:
+        if principal.project_id == LOCAL:
             return catchup(self._empty_ring, self._config.epoch, params)
-        return self._projects.workspace.events(principal, params)
+        return self._projects.entry(principal).workspace.events(principal, params)
 
     async def _terminal_home(self, principal: Principal, session_id: str) -> SessionHome:
-        self._projects.authorize(principal)
-        if self._projects.workspace is None or self._access.project_root is None:
-            raise _invalid("Open a project folder first.")
-        return await self._projects.workspace.terminal_home(
-            principal, session_id, Path(self._access.project_root))
+        entry = self._projects.entry(principal)
+        return await entry.workspace.terminal_home(principal, session_id, entry.root)
 
     def is_open(self) -> bool:
-        return self._projects.workspace is not None and self._projects.workspace.is_open()
+        return any(entry.admits for entry in self._projects.entries.values())
 
     async def close_before(self, deadline: float) -> None:
+        """All projects close at once; the last usage reads leave time for the databases."""
+        closing = asyncio.create_task(self._projects.close_before(deadline))
         try:
             await self._terminals.close_before(deadline)
         finally:
             try:
-                await self._projects.close_before(deadline)
+                await closing
             finally:
                 await self._extensions.close()
