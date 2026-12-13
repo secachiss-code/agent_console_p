@@ -11,128 +11,49 @@ run. ``close`` takes the same lock, removes the published object, releases
 the cache, returns read connections, and drains the writer. The next
 ``open`` builds a new generation. A failed build releases only its own
 partial resources and leaves neighbouring projects untouched.
+
+A close that times out or is cancelled does not free the id. Until the writer
+thread has really ended ``open`` is refused with ``SERVER_BUSY``, and another
+``close`` waits for the same thread again.
 """
 
 from __future__ import annotations
 
 import asyncio
-import sqlite3
 import threading
-import weakref
-from collections.abc import Awaitable, Callable, Set
-from dataclasses import dataclass
+from collections.abc import Awaitable, Callable
 from pathlib import Path
-from typing import Protocol
 
+from core.errors.aconsole_error import AconsoleError
+from core.errors.error_category import ErrorCategory
+from core.errors.error_code import ErrorCode
 from infrastructure.persistence.cache_db import CacheDb, open_cache
+from infrastructure.persistence.keyed_loop_locks import KeyedLoopLocks
 from infrastructure.persistence.migration_lock import migrate
-from infrastructure.persistence.project_connection import (
-    open_project_reader,
-    open_project_writer,
+from infrastructure.persistence.project_resources_dto import ProjectResources
+from infrastructure.persistence.project_resources_release import (
+    await_writer_ready,
+    default_writer,
+    read_pools,
+    release,
+    rollback,
 )
 from infrastructure.persistence.sqlite_read_pool import SqliteReadPool
 from infrastructure.persistence.sqlite_writer_thread import SqliteWriterThread
+from infrastructure.persistence.state_path_resolver import (
+    STATE_DB_NAME,
+    StatePathResolver,
+    state_path_resolver,
+)
 
-STATE_DB_NAME = "state.db"
-
-type StatePathResolver = Callable[[str], Path | str]
 type Migration = Callable[[Path], Awaitable[str | None]]
 type WriterFactory = Callable[[Path], SqliteWriterThread]
 type ReadPoolFactory = Callable[[Path], SqliteReadPool]
 type CacheFactory = Callable[[Path], CacheDb]
 
 
-@dataclass(frozen=True, slots=True)
-class ProjectResources:
-    """The published E1 resources for one open project."""
-
-    project_id: str
-    state_path: Path
-    writer: SqliteWriterThread
-    read_pool: SqliteReadPool
-    cache: CacheDb
-    generation: int
-    cache_owner_loop: asyncio.AbstractEventLoop
-    cache_owner_thread: int
-
-    @property
-    def state_db_path(self) -> Path:
-        """Alias for the canonical database path from D23."""
-        return self.state_path
-
-    @property
-    def writer_thread(self) -> SqliteWriterThread:
-        """Alias used by lifecycle callers that name the writer explicitly."""
-        return self.writer
-
-    @property
-    def reads(self) -> SqliteReadPool:
-        """Alias for the read pool."""
-        return self.read_pool
-
-    @property
-    def cache_db(self) -> CacheDb:
-        """Alias for the bounded cache."""
-        return self.cache
-
-
-class _AccessView(Protocol):
-    @property
-    def project_ids(self) -> Set[str]: ...
-
-
-class _FoundProject(Protocol):
-    @property
-    def root_path(self) -> str: ...
-
-
-class _ProjectFinder(Protocol):
-    def find(self, access: _AccessView, project_id: str) -> _FoundProject: ...
-
-
-def state_path_resolver(
-    finder: _ProjectFinder,
-    access: _AccessView,
-) -> StatePathResolver:
-    """Build a D23-backed resolver for the registry constructor.
-
-    D23 returns the stored root after checking that ``access`` contains the
-    project id. The canonical state database lives at ``root/state.db``.
-    """
-
-    def resolve(project_id: str) -> Path:
-        found = finder.find(access, project_id)
-        return Path(found.root_path) / STATE_DB_NAME
-
-    return resolve
-
-
-class _ProjectLocks:
-    """One asyncio lock per project id, per running event loop."""
-
-    def __init__(self) -> None:
-        self._guard: threading.Lock = threading.Lock()
-        self._by_loop: weakref.WeakKeyDictionary[
-            asyncio.AbstractEventLoop, dict[str, asyncio.Lock]
-        ] = weakref.WeakKeyDictionary()
-
-    def __getitem__(self, project_id: str) -> asyncio.Lock:
-        loop = asyncio.get_running_loop()
-        with self._guard:
-            locks = self._by_loop.get(loop)
-            if locks is None:
-                locks = {}
-                self._by_loop[loop] = locks
-            lock = locks.get(project_id)
-            if lock is None:
-                lock = asyncio.Lock()
-                locks[project_id] = lock
-            return lock
-
-
 class ProjectDbRegistry:
     """Single-flight owner of the E1 persistence contour per project id."""
-
     def __init__(
         self,
         resolve_state_path: StatePathResolver,
@@ -154,15 +75,16 @@ class ProjectDbRegistry:
         self._close_timeout: float = close_timeout
         self._migration: Migration = migrate if migration is None else migration
         self._writer_factory: WriterFactory = (
-            _default_writer if writer_factory is None else writer_factory
+            default_writer if writer_factory is None else writer_factory
         )
         self._read_pool_factory: ReadPoolFactory = (
-            _read_pool_factory(read_pool_size) if read_pool_factory is None else read_pool_factory
+            read_pools(read_pool_size) if read_pool_factory is None else read_pool_factory
         )
         self._cache_factory: CacheFactory = open_cache if cache_factory is None else cache_factory
-        self._locks: _ProjectLocks = _ProjectLocks()
+        self._locks: KeyedLoopLocks = KeyedLoopLocks()
         self._resources: dict[str, ProjectResources] = {}
         self._generations: dict[str, int] = {}
+        self._draining: dict[str, SqliteWriterThread] = {}
 
     async def open(self, project_id: str) -> ProjectResources:
         """Return the published contour, building it once when needed.
@@ -170,11 +92,12 @@ class ProjectDbRegistry:
         The project lock covers both the lookup and the build. A concurrent
         caller waits and then sees the object the first caller published.
         """
-
         async with self._locks[project_id]:
             published = self._resources.get(project_id)
             if published is not None:
                 return published
+            if self.draining(project_id) is not None:
+                raise _draining_error(project_id)
             return await self._open_once(project_id)
 
     async def close(self, project_id: str) -> None:
@@ -185,13 +108,16 @@ class ProjectDbRegistry:
         after the previous generation is fully gone. Closing an id that is
         not open is a no-op.
         """
-
         async with self._locks[project_id]:
             published = self._resources.pop(project_id, None)
             if published is None:
+                writer = self.draining(project_id)
+                if writer is not None:
+                    await writer.aclose(timeout=self._close_timeout)
                 return
             self._generations[project_id] = published.generation + 1
-            await self._release(published)
+            self._draining[project_id] = published.writer
+            await release(published, timeout=self._close_timeout)
 
     async def aclose(self, project_id: str) -> None:
         """Async alias matching the lifecycle vocabulary."""
@@ -205,6 +131,14 @@ class ProjectDbRegistry:
         """Report whether a contour is published for ``project_id``."""
         return project_id in self._resources
 
+    def draining(self, project_id: str) -> SqliteWriterThread | None:
+        """The writer of a withdrawn contour while its thread still runs."""
+        writer = self._draining.get(project_id)
+        if writer is not None and not writer.alive:
+            del self._draining[project_id]
+            return None
+        return writer
+
     async def _open_once(self, project_id: str) -> ProjectResources:
         state_path = self._canonical_state_path(project_id)
         generation = self._generations.get(project_id, 0) + 1
@@ -215,7 +149,7 @@ class ProjectDbRegistry:
             _ = await self._migration(state_path)
             writer = self._writer_factory(state_path)
             writer.start()
-            await _await_writer_ready(writer)
+            await await_writer_ready(writer)
             read_pool = self._read_pool_factory(state_path)
             cache = self._cache_factory(self._runtime_dir)
             loop = asyncio.get_running_loop()
@@ -233,7 +167,9 @@ class ProjectDbRegistry:
             self._generations[project_id] = generation
             return resources
         except BaseException:
-            await _rollback(cache, read_pool, writer, timeout=self._close_timeout)
+            if writer is not None:
+                self._draining[project_id] = writer
+            await rollback(cache, read_pool, writer, timeout=self._close_timeout)
             raise
 
     def _canonical_state_path(self, project_id: str) -> Path:
@@ -241,89 +177,15 @@ class ProjectDbRegistry:
         path = raw if isinstance(raw, Path) else Path(raw)
         return path.expanduser().resolve(strict=False)
 
-    async def _release(self, resources: ProjectResources) -> None:
-        errors: list[BaseException] = []
-        try:
-            await _close_cache(resources)
-        except BaseException as error:
-            errors.append(error)
-        try:
-            resources.read_pool.close()
-        except BaseException as error:
-            errors.append(error)
-        try:
-            await resources.writer.aclose(timeout=self._close_timeout)
-        except BaseException as error:
-            errors.append(error)
-        if errors:
-            raise errors[0]
 
-
-def _default_writer(path: Path) -> SqliteWriterThread:
-    return SqliteWriterThread(path, connect=open_project_writer)
-
-
-def _read_pool_factory(size: int) -> ReadPoolFactory:
-    def make(path: Path) -> SqliteReadPool:
-        return SqliteReadPool(path, size=size, connect=open_project_reader)
-
-    return make
-
-
-async def _await_writer_ready(writer: SqliteWriterThread) -> None:
-    """Prove the worker opened its private connection before publishing."""
-
-    def ping(connection: sqlite3.Connection) -> None:
-        connection.execute("SELECT 1").close()
-
-    await writer.submit(ping)
-
-
-async def _rollback(
-    cache: CacheDb | None,
-    read_pool: SqliteReadPool | None,
-    writer: SqliteWriterThread | None,
-    *,
-    timeout: float,
-) -> None:
-    """Release a partially built contour without masking the build error."""
-
-    if cache is not None:
-        _close_quietly(cache)
-    if read_pool is not None:
-        try:
-            read_pool.close()
-        except BaseException:
-            pass
-    if writer is not None:
-        try:
-            await writer.aclose(timeout=timeout)
-        except BaseException:
-            pass
-
-
-async def _close_cache(resources: ProjectResources) -> None:
-    cache = resources.cache
-    if threading.get_ident() == resources.cache_owner_thread:
-        cache.close()
-        return
-    owner = resources.cache_owner_loop
-    if owner.is_running() and not owner.is_closed():
-        future = asyncio.run_coroutine_threadsafe(_close_cache_on_owner(cache), owner)
-        await asyncio.wrap_future(future)
-        return
-    cache.close()
-
-
-async def _close_cache_on_owner(cache: CacheDb) -> None:
-    cache.close()
-
-
-def _close_quietly(cache: CacheDb) -> None:
-    try:
-        cache.close()
-    except BaseException:
-        return
+def _draining_error(project_id: str) -> AconsoleError:
+    return AconsoleError(
+        code=ErrorCode.SERVER_BUSY,
+        category=ErrorCategory.INFRA,
+        message="The database of this project is still closing",
+        retryable=True,
+        details={"check": "project_database", "project_id": project_id},
+    )
 
 
 ProjectRegistry = ProjectDbRegistry

@@ -105,8 +105,6 @@ infrastructure/persistence/code_index_store.py: ONE_CLASS_PER_FILE CodeSymbol, C
 infrastructure/persistence/migrations/state/knowledge_ddl.py: MAX_FILE_LINES 205 > 200
 infrastructure/persistence/plan_claim_ops.py: MAX_FILE_LINES 340 > 200
 infrastructure/persistence/plan_uow.py: MAX_FILE_LINES 566 > 200
-infrastructure/persistence/project_db_registry.py: MAX_FILE_LINES 338 > 200
-infrastructure/persistence/project_db_registry.py: ONE_CLASS_PER_FILE ProjectResources, ProjectDbRegistry
 infrastructure/persistence/session_uow.py: MAX_FILE_LINES 233 > 200
 infrastructure/vault/canvas_exporter.py: FORBIDDEN cast
 infrastructure/vault/canvas_exporter.py: FORBIDDEN cast

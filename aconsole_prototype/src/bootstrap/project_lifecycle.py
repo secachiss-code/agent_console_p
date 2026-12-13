@@ -14,14 +14,12 @@ read pool has returned its connections.
 
 An activation that races a deactivation of the same id is refused with
 ``SERVER_BUSY``. Once deactivation finishes, an explicit activation builds the
-next generation.
+next generation. ``close_before`` is final: a late command cannot open the
+database again behind the owner's back.
 """
 
 from __future__ import annotations
 
-import asyncio
-import threading
-import weakref
 from collections.abc import Awaitable, Callable
 from typing import final
 
@@ -29,35 +27,14 @@ from application.use_cases.read_app_snapshot import Principal
 from core.errors.aconsole_error import AconsoleError
 from core.errors.error_category import ErrorCategory
 from core.errors.error_code import ErrorCode
+from infrastructure.persistence.keyed_loop_locks import KeyedLoopLocks
 from infrastructure.persistence.project_db_registry import (
     ProjectDbRegistry,
     ProjectResources,
 )
+from infrastructure.persistence.sqlite_writer_thread import SqliteWriterThread
 
 type ReleaseHook = Callable[[str], Awaitable[None]]
-
-
-class _ProjectGates:
-    """One asyncio lock per project id, per running event loop."""
-
-    def __init__(self) -> None:
-        self._guard: threading.Lock = threading.Lock()
-        self._by_loop: weakref.WeakKeyDictionary[
-            asyncio.AbstractEventLoop, dict[str, asyncio.Lock]
-        ] = weakref.WeakKeyDictionary()
-
-    def __getitem__(self, project_id: str) -> asyncio.Lock:
-        loop = asyncio.get_running_loop()
-        with self._guard:
-            gates = self._by_loop.get(loop)
-            if gates is None:
-                gates = {}
-                self._by_loop[loop] = gates
-            gate = gates.get(project_id)
-            if gate is None:
-                gate = asyncio.Lock()
-                gates[project_id] = gate
-            return gate
 
 
 @final
@@ -74,9 +51,10 @@ class ProjectLifecycle:
         self._registry: ProjectDbRegistry = registry
         self._release_e3: ReleaseHook | None = release_e3
         self._release_e2: ReleaseHook | None = release_e2
-        self._gates: _ProjectGates = _ProjectGates()
+        self._gates: KeyedLoopLocks = KeyedLoopLocks()
         self._active: dict[str, ProjectResources] = {}
         self._closing: set[str] = set()
+        self._closed: bool = False
 
     async def activate(
         self,
@@ -87,7 +65,7 @@ class ProjectLifecycle:
         safe = _project_id(project_id)
         _authorize(principal, safe)
         async with self._gates[safe]:
-            if safe in self._closing:
+            if self._closed or safe in self._closing:
                 raise _busy(safe)
             resources = await self._registry.open(safe)
             self._active[safe] = resources
@@ -99,7 +77,8 @@ class ProjectLifecycle:
         self._closing.add(safe)
         try:
             async with self._gates[safe]:
-                if safe not in self._active and not self._registry.is_open(safe):
+                if safe not in self._active and not self._registry.is_open(safe) \
+                        and self._registry.draining(safe) is None:
                     return
                 errors: list[BaseException] = []
                 await _release(self._release_e3, safe, errors)
@@ -109,7 +88,7 @@ class ProjectLifecycle:
                 except BaseException as error:
                     errors.append(error)
                 finally:
-                    _ = self._active.pop(safe, None)
+                    self._forget_released(safe)
                 if errors:
                     raise errors[0]
         finally:
@@ -120,8 +99,10 @@ class ProjectLifecycle:
 
         The daemon has already closed E3 and E2, so this stage closes only the
         E1 contour and does not call the higher-echelon release hooks again.
+        A project whose writer has not ended stays active, so a repeat waits again.
         """
         del deadline
+        self._closed = True
         errors: list[BaseException] = []
         for project_id in self.active_project_ids:
             self._closing.add(project_id)
@@ -130,13 +111,22 @@ class ProjectLifecycle:
                     try:
                         await self._registry.close(project_id)
                     finally:
-                        _ = self._active.pop(project_id, None)
+                        self._forget_released(project_id)
             except BaseException as error:
                 errors.append(error)
             finally:
                 self._closing.discard(project_id)
         if errors:
             raise errors[0]
+
+    def _forget_released(self, project_id: str) -> None:
+        if not self._registry.is_open(project_id) and self._registry.draining(project_id) is None:
+            _ = self._active.pop(project_id, None)
+
+    def writer(self, project_id: str) -> SqliteWriterThread | None:
+        """The writer that holds the database now, also while it is draining."""
+        resources = self._registry.get(project_id)
+        return self._registry.draining(project_id) if resources is None else resources.writer
 
     def get(self, project_id: str) -> ProjectResources | None:
         """Return the published E1 without opening or authorizing anything."""
