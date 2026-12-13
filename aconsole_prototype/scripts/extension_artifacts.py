@@ -26,6 +26,10 @@ _PRE_COMMIT = (
     "pre-commit", "cfgv", "identify", "nodeenv", "virtualenv", "distlib", "filelock",
     "platformdirs", "python-discovery", "packaging",
 )
+_PYTHON_EXTRAS = frozenset((
+    "site-packages", "ensurepip", "idlelib", "tkinter", "turtledemo", "turtle.py", "test",
+    "pydoc_data", "__pycache__",
+))
 
 
 def load() -> dict[str, Artifact]:
@@ -66,6 +70,25 @@ def python_tools(artifacts: dict[str, Artifact], cache: Path, vendor: Path) -> N
     for name in _PRE_COMMIT:
         _wheel(fetch(artifacts[name], cache), vendor / "pre-commit")
     _tar(fetch(artifacts["pyyaml"], cache), vendor / "pre-commit", _yaml_file)
+
+
+def python_runtime(
+    artifacts: dict[str, Artifact], cache: Path, platform: str, vendor: Path,
+) -> None:
+    """The interpreter and the standard library, without GUI, packaging and test modules."""
+    python = "python-x64" if platform == "linux-x86_64" else "python-arm64"
+    _tar(fetch(artifacts[python], cache), vendor / "python", _python_file)
+
+
+def _python_file(path: PurePosixPath) -> PurePosixPath | None:
+    relative = _without_root(path)
+    if relative == PurePosixPath("bin/python3.15"):
+        return relative
+    library = PurePosixPath("lib/python3.15")
+    if not relative.is_relative_to(library):
+        return None
+    part = relative.relative_to(library).parts[0]
+    return None if part in _PYTHON_EXTRAS or part.startswith("config-") else relative
 
 
 def _node_file(path: PurePosixPath) -> PurePosixPath | None:

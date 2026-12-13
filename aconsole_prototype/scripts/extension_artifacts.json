@@ -43,9 +43,17 @@
     "integrity": "sha512-FPZZb51jepDX4eP7TEYDeNFtmE3WgwkkEcJpvH3/QmUSsj0EAy3LXu+xB4T/FWDejtsXlCfFr/rbWFjwuwuXww==",
     "url": "https://registry.npmjs.org/pyright/-/pyright-1.1.414.tgz"
   },
+  "python-arm64": {
+    "integrity": "sha256-a2d8699488b6f03face872573a678039f2cf71c87261fe22cbeba82fecf72f27",
+    "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261211/cpython-3.15.3%2B20261211-aarch64-unknown-linux-gnu-install_only_stripped.tar.gz"
+  },
   "python-discovery": {
     "integrity": "sha256-097f976582fd19a46aa223d91a36f8b1778f5739724623d7df18bd4165cecd2b",
     "url": "https://files.pythonhosted.org/packages/a8/8e/92151d39ce927d3c568748eca74c06b20ead0ff64d96f33f800cc0d69c96/python_discovery-1.9.12-py3-none-any.whl"
+  },
+  "python-x64": {
+    "integrity": "sha256-9df18f1211e53504f276e17c4f5a4d833ab1a7d18dc33ca61d26cdfeb8d1ded1",
+    "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261211/cpython-3.15.3%2B20261211-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz"
   },
   "pyyaml": {
     "integrity": "sha256-e24bf71af8a432d7808fabff134d38dfe16d3cbb41f2873bb4b1e42422de0a1a",

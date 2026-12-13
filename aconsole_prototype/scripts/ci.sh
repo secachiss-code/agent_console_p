@@ -58,7 +58,8 @@ for settings_test in "${settings_tests[@]}"; do
   settings_ignores+=("--ignore=$settings_test")
 done
 run "pytest-free-threaded" env PYTHON_GIL=0 "$PY" -m pytest --parallel-threads=auto \
-  tests/unit tests/acceptance "${settings_ignores[@]}"
+  tests/unit tests/acceptance "${settings_ignores[@]}" \
+  --ignore=tests/unit/bootstrap/test_starter_extensions.py  # checked below, on the packages of this build
 run "pytest-sqlcipher" env PYTHON_GIL=1 "$PY" -m pytest "${settings_tests[@]}"
 run "pytest-release-g1" env PYTHON_GIL=0 "$PY" -m pytest tests/release/test_g1_kernel.py
 run "client-tests" npm --prefix "$CLIENT" run test

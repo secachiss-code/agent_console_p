@@ -25,6 +25,8 @@ export class ExtensionsView {
   private readonly note: HTMLElement;
   private readonly cards: HTMLElement;
   private readonly errors = new Map<string, string>();
+  /** Typed values not saved yet: an answer to another change redraws the cards. */
+  private readonly drafts = new Map<string, Value>();
   private readonly opened = new Set<string>();
   private list: ExtensionList | null = null;
   private installed = false;
@@ -88,6 +90,13 @@ export class ExtensionsView {
       if (request !== this.request) return;
       this.list = list;
       if (ident !== null) this.errors.delete(ident);
+      if (method === "extension.configure") {
+        const saved = params["settings"] as Readonly<Record<string, JsonValue>>;
+        for (const [name, value] of Object.entries(saved)) {
+          const key = `${ident}:${String(params["check_id"])}:${name}`;
+          if (this.drafts.get(key) === value) this.drafts.delete(key);
+        }
+      }
     } catch (error) {
       if (request !== this.request) return;
       failure = messageOf(error);
@@ -229,7 +238,8 @@ export class ExtensionsView {
     const set = this.el("fieldset", "settings-group");
     set.append(this.text("legend", check.title));
     const values: Record<string, Value> = Object.fromEntries(
-      check.settings.map((field) => [field.name, field.value]));
+      check.settings.map((field) => [field.name,
+        this.drafts.get(`${item.extension_id}:${check.check_id}:${field.name}`) ?? field.value]));
     const save = (enabled: boolean): void => {
       void this.update("extension.configure", {
         extension_id: item.extension_id, check_id: check.check_id, enabled, settings: values,
@@ -243,7 +253,7 @@ export class ExtensionsView {
     box.addEventListener("change", () => { save(box.checked); });
     row.append(box, this.text("span", this.project ? `Включить для текущего проекта (${this.project})` : "Включить для текущего проекта"));
     if (check.trigger === "manual") row.append(this.text("small", "Запускается вручную в диагностике"));
-    set.append(...check.settings.map((field) => this.setting(item, check, field, (value) => {
+    set.append(...check.settings.map((field) => this.setting(item, check, { ...field, value: values[field.name] ?? field.value }, (value) => {
       values[field.name] = value;
       if (box.checked) save(true);
     })), row);
@@ -267,11 +277,12 @@ export class ExtensionsView {
       else input.value = String(field.value);
       control = input;
     }
-    control.dataset.key = `${item.extension_id}:${check.check_id}:${field.name}`;
-    control.addEventListener("change", () => {
-      change(field.type === "boolean" ? (control as HTMLInputElement).checked
-        : field.type === "integer" ? Number(control.value) : control.value);
-    });
+    const key = `${item.extension_id}:${check.check_id}:${field.name}`;
+    const read = (): Value => field.type === "boolean" ? (control as HTMLInputElement).checked
+      : field.type === "integer" ? Number(control.value) : control.value;
+    control.dataset.key = key;
+    control.addEventListener("input", () => { this.drafts.set(key, read()); });
+    control.addEventListener("change", () => { change(read()); });
     row.append(this.text("span", field.title + (field.required ? " *" : "")), control);
     return row;
   }

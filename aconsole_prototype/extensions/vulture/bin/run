@@ -1,5 +1,9 @@
-#!/usr/bin/python3 -IS
-"""Run Vulture on the complete Python snapshot."""
+#!/ext/vendor/python/bin/python3.15 -ISB
+"""Run Vulture on the complete Python snapshot.
+
+The package brings its own Python: the parser must know the syntax of the
+project, and the Python of the worker's system may be older.
+"""
 
 import json
 import os
@@ -9,8 +13,6 @@ from pathlib import Path
 
 
 def main():
-    if sys.version_info < (3, 11):  # noqa: UP036 - uses the worker's system Python
-        sys.exit("The bundled Vulture requires Python 3.11 or newer")
     request = json.load(sys.stdin)
     if request["protocol"] != 1:
         sys.exit("unsupported protocol")
@@ -23,6 +25,14 @@ def main():
     from vulture.core import ERROR_CODES
     from vulture.utils import ExitCode
 
+    class Scanner(Vulture):
+        problems = ()
+
+        def _log(self, *args, file=None, force=False):
+            """Vulture reports a file it cannot read only here, as ``path:line: message``."""
+            if force and file is sys.stderr:
+                self.problems = (*self.problems, " ".join(map(str, args)))
+
     root = Path(request["root"])
     os.chdir(root)
     with redirect_stdout(sys.stderr):
@@ -30,12 +40,15 @@ def main():
             config = make_config(["--min-confidence", str(minimum), "--", *request["paths"]])
         except InputError as error:
             sys.exit(str(error))
-        scanner = Vulture(
+        scanner = Scanner(
             ignore_names=config["ignore_names"], ignore_decorators=config["ignore_decorators"],
         )
         scanner.scavenge(request["paths"], exclude=config["exclude"])
     if scanner.exit_code != ExitCode.NoDeadCode:
-        sys.exit("Vulture could not parse the project")
+        others = len(scanner.problems) - 1
+        more = f" (and {others} more)" if others > 0 else ""
+        first = scanner.problems[0] if scanner.problems else "no details"
+        sys.exit(" ".join(f"Vulture could not parse {first}{more}".split()))
     known = set(request["paths"])
     findings = []
     for item in scanner.get_unused_code(min_confidence=minimum):

@@ -13,7 +13,7 @@ from pathlib import Path
 import msgspec
 
 from contracts.extension_dto import CatalogIndex, CatalogRelease
-from extension_artifacts import Artifact, fetch, load, pyright, python_tools
+from extension_artifacts import Artifact, fetch, load, pyright, python_runtime, python_tools
 from extension_catalog import pack
 from infrastructure.extensions.bundle_index import BundleIndex
 from infrastructure.extensions.manifest_reader import read_manifest
@@ -59,6 +59,9 @@ def _build(work: Path, out: Path, cache: Path) -> None:
         platform_sources = work / platform
         _ = shutil.copytree(sources / "pyright", platform_sources)
         pyright(artifacts, cache, platform, platform_sources)
+        interpreter = work / "vulture" / "vendor" / "python"
+        shutil.rmtree(interpreter, ignore_errors=True)
+        python_runtime(artifacts, cache, platform, interpreter.parent)
         for name, source in (
             ("python-profiler", sources / "python-profiler"),
             ("vulture", work / "vulture"),

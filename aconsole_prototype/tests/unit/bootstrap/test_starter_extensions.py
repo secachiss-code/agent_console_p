@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import shutil
 from pathlib import Path
 
@@ -10,10 +11,11 @@ import pytest
 from workspace_rig import WorkspaceRig  # pyright: ignore[reportImplicitRelativeImport]
 
 from application.interfaces.outbound.extension_store_protocol import ProjectCheck
-from contracts.project_state_dto import FindingsQuery, RunsQuery
+from contracts.project_state_dto import FindingsQuery, ProjectStatus, RunsQuery
 from infrastructure.extensions.manifest_reader import current_platform
 
-_PACKAGES = Path(__file__).resolve().parents[3] / "pack/extensions"
+_PACKAGES = Path(os.environ.get("ACONSOLE_TEST_EXTENSIONS_DIR")
+                 or Path(__file__).resolve().parents[3] / "pack/extensions")
 pytestmark = [pytest.mark.thread_unsafe, pytest.mark.skipif(
     not (_PACKAGES / "bundle.json").is_file(), reason="the starter bundle has not been built")]
 
@@ -126,5 +128,38 @@ def test_modified_bundle_cannot_install_a_package(tmp_path: Path) -> None:
             assert rig.extensions.registry.installed() == {}
             assert "повреждён" in rig.extensions.registry.operations()["python-profiler"].error
             assert archive.read_bytes() == b"modified archive"
+
+    asyncio.run(scenario())
+
+
+def test_vulture_reads_the_newest_syntax_and_names_what_it_cannot(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        async with WorkspaceRig(tmp_path, bundled_extensions_dir=_PACKAGES) as rig:
+            # Python before 3.14 refuses this handler.
+            _ = (rig.root / "new.py").write_text(
+                "import os\ntry:\n    print()\nexcept OSError, ValueError:\n    raise\n",
+                encoding="utf-8")
+            manage = rig.extensions.manage
+            manage.install("vulture")
+            await manage.wait("vulture")
+            manage.configure(ProjectCheck(rig.project, "vulture", "dead-code", True, {}))
+            analysis = rig.space.services.analysis(await rig.resources())
+            analysis.start()
+
+            async def settled() -> ProjectStatus:
+                _ = await analysis.indexer.refresh(full=False)
+                async with asyncio.timeout(60):
+                    while (status := await analysis.read.status(None)
+                           ).freshness.health == "updating":
+                        await asyncio.sleep(0.05)
+                return status
+
+            status = await settled()
+            assert (status.freshness.health, status.totals.warnings) == ("findings", 1), status
+            _ = (rig.root / "bad.py").write_text("x = 1\ndef broken(:\n", encoding="utf-8")
+            status = await settled()
+            assert status.failed_checks == 1
+            assert "bad.py:2: " in status.checks[0].reason
+            assert "def broken(:" in status.checks[0].reason
 
     asyncio.run(scenario())
