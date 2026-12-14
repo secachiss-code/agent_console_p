@@ -20,6 +20,7 @@ from bootstrap.browser_project_rpc import ProjectRpc
 from bootstrap.browser_projects import BrowserProjects
 from bootstrap.browser_terminal import BrowserTerminals
 from bootstrap.browser_terminal_profile import SessionHome
+from bootstrap.browser_web_rpc import WebRpc
 from bootstrap.browser_workspace import BrowserWorkspace
 from bootstrap.extension_services import ExtensionServices
 from bootstrap.project_entry_dto import ProjectHooks
@@ -29,6 +30,7 @@ from contracts import command_dto as dto
 from contracts.snapshot_dto import AppSnapshot, SnapshotEnvelope
 from infrastructure.persistence.local_workspace import list_profiles
 from infrastructure.runtime.execution_services import ExecutionServices
+from infrastructure.web.chrome_profile import ChromeProfile
 from presentation.transport.event_ring import EventRing
 from presentation.transport.rpc_router import Handler, RpcRouter
 
@@ -82,6 +84,7 @@ class BrowserHome:
         ApprovalRpc(self._approvals).register(router)
         AnalysisRpc(self._projects).register(router)
         ExtensionRpc(self._extensions, self._projects, settings).register(router)
+        WebRpc(self._projects, settings, ChromeProfile(), self._address).register(router)
         router.register("workspace.readPanel", browser_dto.WorkspacePanelParams,
                         self._bind(BrowserWorkspace.read_panel))
         self.gateway, self._socket = browser_gateway(
@@ -96,6 +99,10 @@ class BrowserHome:
     def _build(self, project: str, root: Path, epoch: str) -> BrowserWorkspace:
         return BrowserWorkspace(project, root, self._config, self._settings, self._socket,
                                 self._extensions, epoch)
+
+    def _address(self) -> str:
+        endpoint = self.gateway.endpoint
+        return endpoint.base_url if endpoint is not None else ""
 
     async def open_initial(self) -> None:
         await self._projects.open_initial()

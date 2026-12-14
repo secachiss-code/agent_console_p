@@ -14,17 +14,19 @@ export const PANEL_IDS = [
   "concepts",
   "tokens",
   "index",
+  "web",
 ] as const;
 
 export type PanelId = (typeof PANEL_IDS)[number];
 
-/** The five work panels; settings and composer are not part of this registry. */
+/** The work panels; settings and composer are not part of this registry. */
 export const WORKSPACE_PANELS = [
   "plan",
   "diff",
   "concepts",
   "tokens",
   "index",
+  "web",
 ] as const;
 
 export type WorkspacePanelId = (typeof WORKSPACE_PANELS)[number];
@@ -36,12 +38,13 @@ export const PANEL_LABELS: Readonly<Record<PanelId, string>> = {
   concepts: "Concepts",
   tokens: "Tokens",
   index: "Index",
+  web: "Web",
 };
 
 /** Selector groups: what belongs to the session, and what to the whole project. */
 export const PANEL_GROUPS: readonly { readonly label: string; readonly ids: readonly PanelId[] }[] = [
   { label: "Session", ids: ["terminal", "plan", "diff"] },
-  { label: "Project", ids: ["concepts", "index", "tokens"] },
+  { label: "Project", ids: ["concepts", "web", "index", "tokens"] },
 ];
 
 /**
@@ -117,6 +120,7 @@ const DEFAULT_PANEL_FACTORIES: Readonly<
   concepts: (host) => new ConceptView(host),
   tokens: (host) => new UsageView(host),
   index: (host) => new IndexView(host),
+  web: (host) => host,
 };
 
 const createDefaultTerminal: TerminalFactory = (host) => new TerminalView(host);
@@ -170,7 +174,7 @@ export function sameWorkspace(
  *
  * The shell keeps exactly one terminal for the current project/session
  * subscription. Work panels are created lazily, reused while their workspace
- * stays selected, and dropped when the subscription changes. The five work
+ * stays selected, and dropped when the subscription changes. The work
  * panels share the selector with the terminal; settings and composer remain
  * separate shell areas and are never dispatched through this registry.
  */

@@ -47,8 +47,8 @@ if TYPE_CHECKING:
 
 _APP = Path(__file__).resolve().parents[2]
 _REPO = _APP.parent
-_HEAD_REVISION = "0014"
-_OLD_REVISIONS = tuple(f"{number:04d}" for number in range(1, 14))
+_HEAD_REVISION = "0015"
+_OLD_REVISIONS = tuple(f"{number:04d}" for number in range(1, 15))
 _SETTINGS_KEY = "g2-settings-key"
 _SETTINGS_WRONG_KEY = "g2-settings-wrong-key"
 _PARALLEL_KEY = "g2-parallel-settings-key"
@@ -964,6 +964,9 @@ def _seed_at_revision(connection: sqlite3.Connection, revision: str) -> None:
             "INSERT INTO file_inventory VALUES (?, ?, 1, 'parsed', '', 1)",
             ("file-" + revision, "digest-" + revision),
         ).close()
+    elif revision == "0014":
+        connection.execute(
+            "UPDATE project_revision SET unfinished = 14").close()
     else:
         raise AssertionError(f"unexpected revision {revision}")
 
@@ -1063,6 +1066,9 @@ def _verify_seed(connection: sqlite3.Connection, revision: str) -> list[str]:
             ("file-" + revision,),
             "digest-" + revision,
         )
+    elif revision == "0014":
+        checks.append("project-revision")
+        assert _int(_cell(connection, "SELECT unfinished FROM project_revision")) == 14
     else:
         raise AssertionError(f"unexpected revision {revision}")
     checks.append("strict")

@@ -24,7 +24,7 @@ _UI = (
 
 def test_live_catalog_has_no_dead_methods() -> None:
     RpcCatalog.assert_clean()
-    assert len(RpcCatalog.LIVE) == 59
+    assert len(RpcCatalog.LIVE) == 65
     assert "GROK" not in AgentKind.__members__
     assert "grok" not in {kind.value for kind in AgentKind}
     generated = (_UI / "catalog.ts").read_text(encoding="utf-8")

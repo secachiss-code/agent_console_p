@@ -55,6 +55,12 @@ _NEW_METHODS = (
     "extension.install",
     "extension.uninstall",
     "extension.configure",
+    "web.list",
+    "web.save",
+    "web.open",
+    "web.import",
+    "web.verify",
+    "web.delete",
 )
 _UI = Path(__file__).resolve().parents[3] / "src" / "presentation" / "client" / "src" / "contracts"
 _CATALOG_ENTRY = re.compile(r'^  "([^"]+)",$', re.MULTILINE)

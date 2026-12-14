@@ -64,6 +64,7 @@ _EXPECTED_CONTRACT_FILES = (
     "project_state.ts",
     "snapshot.ts",
     "stream.ts",
+    "web.ts",
 )
 _GATE_PROFILE: dict[str, tuple[str, ...]] = {
     "format": ("ruff", "format"),

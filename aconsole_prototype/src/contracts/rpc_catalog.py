@@ -64,6 +64,12 @@ class RpcCatalog:
         "extension.install",
         "extension.uninstall",
         "extension.configure",
+        "web.list",
+        "web.save",
+        "web.open",
+        "web.import",
+        "web.verify",
+        "web.delete",
     )
     DEAD: tuple[str, ...] = (
         "git/operation",

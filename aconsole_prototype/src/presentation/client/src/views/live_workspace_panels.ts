@@ -7,6 +7,7 @@ import { IndexPanel } from "./index_panel";
 import { IndexView, type CodeSearchHit } from "./index_view";
 import { PlanView, type PlanSnapshot } from "./plan_view";
 import type { ShellViewOptions, WorkspaceKey, WorkspacePanelId } from "./shell_view";
+import { WebPanel } from "./web_panel";
 import { UsageReportView, type UsageReport } from "./usage_report_view";
 
 interface Choice { readonly id: string; readonly title: string }
@@ -73,6 +74,7 @@ export function liveWorkspacePanels(
     tokens: (host, scope) => new LivePanel(host, client(), scope, "tokens"),
     index: (host, scope) => new IndexPanel(host, client(), scope.sessionId, link, openExtensions,
       (code) => new LivePanel(code, client(), scope, "index")),
+    web: (host, scope) => new WebPanel(host, client(), scope.projectId),
   };
 }
 
@@ -98,7 +100,7 @@ class LivePanel {
     host: HTMLElement,
     private readonly client: WsClient,
     private readonly scope: WorkspaceKey,
-    private readonly panel: WorkspacePanelId,
+    private readonly panel: Exclude<WorkspacePanelId, "web">,
   ) {
     const doc = host.ownerDocument;
     const toolbar = doc.createElement("form");

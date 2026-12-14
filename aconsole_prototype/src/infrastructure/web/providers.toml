@@ -1,0 +1,78 @@
+# Сайты и режимы для панели «Web».
+# documented = true: режим для такого аккаунта назван в справке самой платформы.
+# Что работает на деле, пользователь отмечает в панели.
+
+[[providers]]
+id = "gemini"
+title = "Gemini"
+url = "https://gemini.google.com/app"
+hosts = ["gemini.google.com"]
+[[providers.modes]]
+id = "chat"
+title = "Чат"
+documented = true
+[[providers.modes]]
+id = "deep-research"
+title = "Deep Research"
+documented = true
+hint = "Выберите Deep Research на сайте, просмотрите план и запустите. Отчёт: «Copy contents»."
+
+[[providers]]
+id = "kimi"
+title = "Kimi"
+url = "https://www.kimi.com/"
+hosts = ["kimi.com"]
+[[providers.modes]]
+id = "chat"
+title = "Чат"
+documented = true
+[[providers.modes]]
+id = "deep-research"
+title = "Deep Research"
+documented = true
+hint = "На бесплатном плане есть месячная квота. Отчёт копируется кнопкой Copy."
+
+[[providers]]
+id = "perplexity"
+title = "Perplexity"
+url = "https://www.perplexity.ai/"
+hosts = ["perplexity.ai"]
+[[providers.modes]]
+id = "search"
+title = "Поиск с цитатами"
+documented = true
+[[providers.modes]]
+id = "deep-research"
+title = "Deep Research"
+documented = false
+hint = "В справке режим указан для платных планов."
+
+[[providers]]
+id = "deepseek"
+title = "DeepSeek"
+url = "https://chat.deepseek.com/"
+hosts = ["chat.deepseek.com"]
+[[providers.modes]]
+id = "chat"
+title = "Чат"
+documented = true
+[[providers.modes]]
+id = "search"
+title = "Рассуждение и поиск"
+documented = false
+hint = "Включите на сайте поиск и углублённое рассуждение."
+
+[[providers]]
+id = "zai"
+title = "GLM · Z.ai"
+url = "https://chat.z.ai/"
+hosts = ["chat.z.ai"]
+[[providers.modes]]
+id = "chat"
+title = "Чат"
+documented = true
+[[providers.modes]]
+id = "agent"
+title = "Agent"
+documented = false
+hint = "Режим описан в сторонних обзорах: проверьте, есть ли он в аккаунте."

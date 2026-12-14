@@ -1,0 +1,138 @@
+"""Work a person does in a browser account: catalog, tasks and their commands.
+
+AConsole prepares the text and keeps the answer. Signing in, choosing the mode
+and sending happen on the site itself.
+"""
+
+from __future__ import annotations
+
+import msgspec
+
+
+class WebMode(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):
+    """``documented``: the provider's own help names this mode for this kind of account."""
+
+    id: str
+    title: str
+    documented: bool
+    hint: str = ""
+
+
+class WebProvider(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):
+    id: str
+    title: str
+    url: str
+    hosts: tuple[str, ...]
+    """Where a saved link to a conversation may lead, subdomains included."""
+    modes: tuple[WebMode, ...]
+
+
+class WebCatalog(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):
+    providers: tuple[WebProvider, ...]
+
+
+class WebModeCheck(msgspec.Struct, frozen=True, kw_only=True):
+    """What a person saw in the account."""
+
+    provider_id: str
+    mode_id: str
+    available: bool
+    checked_at_ms: int
+
+
+class WebSkill(msgspec.Struct, frozen=True, kw_only=True):
+    id: str
+    title: str
+    description: str
+    version: str
+    body: str
+
+
+class WebSaveParams(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):
+    provider_id: str
+    mode_id: str
+    title: str
+    goal: str
+    skill_id: str = ""
+    task_id: str | None = None
+
+
+class WebTaskParams(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):
+    task_id: str
+
+
+class WebOpenParams(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):
+    """Open the site of a task or of a provider; without both, AConsole itself."""
+
+    task_id: str | None = None
+    provider_id: str | None = None
+
+
+class WebSource(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):
+    url: str
+    title: str = ""
+
+
+class WebImportParams(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):
+    task_id: str
+    text: str
+    session_url: str = ""
+    sources: tuple[WebSource, ...] = ()
+    """Links of the copied page that its plain text does not contain."""
+
+
+class WebVerifyParams(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):
+    """``available`` is ``None`` to forget the mark."""
+
+    provider_id: str
+    mode_id: str
+    available: bool | None
+
+
+class WebModeView(msgspec.Struct, frozen=True, kw_only=True):
+    id: str
+    title: str
+    hint: str
+    documented: bool
+    available: bool | None
+    checked_at_ms: int | None
+
+
+class WebProviderView(msgspec.Struct, frozen=True, kw_only=True):
+    id: str
+    title: str
+    modes: tuple[WebModeView, ...]
+
+
+class WebSkillView(msgspec.Struct, frozen=True, kw_only=True):
+    id: str
+    title: str
+    description: str
+    version: str
+
+
+class WebTaskView(msgspec.Struct, frozen=True, kw_only=True):
+    task_id: str
+    provider_id: str
+    mode_id: str
+    skill_id: str
+    skill_version: str
+    title: str
+    goal: str
+    prompt: str
+    """The exact text to send, fixed when the task was saved."""
+    state: str
+    """``draft``, ``sent`` (the site was opened for it) or ``imported``."""
+    session_url: str
+    revision: int
+    """Saved revisions of the answer; the concept has the id of the task."""
+    updated_at_ms: int
+
+
+class WebState(msgspec.Struct, frozen=True, kw_only=True):
+    providers: tuple[WebProviderView, ...]
+    skills: tuple[WebSkillView, ...]
+    tasks: tuple[WebTaskView, ...]
+    obstacle: str
+    """Why the browser cannot be started here, or an empty text."""
+    selected: str | None = None

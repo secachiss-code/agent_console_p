@@ -2,7 +2,7 @@ import { expect, test, type WebSocketRoute } from "@playwright/test";
 
 const PROJECT = "prj_e2e_release";
 const EPOCH = "epoch-e2e";
-const WORK_PANELS = ["plan", "diff", "concepts", "tokens", "index"] as const;
+const WORK_PANELS = ["plan", "diff", "concepts", "tokens", "index", "web"] as const;
 
 interface RpcFrame {
   readonly jsonrpc: string;

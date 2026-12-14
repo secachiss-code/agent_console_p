@@ -62,6 +62,12 @@ export const liveRpcMethods = [
   "extension.install",
   "extension.uninstall",
   "extension.configure",
+  "web.list",
+  "web.save",
+  "web.open",
+  "web.import",
+  "web.verify",
+  "web.delete",
 ] as const;
 
 export type LiveRpcMethod = (typeof liveRpcMethods)[number];

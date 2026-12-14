@@ -4,7 +4,7 @@ import uuid
 
 
 class IdGenerator:
-    """Typed UUIDv7 identities: prj_, ses_, tab_, pln_, nod_, att_, job_."""
+    """Typed UUIDv7 identities: prj_, ses_, tab_, pln_, nod_, att_, job_, web_."""
 
     @staticmethod
     def _mint(prefix: str) -> str:
@@ -37,3 +37,7 @@ class IdGenerator:
     @staticmethod
     def job_id() -> str:
         return IdGenerator._mint("job")
+
+    @staticmethod
+    def web_task_id() -> str:
+        return IdGenerator._mint("web")

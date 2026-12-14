@@ -221,6 +221,7 @@ function setup(): Harness {
     concepts: [],
     tokens: [],
     index: [],
+    web: [],
   } as unknown as Record<WorkspacePanelId, FakePanel[]>;
   const panels = {} as Record<WorkspacePanelId, ShellPanelFactory>;
   for (const id of WORKSPACE_PANELS) {
@@ -248,7 +249,7 @@ function setup(): Harness {
 }
 
 describe("W18 panel selector", () => {
-  it("dispatches all five panels and returns to the terminal on a repeated choice", () => {
+  it("dispatches all work panels and returns to the terminal on a repeated choice", () => {
     const { root, shell, terminals, panelCalls } = setup();
     const key = workspaceKey(PROJECT_A, SESSION_S);
 
@@ -438,6 +439,7 @@ describe("W18 panel selector", () => {
       "concepts",
       "tokens",
       "index",
+      "web",
     ]);
     expect(WORKSPACE_PANELS).toEqual([
       "plan",
@@ -445,6 +447,7 @@ describe("W18 panel selector", () => {
       "concepts",
       "tokens",
       "index",
+      "web",
     ]);
     expect(isPanelId("settings")).toBe(false);
     expect(isPanelId("composer")).toBe(false);

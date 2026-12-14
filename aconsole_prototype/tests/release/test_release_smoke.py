@@ -120,7 +120,7 @@ _APP = Path(__file__).resolve().parents[2]
 _REPO = _APP.parent
 _PACK = _APP / "pack"
 _CLIENT = _APP / "src" / "presentation" / "client"
-_VERSION = "0.2.19"
+_VERSION = "0.2.20"
 _WHEEL = f"aconsole-{_VERSION}-py3-none-any.whl"
 _PACKAGES = (
     "application",
@@ -676,7 +676,7 @@ while IFS= read -r line; do printf "PTY reply: %s\\n" "$line"; done
         result = msgspec.json.decode(completed.stdout.encode(), type=_BrowserResult)
         assert result.connection == "Ready", result
         assert result.sessions == 1, result
-        assert result.panels == ["terminal", "plan", "diff", "concepts", "tokens", "index"]
+        assert result.panels == ["terminal", "plan", "diff", "concepts", "tokens", "index", "web"]
         assert result.errors == [], result
         assert result.build_id == metadata.build_id, result
         return {
@@ -835,7 +835,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_PATH);
   await page.getByRole("status").filter({ hasText: "Agent exited" }).waitFor();
   await limits.getByText("No running CLI agents").waitFor();
   const panels = [];
-  for (const id of ["terminal", "plan", "diff", "concepts", "tokens", "index"]) {
+  for (const id of ["terminal", "plan", "diff", "concepts", "tokens", "index", "web"]) {
     const button = page.locator(`button.shell-tab[data-panel="${id}"]`);
     await button.click();
     if (await button.getAttribute("aria-pressed") !== "true") {

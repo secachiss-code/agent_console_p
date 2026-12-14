@@ -21,6 +21,7 @@ adds the ``review_diff`` kind used by K10 without rewriting ``0009`` rows.
 ``upgrade(path, "0012")`` adds provider sessions with their usage read position.
 ``upgrade(path, "0013")`` adds the file inventory, check runs and baselines.
 ``upgrade(path, "0014")`` adds imports and modules of the code index and read indexes.
+``upgrade(path, "0015")`` adds tasks for browser accounts and the origin of their answers.
 """
 
 from __future__ import annotations
