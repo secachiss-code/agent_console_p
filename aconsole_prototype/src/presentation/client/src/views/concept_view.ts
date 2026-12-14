@@ -886,6 +886,22 @@ function renderMarkdownInto(
       continue;
     }
 
+    if (line.trim().startsWith("|") && TABLE_RULE.test(lines[index + 1] ?? "")) {
+      const table = element(owner, "table", "md-table");
+      for (let head = true; (lines[index] ?? "").trim().startsWith("|"); head = false) {
+        const row = element(owner, "tr", "md-table-row");
+        for (const cell of tableCells(lines[index] ?? "")) {
+          const node = element(owner, head ? "th" : "td", "md-table-cell");
+          appendInline(owner, node, cell);
+          row.append(node);
+        }
+        table.append(row);
+        index += head ? 2 : 1;
+      }
+      root.append(table);
+      continue;
+    }
+
     const unordered = /^\s*[-*+]\s+(.*)$/.exec(line);
     if (unordered !== null) {
       const list = element(owner, "ul", "md-list md-list-unordered");
@@ -956,6 +972,14 @@ function renderMarkdownInto(
     }
     root.append(paragraph);
   }
+}
+
+const TABLE_RULE = /^\s*\|(?:\s*:?-+:?\s*\|)+\s*$/;
+
+/** Cells of ``| a | b |``; ``\|`` is a bar inside a cell. */
+function tableCells(line: string): string[] {
+  return line.trim().replace(/^\||\|$/g, "").split(/(?<!\\)\|/)
+    .map((cell) => cell.trim().replaceAll("\\|", "|"));
 }
 
 const INLINE_PATTERN =

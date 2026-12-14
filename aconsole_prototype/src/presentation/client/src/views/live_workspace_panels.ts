@@ -1,3 +1,4 @@
+import type { CompanionLink } from "../store/companion_link";
 import { DiagnosticsLink } from "../store/project_state_follower";
 import type { WsClient } from "../transport/ws_client";
 import { ConceptView, type ConceptRevisionView } from "./concept_view";
@@ -66,6 +67,7 @@ const empty = {
 
 export function liveWorkspacePanels(
   client: () => WsClient, link = new DiagnosticsLink(), openExtensions: () => void = () => {},
+  companion: () => CompanionLink | null = () => null,
 ): NonNullable<ShellViewOptions["panels"]> {
   return {
     plan: (host, scope) => new LivePanel(host, client(), scope, "plan"),
@@ -74,7 +76,7 @@ export function liveWorkspacePanels(
     tokens: (host, scope) => new LivePanel(host, client(), scope, "tokens"),
     index: (host, scope) => new IndexPanel(host, client(), scope.sessionId, link, openExtensions,
       (code) => new LivePanel(code, client(), scope, "index")),
-    web: (host, scope) => new WebPanel(host, client(), scope.projectId),
+    web: (host, scope) => new WebPanel(host, client(), scope, companion()),
   };
 }
 
@@ -167,6 +169,11 @@ class LivePanel {
     host.append(toolbar, ...(this.indexLine ? [this.indexLine] : []), this.status, this.content);
     if (panel === "index") void this.readStatus(false);
     else void this.load(panel === "tokens" ? "project" : null);
+  }
+
+  /** Agents, the Web panel and other windows save plans and concepts meanwhile. */
+  shown(): void {
+    if (["plan", "diff", "concepts"].includes(this.panel)) void this.load(this.selection);
   }
 
   dispose(): void {

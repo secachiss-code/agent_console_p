@@ -72,7 +72,7 @@ candidate_e2e() {
   site="$(mktemp -d)"
   "$PY" -m zipfile -e "$APP"/pack/aconsole-*.whl "$site" &&
     ACONSOLE_E2E_SITE="$site" ACONSOLE_E2E_CLIENT="$APP/pack/presentation" \
-      npm --prefix "$CLIENT" run test:e2e -- 'project_state|starter_extensions|web_tasks'
+      npm --prefix "$CLIENT" run test:e2e -- 'project_state|starter_extensions|web_tasks|web_companion'
   local status=$?
   rm -rf "$site"
   return "$status"

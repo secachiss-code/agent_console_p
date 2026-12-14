@@ -1,6 +1,8 @@
 # Сайты и режимы для панели «Web».
 # documented = true: режим для такого аккаунта назван в справке самой платформы.
 # Что работает на деле, пользователь отмечает в панели.
+# terms: что условия сайта говорят об автоматической работе (14.12.2026). Где они против или
+# не прочитаны, автоматика выключена, пока пользователь сам не включит её для сайта.
 
 [[providers]]
 id = "gemini"
@@ -22,6 +24,7 @@ id = "kimi"
 title = "Kimi"
 url = "https://www.kimi.com/"
 hosts = ["kimi.com"]
+terms = "Условия Kimi об автоматической работе прочитать не удалось."
 [[providers.modes]]
 id = "chat"
 title = "Чат"
@@ -37,6 +40,7 @@ id = "perplexity"
 title = "Perplexity"
 url = "https://www.perplexity.ai/"
 hosts = ["perplexity.ai"]
+terms = "Условия Perplexity запрещают автоматически извлекать ответы: возможна блокировка аккаунта."
 [[providers.modes]]
 id = "search"
 title = "Поиск с цитатами"
@@ -52,6 +56,7 @@ id = "deepseek"
 title = "DeepSeek"
 url = "https://chat.deepseek.com/"
 hosts = ["chat.deepseek.com"]
+terms = "Условия DeepSeek запрещают автоматически копировать ответы: возможна блокировка аккаунта."
 [[providers.modes]]
 id = "chat"
 title = "Чат"
@@ -67,6 +72,7 @@ id = "zai"
 title = "GLM · Z.ai"
 url = "https://chat.z.ai/"
 hosts = ["chat.z.ai"]
+terms = "Условия Z.ai об автоматической работе прочитать не удалось."
 [[providers.modes]]
 id = "chat"
 title = "Чат"
@@ -76,3 +82,35 @@ id = "agent"
 title = "Agent"
 documented = false
 hint = "Режим описан в сторонних обзорах: проверьте, есть ли он в аккаунте."
+
+[[providers]]
+id = "chatgpt"
+title = "ChatGPT"
+url = "https://chatgpt.com/"
+hosts = ["chatgpt.com"]
+terms = "Условия OpenAI запрещают автоматически извлекать ответы: возможна блокировка аккаунта."
+[[providers.modes]]
+id = "chat"
+title = "Чат"
+documented = true
+[[providers.modes]]
+id = "deep-research"
+title = "Deep Research"
+documented = false
+hint = "Выберите режим на сайте. Доступность и лимиты зависят от плана."
+
+[[providers]]
+id = "claude"
+title = "Claude"
+url = "https://claude.ai/new"
+hosts = ["claude.ai"]
+terms = "Условия Anthropic запрещают автоматический доступ к Claude без API: возможна блокировка аккаунта."
+[[providers.modes]]
+id = "chat"
+title = "Чат"
+documented = true
+[[providers.modes]]
+id = "deep-research"
+title = "Research"
+documented = false
+hint = "Включите Research на сайте. Доступность зависит от плана."

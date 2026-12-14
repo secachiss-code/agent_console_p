@@ -1,44 +1,20 @@
-/** A task for a browser account in a real page, against a real daemon and a fake browser. */
-import { execFileSync, spawn } from "node:child_process";
+/** A question for a browser account in a real page, against a real daemon and a fake browser. */
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { expect, test } from "@playwright/test";
+import { startDaemon } from "./web_daemon";
 
-const APP = resolve(import.meta.dirname, "../../../../..");
-
-test("a task is prepared, handed to the site and its answer is kept", async ({ page, context }) => {
+test("without the companion a conversation works through the clipboard", async ({ page, context }) => {
   test.setTimeout(120_000);
   const folder = mkdtempSync(join(tmpdir(), "aconsole-web-"));
   const opened = join(folder, "opened");
   const browser = join(folder, "browser");
   writeFileSync(browser, `#!/bin/sh\nfor last; do :; done\necho "$last" >> '${opened}'\n`);
   chmodSync(browser, 0o755);
-  let client = process.env["ACONSOLE_E2E_CLIENT"];
-  if (client === undefined) {
-    client = join(folder, "client");
-    execFileSync("node_modules/.bin/vite", ["build", "--outDir", client, "--emptyOutDir"],
-      { cwd: resolve(import.meta.dirname, "../.."), stdio: "ignore" });
-  }
-  const daemon = spawn(resolve(APP, "../.venv/bin/python"),
-    [join(APP, "tests/e2e/project_state_daemon.py"), client], {
-      stdio: ["pipe", "pipe", "inherit"],
-      env: {
-        ...process.env, PYTHON_GIL: "0", LD_LIBRARY_PATH: "", DISPLAY: ":0",
-        ACONSOLE_WEB_BROWSER: browser, XDG_DATA_HOME: join(folder, "data"),
-        PYTHONPATH: process.env["ACONSOLE_E2E_SITE"] ?? join(APP, "src"),
-      },
-    });
+  const daemon = await startDaemon(folder, browser);
   try {
-    const url = await new Promise<string>((ready, fail) => {
-      let output = "";
-      daemon.stdout.on("data", (chunk: Buffer) => {
-        output += chunk.toString();
-        const address = /listening at (http:\S+)/.exec(output)?.[1];
-        if (address) ready(address);
-      });
-      daemon.once("exit", (code) => { fail(new Error(`Daemon exited with ${code}: ${output}`)); });
-    });
+    const { url } = daemon;
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     await page.goto(url);
     await expect(page.getByText("Ready", { exact: true })).toBeVisible();
@@ -56,18 +32,18 @@ test("a task is prepared, handed to the site and its answer is kept", async ({ p
     await panel.getByLabel("Сайт", { exact: true }).selectOption("perplexity");
     await expect(panel.getByLabel("Режим", { exact: true })).toContainText("Deep Research — недоступен");
     await panel.getByLabel("Скилл", { exact: true }).selectOption("tech-overview");
-    const goal = panel.getByLabel("Задача", { exact: true });
-    await goal.fill("Сравнить очереди");
+    const question = panel.getByLabel("Вопрос", { exact: true });
+    await question.fill("Сравнить очереди");
 
-    // What was typed survives a reload before it is saved.
+    // What was typed survives a reload before it is sent.
     await page.reload();
     await expect(page.getByText("Ready", { exact: true })).toBeVisible();
     if (!await panel.isVisible()) await tab.click();
-    await expect(goal).toHaveValue("Сравнить очереди");
+    await expect(question).toHaveValue("Сравнить очереди");
     await expect(panel.getByLabel("Сайт", { exact: true })).toHaveValue("perplexity");
 
     await panel.getByRole("button", { name: "Скопировать и открыть сайт" }).click();
-    await expect(note).toContainText("Текст скопирован");
+    await expect(note).toContainText("Вопрос скопирован");
     expect(readFileSync(opened, "utf8")).toBe("https://www.perplexity.ai/\n");
     const sent = await page.evaluate(() => navigator.clipboard.readText());
     expect(sent).toContain("# Обзор технологии");
@@ -80,34 +56,39 @@ test("a task is prepared, handed to the site and its answer is kept", async ({ p
       "text/html": new Blob(['<p>Брать NATS <a href="https://nats.io/">NATS docs</a></p>'],
         { type: "text/html" }),
     })]));
+    await panel.getByText("Вставить ответ вручную").click();
     await panel.getByLabel("Текст ответа").focus();
     await page.keyboard.press("ControlOrMeta+V");
     await panel.getByLabel("Ссылка на диалог").fill("https://elsewhere.dev/1");
-    await panel.getByRole("button", { name: "Сохранить ответ в проект" }).click();
+    await panel.getByRole("button", { name: "Добавить ответ" }).click();
     await expect(note).toContainText("сайт этой платформы");
     await expect(panel.getByLabel("Текст ответа")).toHaveValue("Брать NATS [1]");
     await panel.getByLabel("Ссылка на диалог").fill("https://www.perplexity.ai/search/1");
-    if (process.env["ACONSOLE_SHOTS"]) await page.screenshot({ path: `${process.env["ACONSOLE_SHOTS"]}/web.png` });
-    await panel.getByRole("button", { name: "Сохранить ответ в проект" }).click();
-    await expect(note).toContainText("Ответ сохранён");
-    await expect(panel.locator(".web-list li")).toContainText("ответ сохранён");
-    if (process.env["ACONSOLE_SHOTS"]) {
-      await page.setViewportSize({ width: 800, height: 900 });
-      await page.screenshot({ path: `${process.env["ACONSOLE_SHOTS"]}/web-narrow.png` });
-      await page.setViewportSize({ width: 1280, height: 720 });
-    }
+    await panel.getByRole("button", { name: "Добавить ответ" }).click();
+    await expect(panel.locator(".web-message")).toHaveText([/Сравнить очереди/, /Брать NATS/]);
 
+    // The next question goes to the same conversation and without the skill.
+    await question.fill("А цена?");
+    await question.press("Enter");
+    await expect(note).toContainText("Вопрос скопирован");
+    expect(readFileSync(opened, "utf8")).toBe("https://www.perplexity.ai/\nhttps://www.perplexity.ai/search/1\n");
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("А цена?");
+    await expect(panel.locator(".web-message")).toHaveCount(3);
+    await expect(panel.locator(".web-list li")).toHaveCount(1);
+
+    // A concept appears only when it is asked for.
     await page.locator('.shell-tab[data-panel="concepts"]').click();
     const concepts = page.locator('section[data-panel="concepts"]');
-    await expect(concepts).toContainText("Брать NATS");
+    await expect(concepts).toContainText("No concepts have been saved");
+    await tab.click();
+    await panel.getByRole("button", { name: "Сохранить как концепт" }).click();
+    await expect(note).toContainText("Сравнить очереди · Perplexity");
+    await page.locator('.shell-tab[data-panel="concepts"]').click();
+    await expect(concepts.locator("h1, h2, h3").first()).toContainText("Сравнить очереди · Perplexity");
     await expect(concepts.locator('a[href="https://nats.io/"]')).toHaveCount(1);
     expect(existsSync(join(folder, "data", "aconsole", "browser"))).toBe(true);
   } finally {
-    if (daemon.exitCode === null && daemon.signalCode === null) {
-      const ended = new Promise((done) => daemon.once("exit", done));
-      daemon.kill("SIGTERM");
-      await ended;
-    }
+    await daemon.stop();
     rmSync(folder, { recursive: true, force: true });
   }
 });

@@ -31,6 +31,7 @@ from contracts.snapshot_dto import AppSnapshot, SnapshotEnvelope
 from infrastructure.persistence.local_workspace import list_profiles
 from infrastructure.runtime.execution_services import ExecutionServices
 from infrastructure.web.chrome_profile import ChromeProfile
+from infrastructure.web.companion_folder import CompanionFolder
 from presentation.transport.event_ring import EventRing
 from presentation.transport.rpc_router import Handler, RpcRouter
 
@@ -84,7 +85,8 @@ class BrowserHome:
         ApprovalRpc(self._approvals).register(router)
         AnalysisRpc(self._projects).register(router)
         ExtensionRpc(self._extensions, self._projects, settings).register(router)
-        WebRpc(self._projects, settings, ChromeProfile(), self._address).register(router)
+        WebRpc(self._projects, settings, ChromeProfile(), self._address,
+               CompanionFolder(config.client_dir)).register(router)
         router.register("workspace.readPanel", browser_dto.WorkspacePanelParams,
                         self._bind(BrowserWorkspace.read_panel))
         self.gateway, self._socket = browser_gateway(

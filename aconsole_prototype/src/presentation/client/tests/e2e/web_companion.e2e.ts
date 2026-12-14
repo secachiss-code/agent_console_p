@@ -1,0 +1,243 @@
+/** The real companion in a real Chromium, between a real daemon and imitated sites. */
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { createServer, type Server } from "node:https";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { chromium, expect, test, type Page } from "@playwright/test";
+import { startDaemon } from "./web_daemon";
+
+/** Like Gemini: a rich field that takes a paste itself and eats the markup, and an answer written in parts. */
+const GEMINI = `<!doctype html><main><rich-textarea>
+  <div class="ql-editor" contenteditable="true" role="textbox" style="min-height:40px;white-space:pre-wrap"></div>
+</rich-textarea><button class="send-button" disabled>Send</button><div id="asked"></div><div id="log"></div></main><script>
+  const field = document.querySelector(".ql-editor");
+  field.addEventListener("paste", (event) => {
+    event.preventDefault();
+    field.replaceChildren(...event.clipboardData.getData("text/plain").split("\\n").map((line) => {
+      setTimeout(() => { document.querySelector(".send-button").disabled = false; }, 600);
+      const row = document.createElement("p"); row.textContent = line.replace(/^\\d+\\. |\\*\\*/g, ""); return row;
+    }));
+  });
+  const send = document.querySelector(".send-button");
+  // Earlier answers of an opened dialog come late, like on the real site.
+  let sent = Number(/dialog(\\d+)/.exec(location.pathname)?.[1] ?? 0);
+  const old = sent;
+  setTimeout(() => { for (let n = 1; n <= old; n += 1) write(n); }, 1500);
+  field.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") { event.preventDefault(); ask(); }
+  });
+  send.addEventListener("click", ask);
+  function ask() {
+    sent += 1;
+    asked.replaceChildren(...field.childNodes);
+    send.disabled = true;
+    history.pushState({}, "", "/app/dialog" + sent);
+    const answer = write(sent);
+    const whole = answer.innerHTML;
+    answer.innerHTML = "<p>Думаю</p>";
+    setTimeout(() => { answer.innerHTML = whole; }, 1500);
+  }
+  function write(number) {
+    const answer = document.createElement("message-content");
+    answer.style.display = "block";
+    answer.innerHTML = '<h2>Вывод ' + number + '</h2><p>Брать <b>NATS</b>: <a href="https://nats.io/a_(b)">NATS docs</a>.</p>' +
+      '<ul><li>быстро<ul><li>очень</li></ul></li><li>просто</li></ul><button>Copy</button>' +
+      '<table><tr><th>Имя</th><th>A|B</th></tr><tr><td>NATS</td><td>1</td></tr></table>' +
+      '<pre><code class="language-sh">nats  sub\\n  x</code></pre>';
+    log.append(answer);
+    return answer;
+  }
+</script>`;
+
+/** Like ChatGPT: a paste of a long text would become a file instead of text. */
+const CHATGPT = `<!doctype html><div id="prompt-textarea" contenteditable="true" role="textbox" style="min-height:40px;white-space:pre-wrap"></div>
+<button data-testid="send-button">Send</button><div id="file"></div><div id="log"></div><script>
+  const field = document.querySelector("#prompt-textarea");
+  field.addEventListener("paste", (event) => {
+    if (event.clipboardData.getData("text/plain").length < 2500) return;
+    event.preventDefault();
+    file.textContent = "file";
+  });
+  document.querySelector("button").addEventListener("click", () => {
+    log.innerHTML = '<div data-message-author-role="assistant"><div class="markdown"><p>Знаков: ' +
+      field.innerText.replace(/[^а-я]/g, "").length + '</p></div></div>';
+    history.pushState({}, "", "/c/1");
+    field.replaceChildren();
+  });
+</script>`;
+
+/** Like DeepSeek: a plain field, here with text of the person in it. */
+const DEEPSEEK = `<!doctype html><textarea id="chat-input" rows="5">моё</textarea><div id="log"></div><script>
+  const field = document.querySelector("textarea");
+  field.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    log.innerHTML = '<div class="ds-markdown"><p>Первая часть</p><p id="second">Вторая часть.<span class="citation">msk.t2+1</span> <a href="https://b.dev/"><span class="citation">b+1</span></a></p></div>';
+  });
+</script>`;
+
+/** Both sites on loopback; a page started by the companion is too early for a Playwright route. */
+function imitate(folder: string): Server {
+  const [key, cert] = [join(folder, "key.pem"), join(folder, "cert.pem")];
+  execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2",
+    "-subj", "/CN=localhost", "-keyout", key, "-out", cert], { stdio: "ignore" });
+  return createServer({ key: readFileSync(key), cert: readFileSync(cert) }, (request, response) => {
+    response.setHeader("content-type", "text/html; charset=utf-8");
+    const host = request.headers.host;
+    response.end(host === "gemini.google.com" ? GEMINI : host === "chatgpt.com" ? CHATGPT : DEEPSEEK);
+  });
+}
+
+async function openPanel(page: Page): Promise<void> {
+  await expect(page.getByText("Ready", { exact: true })).toBeVisible();
+  await page.locator(".client-session-button", { hasText: "Web work" }).click();
+  const panel = page.locator(".web-panel");
+  if (!await panel.isVisible()) await page.locator('.shell-tab[data-panel="web"]').click();
+  await expect(panel.getByLabel("Вопрос", { exact: true })).toBeVisible();
+}
+
+test("the companion puts the text into the site and brings the answer back", async () => {
+  test.setTimeout(180_000);
+  const folder = mkdtempSync(join(tmpdir(), "aconsole-companion-"));
+  const sites = imitate(folder);
+  const port = await new Promise<number>((ready) => {
+    sites.listen(0, "127.0.0.1", () => { ready((sites.address() as AddressInfo).port); });
+  });
+  const daemon = await startDaemon(folder, "/bin/true");
+  const plain = await chromium.launch();
+  let context;
+  try {
+    // Without the companion the panel says where to take it; this also prepares the folder.
+    const first = await plain.newPage();
+    await first.goto(daemon.url);
+    await expect(first.getByText("Ready", { exact: true })).toBeVisible();
+    await first.getByRole("button", { name: /New session/ }).first().click();
+    await first.getByRole("textbox", { name: /title/i }).fill("Web work");
+    await first.getByRole("button", { name: /Create/ }).click();
+    await openPanel(first);
+    await first.getByText("Расширение для вставки и возврата ответа: не подключено").click();
+    const companion = await first.getByLabel("Папка расширения").inputValue();
+    expect(companion).toBe(join(folder, "data/aconsole/companion"));
+    await expect(first.getByRole("button", { name: /^Отправить в/ })).toBeHidden();
+    if (process.env["ACONSOLE_SHOTS"]) await first.screenshot({ path: `${process.env["ACONSOLE_SHOTS"]}/companion-install.png` });
+    await plain.close();
+
+    context = await chromium.launchPersistentContext(join(folder, "profile"), {
+      channel: "chromium",
+      args: [`--disable-extensions-except=${companion}`, `--load-extension=${companion}`,
+        // No name resolves to the network: the real sites must never see this test.
+        `--host-resolver-rules=MAP * 127.0.0.1:${port}, EXCLUDE 127.0.0.1`, "--ignore-certificate-errors"],
+    });
+    let page = await context.newPage();
+    await page.goto(daemon.url);
+    await openPanel(page);
+    const panel = () => page.locator(".web-panel");
+    await expect(panel().getByText("Расширение подключено", { exact: true })).toBeVisible();
+
+    const question = () => panel().getByLabel("Вопрос", { exact: true });
+    const messages = () => panel().locator(".web-message");
+    const sites = () => context!.pages().filter((item) => item.url().startsWith("https://"));
+    const auto = () => panel().getByLabel("Отправлять и забирать ответ автоматически");
+    const shot = async (name: string, target: Page) => {
+      if (process.env["ACONSOLE_SHOTS"]) await target.screenshot({ path: `${process.env["ACONSOLE_SHOTS"]}/${name}.png` });
+    };
+
+    // One Enter in AConsole: the site opens, gets the text, answers, and the answer is here.
+    await expect(auto()).toBeChecked();
+    await panel().getByLabel("Скилл", { exact: true }).selectOption("tech-overview");
+    const opened = context.waitForEvent("page");
+    await question().fill("Сравнить очереди и <b>выбрать</b>");
+    await question().press("Enter");
+    const site = await opened;
+    await expect(messages()).toHaveCount(2, { timeout: 30_000 });
+    await expect(messages().nth(0)).toHaveText("Сравнить очереди и <b>выбрать</b>");
+    expect(sites()).toHaveLength(1);
+    await expect(messages().nth(1).getByRole("heading", { name: "Вывод 1" })).toBeVisible();
+    await expect(messages().nth(1).locator("th", { hasText: "A|B" })).toBeVisible();
+    await expect(messages().nth(1)).toContainText("nats  sub");
+    await expect(messages().nth(1).locator('a[href^="https://nats.io/a_"]')).toBeVisible();
+    await expect(site.locator("#asked p").first()).toHaveText("# Обзор технологии");
+    expect(await page.evaluate(() => document.visibilityState)).toBe("visible");
+
+    // The next question: the same tab, the same conversation, only the new answer.
+    await question().fill("А подробнее?");
+    await question().press("Enter");
+    await expect(messages()).toHaveCount(4, { timeout: 30_000 });
+    await expect(messages().nth(3).getByRole("heading", { name: "Вывод 2" })).toBeVisible();
+    await expect(site.locator("#asked")).toHaveText("А подробнее?");
+    expect(sites()).toHaveLength(1);
+    await expect(panel().locator(".web-list li")).toHaveCount(1);
+    await shot("chat", page);
+
+    // The tab was closed: the saved conversation opens again and its old answers stay old.
+    await site.close();
+    const again = context.waitForEvent("page");
+    await question().fill("И ещё?");
+    await question().press("Enter");
+    const back = await again;
+    await expect(messages()).toHaveCount(6, { timeout: 40_000 });
+    expect(back.url()).toContain("/app/dialog");
+    await expect(messages().nth(5).getByRole("heading", { name: "Вывод 3" })).toBeVisible();
+
+    // Another conversation with this site takes the same tab, not one more.
+    await panel().getByRole("button", { name: "+ Новый диалог" }).click();
+    await expect(messages()).toHaveCount(0);
+    await question().fill("Другое");
+    await question().press("Enter");
+    await expect(messages()).toHaveCount(2, { timeout: 30_000 });
+    await expect(messages().nth(1).getByRole("heading", { name: "Вывод 1" })).toBeVisible();
+    expect(sites()).toHaveLength(1);
+    await expect(panel().locator(".web-list li")).toHaveCount(2);
+
+    // An answer that comes while AConsole is closed waits for it.
+    await page.close();
+    await back.locator(".ql-editor").press("Enter");
+    await expect(back.getByRole("status")).toContainText("Ответ передан", { timeout: 30_000 });
+    page = await context.newPage();
+    await page.goto(daemon.url);
+    await openPanel(page);
+    await expect(messages()).toHaveCount(3, { timeout: 15_000 });
+
+    // Where the terms are against it a person sends and takes; their own text is not touched.
+    await panel().getByRole("button", { name: "+ Новый диалог" }).click();
+    await panel().getByLabel("Сайт", { exact: true }).selectOption("deepseek");
+    await expect(auto()).not.toBeChecked();
+    await expect(panel()).toContainText("Условия DeepSeek запрещают");
+    const next = context.waitForEvent("page");
+    await question().fill("Вопрос");
+    await question().press("Enter");
+    const other = await next;
+    await expect(other.getByRole("status")).toContainText("уже что-то есть");
+    await expect(other.locator("textarea")).toHaveValue("моё");
+    await other.getByRole("button", { name: "Вставить" }).click();
+    await expect(other.locator("textarea")).toHaveValue("Вопрос");
+    await other.locator("textarea").press("Enter");
+    await expect(other.getByRole("status")).toContainText("Ответ готов", { timeout: 30_000 });
+    await expect(panel().locator(".web-live")).toContainText("Забрать ответ");
+    await shot("companion-site", other);
+    await other.locator("#second").selectText();
+    await other.getByRole("button", { name: "Забрать ответ" }).click();
+    await expect(messages()).toHaveText(["Вопрос", /Вторая часть\. \(msk\.t2\+1\) b\+1/]);
+    await expect(messages().nth(1)).not.toContainText("Первая часть");
+
+    // A long text stays a text, where the site would make a file of a paste.
+    await panel().getByRole("button", { name: "+ Новый диалог" }).click();
+    await panel().getByLabel("Сайт", { exact: true }).selectOption("chatgpt");
+    await expect(panel()).toContainText("Условия OpenAI запрещают");
+    await auto().check();
+    await question().fill("абвгд ежз\n\n".repeat(400));
+    const long = context.waitForEvent("page");
+    await question().press("Enter");
+    await expect(messages().nth(1)).toHaveText(/Знаков: 3200/, { timeout: 30_000 });
+    await expect((await long).locator("#file")).toBeEmpty();
+  } finally {
+    await context?.close();
+    await plain.close();
+    sites.closeAllConnections();
+    sites.close();
+    await daemon.stop();
+    rmSync(folder, { recursive: true, force: true });
+  }
+});

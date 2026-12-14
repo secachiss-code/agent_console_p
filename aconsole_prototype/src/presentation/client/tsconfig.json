@@ -14,5 +14,5 @@
     "lib": ["ES2022", "DOM"],
     "types": []
   },
-  "include": ["src", "vite.config.ts"]
+  "include": ["src", "companion"]
 }

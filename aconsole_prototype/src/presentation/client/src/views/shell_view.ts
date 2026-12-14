@@ -401,7 +401,12 @@ export class ShellView {
     if (panel === "terminal") {
       this.ensureTerminal(workspace);
     } else {
+      const kept = entry.view;
       this.ensurePanel(entry, workspace);
+      // A panel that comes back on screen may show what has changed since.
+      if (kept !== null && kept === entry.view && this.activePanelValue !== panel) {
+        (kept as { shown?: () => void }).shown?.();
+      }
     }
 
     const changed = this.activePanelValue !== panel;

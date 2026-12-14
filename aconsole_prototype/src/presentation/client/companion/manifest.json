@@ -1,0 +1,32 @@
+{
+  "manifest_version": 3,
+  "name": "AConsole",
+  "description": "Вставляет задачу AConsole на сайт и возвращает ответ в проект.",
+  "version": "0.0.0",
+  "version_name": "@BUILD@",
+  "permissions": ["storage", "scripting"],
+  "host_permissions": ["@ACONSOLE@/*", "@LOCALHOST@/*"],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [
+    {
+      "matches": ["@ACONSOLE@/*", "@LOCALHOST@/*"],
+      "js": ["bridge.js"],
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://gemini.google.com/*",
+        "https://kimi.com/*",
+        "https://www.kimi.com/*",
+        "https://perplexity.ai/*",
+        "https://www.perplexity.ai/*",
+        "https://chat.deepseek.com/*",
+        "https://chat.z.ai/*",
+        "https://chatgpt.com/*",
+        "https://claude.ai/*"
+      ],
+      "js": ["site.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

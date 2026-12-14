@@ -65,9 +65,11 @@ class RpcCatalog:
         "extension.uninstall",
         "extension.configure",
         "web.list",
-        "web.save",
+        "web.read",
+        "web.ask",
         "web.open",
         "web.import",
+        "web.keep",
         "web.verify",
         "web.delete",
     )

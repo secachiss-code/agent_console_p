@@ -1,0 +1,33 @@
+/** The few browser calls the companion uses. */
+interface ChromeSender { readonly tab?: { readonly id?: number; readonly index: number; readonly windowId: number }; readonly url?: string }
+interface ChromeArea {
+  get(key: string | null): Promise<Record<string, unknown>>;
+  set(items: Record<string, unknown>): Promise<void>;
+  remove(key: string): Promise<void>;
+}
+declare const chrome: {
+  readonly runtime: {
+    readonly id?: string;
+    getManifest(): {
+      readonly version_name: string;
+      readonly content_scripts: readonly { readonly matches: string[]; readonly js: string[] }[];
+    };
+    reload(): void;
+    sendMessage(message: unknown): Promise<unknown>;
+    readonly onMessage: {
+      addListener(listener: (message: unknown, sender: ChromeSender, reply: (value: unknown) => void) => boolean | void): void;
+      removeListener(listener: unknown): void;
+    };
+    readonly onInstalled: { addListener(listener: () => void): void };
+  };
+  readonly storage: { readonly local: ChromeArea; readonly session: ChromeArea };
+  readonly tabs: {
+    create(options: { url: string; active: boolean; index?: number; windowId?: number }): Promise<{ id?: number }>;
+    query(filter: { url: string[] }): Promise<{ id?: number }[]>;
+    get(tab: number): Promise<{ readonly active: boolean }>;
+    update(tab: number, change: { active?: boolean; url?: string }): Promise<unknown>;
+    sendMessage(tab: number, message: unknown): Promise<unknown>;
+    readonly onRemoved: { addListener(listener: (tab: number) => void): void };
+  };
+  readonly scripting: { executeScript(options: { target: { tabId: number }; files: string[] }): Promise<unknown> };
+};

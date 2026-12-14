@@ -47,7 +47,7 @@ if TYPE_CHECKING:
 
 _APP = Path(__file__).resolve().parents[2]
 _REPO = _APP.parent
-_HEAD_REVISION = "0015"
+_HEAD_REVISION = "0016"
 _OLD_REVISIONS = tuple(f"{number:04d}" for number in range(1, 15))
 _SETTINGS_KEY = "g2-settings-key"
 _SETTINGS_WRONG_KEY = "g2-settings-wrong-key"
@@ -967,6 +967,10 @@ def _seed_at_revision(connection: sqlite3.Connection, revision: str) -> None:
     elif revision == "0014":
         connection.execute(
             "UPDATE project_revision SET unfinished = 14").close()
+    elif revision == "0015":
+        connection.execute(
+            """INSERT INTO web_tasks (task_id, provider_id, mode_id, title, goal, prompt,
+            updated_at_epoch_ms) VALUES ('web_1', 'kimi', 'chat', 'T', 'Why', 'Why', 15)""").close()
     else:
         raise AssertionError(f"unexpected revision {revision}")
 
@@ -1069,6 +1073,9 @@ def _verify_seed(connection: sqlite3.Connection, revision: str) -> list[str]:
     elif revision == "0014":
         checks.append("project-revision")
         assert _int(_cell(connection, "SELECT unfinished FROM project_revision")) == 14
+    elif revision == "0015":
+        checks.append("web-question")
+        assert _cell(connection, "SELECT text FROM web_messages WHERE role = 'question'") == "Why"
     else:
         raise AssertionError(f"unexpected revision {revision}")
     checks.append("strict")

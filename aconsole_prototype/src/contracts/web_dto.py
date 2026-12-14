@@ -24,6 +24,8 @@ class WebProvider(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fiel
     url: str
     hosts: tuple[str, ...]
     """Where a saved link to a conversation may lead, subdomains included."""
+    terms: str = ""
+    """Why sending and taking the answer by itself needs a decision of a person here."""
     modes: tuple[WebMode, ...]
 
 
@@ -48,17 +50,26 @@ class WebSkill(msgspec.Struct, frozen=True, kw_only=True):
     body: str
 
 
-class WebSaveParams(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):
-    provider_id: str
-    mode_id: str
-    title: str
-    goal: str
-    skill_id: str = ""
+class WebAskParams(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):
+    """A question of a person: the first one starts a conversation, others continue it."""
+
+    text: str
     task_id: str | None = None
+    provider_id: str = ""
+    mode_id: str = ""
+    skill_id: str = ""
+    """The site, the mode and the skill are chosen with the first question only."""
 
 
 class WebTaskParams(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):
     task_id: str
+
+
+class WebKeepParams(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):
+    """Make a concept of one answer; a later one becomes its next revision."""
+
+    task_id: str
+    message_id: str
 
 
 class WebOpenParams(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):
@@ -66,6 +77,8 @@ class WebOpenParams(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fi
 
     task_id: str | None = None
     provider_id: str | None = None
+    companion: bool = False
+    """The companion has opened the site already: only note that the task was sent."""
 
 
 class WebSource(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):
@@ -76,6 +89,8 @@ class WebSource(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields
 class WebImportParams(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):
     task_id: str
     text: str
+    reply_id: str = ""
+    """Names the answer on the site: the same one again replaces its earlier text."""
     session_url: str = ""
     sources: tuple[WebSource, ...] = ()
     """Links of the copied page that its plain text does not contain."""
@@ -101,6 +116,8 @@ class WebModeView(msgspec.Struct, frozen=True, kw_only=True):
 class WebProviderView(msgspec.Struct, frozen=True, kw_only=True):
     id: str
     title: str
+    url: str
+    terms: str
     modes: tuple[WebModeView, ...]
 
 
@@ -112,21 +129,35 @@ class WebSkillView(msgspec.Struct, frozen=True, kw_only=True):
 
 
 class WebTaskView(msgspec.Struct, frozen=True, kw_only=True):
+    """One conversation with one site."""
+
     task_id: str
     provider_id: str
     mode_id: str
     skill_id: str
     skill_version: str
     title: str
-    goal: str
     prompt: str
-    """The exact text to send, fixed when the task was saved."""
+    """The exact text to send for the last question."""
     state: str
-    """``draft``, ``sent`` (the site was opened for it) or ``imported``."""
+    """``draft``, ``sent`` (the last question went to the site) or ``imported`` (answered)."""
     session_url: str
-    revision: int
-    """Saved revisions of the answer; the concept has the id of the task."""
     updated_at_ms: int
+
+
+class WebMessageView(msgspec.Struct, frozen=True, kw_only=True):
+    message_id: str
+    role: str
+    """``question`` or ``answer``."""
+    text: str
+    created_at_ms: int
+
+
+class WebCompanion(msgspec.Struct, frozen=True, kw_only=True):
+    """The browser extension of this build, ready to be installed from ``folder``."""
+
+    folder: str
+    version: str
 
 
 class WebState(msgspec.Struct, frozen=True, kw_only=True):
@@ -136,3 +167,6 @@ class WebState(msgspec.Struct, frozen=True, kw_only=True):
     obstacle: str
     """Why the browser cannot be started here, or an empty text."""
     selected: str | None = None
+    messages: tuple[WebMessageView, ...] = ()
+    """The conversation ``selected``, oldest first."""
+    companion: WebCompanion | None = None

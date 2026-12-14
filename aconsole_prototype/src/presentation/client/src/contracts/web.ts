@@ -12,6 +12,7 @@ export interface WebProvider {
   readonly title: string;
   readonly url: string;
   readonly hosts: readonly string[];
+  readonly terms?: string;
   readonly modes: readonly WebMode[];
 }
 
@@ -34,22 +35,27 @@ export interface WebSkill {
   readonly body: string;
 }
 
-export interface WebSaveParams {
-  readonly provider_id: string;
-  readonly mode_id: string;
-  readonly title: string;
-  readonly goal: string;
-  readonly skill_id?: string;
+export interface WebAskParams {
+  readonly text: string;
   readonly task_id?: string | null;
+  readonly provider_id?: string;
+  readonly mode_id?: string;
+  readonly skill_id?: string;
 }
 
 export interface WebTaskParams {
   readonly task_id: string;
 }
 
+export interface WebKeepParams {
+  readonly task_id: string;
+  readonly message_id: string;
+}
+
 export interface WebOpenParams {
   readonly task_id?: string | null;
   readonly provider_id?: string | null;
+  readonly companion?: boolean;
 }
 
 export interface WebSource {
@@ -60,6 +66,7 @@ export interface WebSource {
 export interface WebImportParams {
   readonly task_id: string;
   readonly text: string;
+  readonly reply_id?: string;
   readonly session_url?: string;
   readonly sources?: readonly WebSource[];
 }
@@ -82,6 +89,8 @@ export interface WebModeView {
 export interface WebProviderView {
   readonly id: string;
   readonly title: string;
+  readonly url: string;
+  readonly terms: string;
   readonly modes: readonly WebModeView[];
 }
 
@@ -99,12 +108,22 @@ export interface WebTaskView {
   readonly skill_id: string;
   readonly skill_version: string;
   readonly title: string;
-  readonly goal: string;
   readonly prompt: string;
   readonly state: string;
   readonly session_url: string;
-  readonly revision: number;
   readonly updated_at_ms: number;
+}
+
+export interface WebMessageView {
+  readonly message_id: string;
+  readonly role: string;
+  readonly text: string;
+  readonly created_at_ms: number;
+}
+
+export interface WebCompanion {
+  readonly folder: string;
+  readonly version: string;
 }
 
 export interface WebState {
@@ -113,4 +132,6 @@ export interface WebState {
   readonly tasks: readonly WebTaskView[];
   readonly obstacle: string;
   readonly selected?: string | null;
+  readonly messages?: readonly WebMessageView[];
+  readonly companion?: WebCompanion | null;
 }

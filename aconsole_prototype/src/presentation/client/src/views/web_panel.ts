@@ -1,22 +1,34 @@
 import type {
-  WebModeView, WebProviderView, WebSaveParams, WebSource, WebState, WebTaskView,
+  WebMessageView, WebModeView, WebProviderView, WebSource, WebState, WebTaskView,
 } from "../contracts/web";
+import type { JobState } from "../../companion/messages";
+import { tooLarge, type CompanionLink } from "../store/companion_link";
 import { messageOf } from "../store/project_state_follower";
 import type { JsonValue, WsClient } from "../transport/ws_client";
+import { renderSafeMarkdown } from "./concept_view";
+import type { WorkspaceKey } from "./shell_view";
 
-/** One command is one WebSocket message of at most 256 KiB, its envelope included. */
-const MAX_COMMAND_BYTES = 250_000;
 const STATES: Readonly<Record<string, string>> = {
-  draft: "черновик", sent: "ждёт ответа", imported: "ответ сохранён",
+  draft: "не отправлено", sent: "ждёт ответа", imported: "",
+};
+/** What the companion sees in the tab of a conversation, until the answer is here. */
+const ON_SITE: Readonly<Partial<Record<JobState, string>>> = {
+  waiting: "открываю сайт…", blocked: "текст не вставлен: посмотрите вкладку сайта",
+  inserted: "вопрос на сайте, жду ответ…", answering: "сайт отвечает…",
+  ready: "ответ готов: нажмите «Забрать ответ» на сайте", taken: "забираю ответ…",
+  refused: "ответ не сохранён", closed: "вкладка сайта закрыта до ответа",
 };
 
-interface Form {
+type Method = "web.list" | "web.read" | "web.ask" | "web.open" | "web.import" | "web.keep" |
+  "web.verify" | "web.delete";
+
+/** What was typed and not sent, and the conversation on screen: both survive a rebuild. */
+interface Draft {
   readonly task: string | null;
   readonly provider: string;
   readonly mode: string;
   readonly skill: string;
-  readonly title: string;
-  readonly goal: string;
+  readonly text: string;
 }
 
 /** Links of copied HTML: the plain text of a page has their captions without addresses. */
@@ -37,121 +49,166 @@ export function modeNote(mode: WebModeView): string {
   return mode.documented ? "в документации" : "проверить в аккаунте";
 }
 
-/** Project → Web: prepare a task, hand it to a site, keep the answer as a concept. */
+/** Project → Web: conversations with the sites on which a person has accounts. */
 export class WebPanel {
   private readonly doc: Document;
   private readonly note: HTMLElement;
   private readonly sites: HTMLElement;
   private readonly tasks: HTMLElement;
+  private readonly install: HTMLDetailsElement;
+  private readonly head: HTMLElement;
+  private readonly choices: HTMLElement;
   private readonly provider: HTMLSelectElement;
   private readonly mode: HTMLSelectElement;
   private readonly skill: HTMLSelectElement;
-  private readonly title: HTMLInputElement;
-  private readonly goal: HTMLTextAreaElement;
   private readonly hint: HTMLElement;
-  private readonly preview: HTMLDetailsElement;
-  private readonly prompt: HTMLTextAreaElement;
-  private readonly answerBox: HTMLElement;
-  private readonly saved: HTMLElement;
-  private readonly link: HTMLInputElement;
+  private readonly chat: HTMLElement;
+  private readonly live: HTMLElement;
+  private readonly again: HTMLButtonElement;
+  private readonly input: HTMLTextAreaElement;
+  private readonly autoSend: HTMLInputElement;
+  private readonly autoRow: HTMLElement;
+  private readonly terms: HTMLElement;
+  private readonly submit: HTMLButtonElement;
+  private readonly manual: HTMLDetailsElement;
   private readonly answer: HTMLTextAreaElement;
+  private readonly link: HTMLInputElement;
   private readonly remove: HTMLButtonElement;
   private readonly actions: readonly HTMLButtonElement[];
+  private readonly unsubscribe: () => void;
   private readonly key: string;
   private links: WebSource[] = [];
   private state: WebState | null = null;
+  private messages: readonly WebMessageView[] = [];
   private current: string | null = null;
+  private drawn = "";
+  private received = 0;
   private disposed = false;
 
-  constructor(host: HTMLElement, private readonly client: WsClient, project: string) {
+  constructor(host: HTMLElement, private readonly client: WsClient, scope: WorkspaceKey,
+    private readonly companion: CompanionLink | null = null) {
     this.doc = host.ownerDocument;
-    this.key = `aconsole.web.${project}`;
+    this.key = `aconsole.web.${scope.projectId}`;
     const root = this.el("div", "web-panel");
     this.note = this.el("p", "web-note");
     this.note.setAttribute("role", "status");
+    this.install = this.el("details", "web-sites web-install");
     const accounts = this.el("details", "web-sites");
     this.sites = this.el("ul");
     accounts.append(this.text("summary", "Сайты и режимы в ваших аккаунтах"),
-      this.text("p", "Сайты открываются вкладками в отдельном профиле браузера: войдите один раз, " +
+      this.text("p", "Сайты открываются в отдельном профиле браузера: войдите один раз, " +
         "входы сохранятся. Отметьте, какие режимы действительно есть.", "settings-hint"),
       this.button("Открыть AConsole в этом браузере", () => { void this.run(() =>
         this.send("web.open", {})); }), this.sites);
 
     const list = this.el("div", "web-list");
     this.tasks = this.el("ul");
-    list.append(this.button("+ Новая задача", () => { this.choose(null); this.goal.focus(); }), this.tasks);
+    list.append(this.button("+ Новый диалог", () => {
+      void this.run(() => this.choose(null));
+      this.input.focus();
+    }), this.tasks);
 
-    const form = this.el("form", "web-form");
-    form.addEventListener("submit", (event) => { event.preventDefault(); });
+    this.head = this.el("div", "web-head");
     this.provider = this.el("select");
     this.mode = this.el("select");
     this.skill = this.el("select");
-    this.title = this.el("input");
-    this.title.maxLength = 200;
-    this.title.placeholder = "По первым словам задачи";
-    this.goal = this.el("textarea");
-    this.goal.rows = 6;
-    this.goal.placeholder = "Что нужно узнать или сделать и что важно учесть";
     this.hint = this.el("p", "settings-hint");
-    this.provider.addEventListener("change", () => { this.modes(); });
-    this.mode.addEventListener("change", () => { this.showHint(); });
-    form.addEventListener("input", () => { this.keep(); });
-    form.addEventListener("change", () => { this.keep(); });
-    const save = this.button("Сохранить", () => { void this.run(() => this.save()); });
-    const go = this.button("Скопировать и открыть сайт", () => { void this.run(() => this.hand()); });
-    go.className = "web-primary";
-    this.remove = this.button("Удалить", () => { this.askRemove(); });
-    const buttons = this.el("div", "extension-actions");
-    buttons.append(go, save, this.remove);
-    this.prompt = this.el("textarea");
-    this.prompt.readOnly = true;
-    this.prompt.rows = 10;
-    this.prompt.setAttribute("aria-label", "Текст для отправки");
-    this.preview = this.el("details");
-    this.preview.append(this.text("summary", "Текст, который будет отправлен"), this.prompt);
-    const choices = this.el("div", "web-choices");
-    choices.append(this.field("Сайт", this.provider), this.field("Режим", this.mode),
+    this.choices = this.el("div", "web-choices");
+    this.choices.append(this.field("Сайт", this.provider), this.field("Режим", this.mode),
       this.field("Скилл", this.skill));
-    form.append(choices, this.hint, this.field("Название", this.title),
-      this.field("Задача", this.goal), buttons, this.preview);
+    this.provider.addEventListener("change", () => { this.modes(); this.render(); });
+    this.mode.addEventListener("change", () => { this.render(); });
+    this.remove = this.button("Удалить диалог", () => { this.askRemove(); });
 
-    this.answerBox = this.el("section", "web-answer");
-    this.saved = this.el("p", "settings-hint");
+    this.chat = this.el("div", "web-chat");
+    this.chat.setAttribute("role", "log");
+    this.chat.setAttribute("aria-label", "Диалог");
+    this.live = this.el("span");
+    this.again = this.button("Отправить ещё раз", () => { void this.run(() => this.deliver()); });
+    const line = this.el("p", "web-live");
+    line.append(this.live, this.again);
+
+    const form = this.el("form", "web-form");
+    form.addEventListener("submit", (event) => { event.preventDefault(); void this.run(() => this.ask()); });
+    this.input = this.el("textarea");
+    this.input.rows = 3;
+    this.input.setAttribute("aria-label", "Вопрос");
+    this.input.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+      event.preventDefault();
+      form.requestSubmit();
+    });
+    this.autoSend = this.el("input");
+    this.autoSend.type = "checkbox";
+    this.autoSend.addEventListener("change", () => {
+      localStorage.setItem(`aconsole.web.send.${this.siteId()}`, String(this.autoSend.checked));
+    });
+    this.autoRow = this.field("Отправлять и забирать ответ автоматически", this.autoSend);
+    this.autoRow.className = "web-auto";
+    this.terms = this.el("p", "settings-hint");
+    this.submit = this.text("button", "Отправить", "web-primary");
+    this.submit.type = "submit";
+    const buttons = this.el("div", "extension-actions");
+    buttons.append(this.submit, this.autoRow);
+    form.append(this.input, buttons, this.terms);
+    root.addEventListener("input", () => { this.keepDraft(); });
+    root.addEventListener("change", () => { this.keepDraft(); });
+
     this.answer = this.el("textarea");
-    this.answer.rows = 8;
-    this.answer.placeholder = "Вставьте сюда скопированный ответ или отчёт";
+    this.answer.rows = 5;
     this.answer.addEventListener("paste", (event) => {
       this.links.push(...linksOf(event.clipboardData?.getData("text/html") ?? ""));
     });
     this.link = this.el("input");
     this.link.type = "url";
     this.link.placeholder = "https://… (необязательно)";
-    const keepAnswer = this.button("Сохранить ответ в проект", () => {
-      void this.run(() => this.import());
-    });
-    this.answerBox.append(this.text("h3", "Ответ"), this.saved, this.field("Текст ответа", this.answer),
-      this.field("Ссылка на диалог", this.link), keepAnswer);
-    this.actions = [save, go, keepAnswer];
+    const add = this.button("Добавить ответ", () => { void this.run(() => this.import()); });
+    this.manual = this.el("details", "web-manual");
+    this.manual.append(this.text("summary", "Вставить ответ вручную"), this.field("Текст ответа", this.answer),
+      this.field("Ссылка на диалог", this.link), add);
+    this.actions = [this.submit, this.again, add];
 
     const work = this.el("div", "web-work");
-    work.append(form, this.answerBox);
+    work.append(this.head, this.choices, this.hint, this.chat, line, form, this.manual);
     const body = this.el("div", "web-body");
     body.append(list, work);
-    root.append(accounts, this.note, body);
+    root.append(this.install, accounts, this.note, body);
     host.append(root);
-    void this.run(() => this.send("web.list", {}));
+    this.received = this.companion?.received ?? 0;
+    this.unsubscribe = this.companion?.subscribe(() => { this.follow(); }) ?? (() => {});
+    void this.run(() => this.start());
   }
 
   dispose(): void {
     this.disposed = true;
+    this.unsubscribe();
+  }
+
+  private async start(): Promise<void> {
+    await this.send("web.list", {});
+    if (this.disposed || this.state === null) return;
+    this.options(this.provider, this.state.providers.map((item) => [item.id, item.title]));
+    this.options(this.skill, [["", "Без скилла"],
+      ...this.state.skills.map((item): [string, string] => [item.id, item.title])]);
+    const draft = this.draft();
+    if (draft !== null) this.provider.value = draft.provider;
+    if (this.provider.selectedIndex < 0) this.provider.selectedIndex = 0;
+    this.modes(draft?.mode);
+    this.skill.value = draft?.skill ?? "";
+    if (this.skill.selectedIndex < 0) this.skill.selectedIndex = 0;
+    this.input.value = draft?.text ?? "";
+    this.companion?.hello(this.state.companion?.version);
+    const wanted = draft === null ? this.state.tasks[0]?.task_id : draft.task;
+    await this.choose(this.state.tasks.some((item) => item.task_id === wanted) ? wanted ?? null : null);
   }
 
   /** One command at a time; its failure is shown and nothing typed is lost. */
-  private async run(act: () => Promise<string | void>): Promise<void> {
+  private async run(act: () => Promise<unknown>): Promise<void> {
     for (const button of this.actions) button.disabled = true;
     this.say("");
     try {
-      this.say(await act() ?? "");
+      const done = await act();
+      this.say(typeof done === "string" ? done : "");
     } catch (error) {
       this.say(messageOf(error), true);
     } finally {
@@ -159,73 +216,149 @@ export class WebPanel {
     }
   }
 
-  private async send(
-    method: "web.list" | "web.save" | "web.open" | "web.import" | "web.verify" | "web.delete",
-    params: Readonly<Record<string, JsonValue>>,
-  ): Promise<void> {
+  private async send(method: Method, params: Readonly<Record<string, JsonValue>>): Promise<WebState> {
     const state = await this.client.request(method, params) as WebState;
-    if (this.disposed) return;
-    const first = this.state === null;
-    this.state = state;
-    if (first) {
-      const draft = this.kept();
-      this.options(this.provider, state.providers.map((item) => [item.id, item.title]));
-      this.options(this.skill, [["", "Без скилла"],
-        ...state.skills.map((item): [string, string] => [item.id, item.title])]);
-      this.choose(draft?.task ?? null, draft);
-    }
+    if (this.disposed) return state;
+    // Only the list names the companion; other answers leave it as it was.
+    this.state = { ...state, companion: state.companion ?? this.state?.companion };
+    if (state.selected != null && state.selected === this.current) this.messages = state.messages ?? [];
     this.render();
+    return state;
   }
 
-  private async save(): Promise<string> {
-    const params: WebSaveParams = {
-      provider_id: this.provider.value, mode_id: this.mode.value, skill_id: this.skill.value,
-      title: this.title.value, goal: this.goal.value, task_id: this.current,
-    };
-    await this.send("web.save", { ...params });
-    sessionStorage.removeItem(this.key);
-    this.choose(this.state?.selected ?? null);
-    return "Задача сохранена.";
-  }
-
-  /** The text is copied before the browser takes the focus from this page. */
-  private async hand(): Promise<string> {
-    if (this.changed()) await this.save();
-    const task = this.task();
-    if (task === undefined) return "";
-    try {
-      await navigator.clipboard.writeText(task.prompt);
-    } catch {
-      this.preview.open = true;
-      this.prompt.select();
-      throw new Error("Браузер не дал скопировать текст. Он выделен ниже: скопируйте его сами.");
+  private async choose(id: string | null): Promise<void> {
+    if (this.current !== id) {
+      this.answer.value = this.link.value = "";
+      this.links = [];
+      this.messages = [];
     }
-    await this.send("web.open", { task_id: task.task_id });
-    return "Текст скопирован, сайт открыт. Вставьте текст, выберите режим и отправьте. " +
-      "Если сайт недоступен или лимит исчерпан, задача останется здесь.";
+    this.current = id;
+    this.remove.dataset.sure = "false";
+    this.remove.textContent = "Удалить диалог";
+    this.keepDraft();
+    this.render();
+    if (id !== null) await this.send("web.read", { task_id: id });
+  }
+
+  /** The question joins the conversation first, so nothing is lost when the site is not reached. */
+  private async ask(): Promise<string> {
+    const text = this.input.value;
+    if (text.trim() === "") {
+      this.input.focus();
+      return "";
+    }
+    const state = await this.send("web.ask", this.current !== null ? { text, task_id: this.current } : {
+      text, provider_id: this.provider.value, mode_id: this.mode.value, skill_id: this.skill.value,
+    });
+    if (this.input.value === text) this.input.value = "";
+    this.current = state.selected ?? null;
+    this.messages = state.messages ?? [];
+    this.keepDraft();
+    this.render();
+    return this.deliver();
+  }
+
+  /** Take the last question to the site: by the companion, or by the clipboard without it. */
+  private async deliver(): Promise<string> {
+    const task = this.task();
+    const site = this.site(task?.provider_id ?? "");
+    if (task === undefined || site === undefined) return "";
+    if (this.companion === null || this.companion.version === null) {
+      try {
+        await navigator.clipboard.writeText(task.prompt);
+      } catch {
+        throw new Error("Браузер не дал скопировать вопрос. Разрешите доступ к буферу обмена и отправьте ещё раз.");
+      }
+      await this.send("web.open", { task_id: task.task_id });
+      return "Вопрос скопирован, сайт открыт. Вставьте его там, а ответ добавьте ниже.";
+    }
+    const send = this.autoSend.checked && this.usual(task);
+    await this.companion.send({
+      task: task.task_id, provider: site.id, url: task.session_url || site.url,
+      resumed: task.session_url !== "", prompt: task.prompt, auto: this.autoSend.checked, send,
+      mode: site.modes.find((item) => item.id === task.mode_id)?.title ?? task.mode_id,
+    });
+    await this.send("web.open", { task_id: task.task_id, companion: true });
+    return send ? "" : `Вопрос вставлен на ${site.title}. Проверьте режим и отправьте его там.`;
+  }
+
+  /** Other modes are switched on at the site, so the first question waits for a person. */
+  private usual(task: WebTaskView | undefined): boolean {
+    if (task !== undefined && task.session_url !== "") return true;
+    return this.site(this.siteId())?.modes[0]?.id === (task?.mode_id ?? this.mode.value);
+  }
+
+  /** The companion has news; a saved answer is read from the project. */
+  private follow(): void {
+    this.render();
+    const received = this.companion?.received ?? 0;
+    if (received === this.received) return;
+    this.received = received;
+    void (this.current === null ? this.send("web.list", {})
+      : this.send("web.read", { task_id: this.current })).catch((error: unknown) => {
+      this.say(messageOf(error), true);
+    });
+  }
+
+  private guide(state: WebState): void {
+    const version = this.companion?.version ?? null;
+    const ready = state.companion ?? null;
+    this.install.hidden = this.companion === null || (ready === null && version === null);
+    const key = `${version}|${ready?.version}`;
+    if (this.install.dataset.key === key) return;
+    this.install.dataset.key = key;
+    const fresh = ready === null || version === ready.version;
+    const title = version === null ? "Расширение для вставки и возврата ответа: не подключено"
+      : fresh ? "Расширение подключено" : "Расширение подключено, есть обновление";
+    const body: HTMLElement[] = [];
+    if (version !== null) {
+      body.push(this.text("p", fresh ? "Текст вставляется на сайт сам, ответ возвращается сюда."
+        : "Обновится само, когда вы закроете вкладки сайтов и перезагрузите эту страницу.", "settings-hint"));
+    } else if (ready !== null) {
+      const steps = this.el("ol");
+      for (const step of ["Откройте AConsole в браузере с вашими аккаунтами: кнопка есть ниже.",
+        "В новой вкладке введите chrome://extensions и включите «Режим разработчика».",
+        "Нажмите «Загрузить распакованное расширение». Папка скрытая: в окне выбора нажмите Ctrl+L и вставьте путь."]) {
+        steps.append(this.text("li", step));
+      }
+      const folder = this.el("input");
+      folder.readOnly = true;
+      folder.value = ready.folder;
+      folder.addEventListener("focus", () => { folder.select(); });
+      body.push(this.text("p", "Ставится один раз. Доступ только к сайтам из списка ниже и к этой странице AConsole.",
+        "settings-hint"), steps,
+        this.field("Папка расширения", folder), this.button("Скопировать путь", () => {
+          void this.run(async () => {
+            folder.select();
+            await navigator.clipboard.writeText(folder.value);
+            return "Путь скопирован.";
+          });
+        }));
+    }
+    this.install.replaceChildren(this.text("summary", title), ...body);
   }
 
   private async import(): Promise<string> {
     const task = this.task();
     if (task === undefined) return "";
-    const text = this.answer.value;
     const params = {
-      task_id: task.task_id, text, session_url: this.link.value.trim(),
+      task_id: task.task_id, text: this.answer.value, session_url: this.link.value.trim(),
       sources: this.links.slice(0, 1000).map((item) => ({ url: item.url, title: item.title ?? "" })),
     };
-    if (new TextEncoder().encode(JSON.stringify(params)).length > MAX_COMMAND_BYTES) {
-      throw new Error("Ответ слишком большой для вставки: предел около 240 КБ. Сохраните его частями.");
+    if (tooLarge(params)) {
+      throw new Error("Ответ слишком большой для вставки: предел около 240 КБ. Добавьте его частями.");
     }
     await this.send("web.import", params);
-    this.clearAnswer();
-    this.choose(task.task_id);
-    return "Ответ сохранён в проект. Он доступен в панели «Concepts».";
+    this.answer.value = this.link.value = "";
+    this.links = [];
+    return "Ответ добавлен в диалог.";
   }
 
-  private clearAnswer(): void {
-    this.answer.value = "";
-    this.link.value = "";
-    this.links = [];
+  private async keep(message: WebMessageView): Promise<string> {
+    const task = this.task();
+    if (task === undefined) return "";
+    await this.send("web.keep", { task_id: task.task_id, message_id: message.message_id });
+    return `Сохранено в «Concepts»: «${task.title} · ${this.site(task.provider_id)?.title ?? ""}».`;
   }
 
   private askRemove(): void {
@@ -238,53 +371,99 @@ export class WebPanel {
     }
     void this.run(async () => {
       await this.send("web.delete", { task_id: task.task_id });
-      sessionStorage.removeItem(this.key);
-      this.choose(null);
-      return "Задача удалена. Сохранённые ответы остались в «Concepts».";
+      await this.choose(null);
+      return "Диалог удалён. Концепты из него и диалог на сайте остались.";
     });
-  }
-
-  private choose(id: string | null, draft: Form | null = null): void {
-    const task = this.state?.tasks.find((item) => item.task_id === id);
-    if (this.current !== (task?.task_id ?? null)) this.clearAnswer();
-    this.current = task?.task_id ?? null;
-    this.provider.value = draft?.provider ?? task?.provider_id ?? (this.provider.value || "gemini");
-    if (this.provider.selectedIndex < 0) this.provider.selectedIndex = 0;
-    this.modes(draft?.mode ?? task?.mode_id);
-    this.skill.value = draft?.skill ?? task?.skill_id ?? "";
-    if (this.skill.selectedIndex < 0) this.skill.selectedIndex = 0;
-    this.title.value = draft?.title ?? task?.title ?? "";
-    this.goal.value = draft?.goal ?? task?.goal ?? "";
-    if (this.link.value === "") this.link.value = task?.session_url ?? "";
-    this.remove.dataset.sure = "false";
-    this.remove.textContent = "Удалить";
-    if (draft === null) sessionStorage.removeItem(this.key);
-    this.render();
   }
 
   private render(): void {
     const state = this.state;
-    if (state === null) return;
+    if (state === null || this.disposed) return;
     const task = this.task();
+    const site = this.site(this.siteId());
     this.tasks.replaceChildren(...state.tasks.map((item) => {
       const row = this.el("li");
-      const button = this.button("", () => { this.choose(item.task_id); });
+      const button = this.button("", () => { void this.run(() => this.choose(item.task_id)); });
       button.setAttribute("aria-pressed", String(item.task_id === this.current));
+      const status = this.progress(item) || new Date(item.updated_at_ms).toLocaleString("ru",
+        { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
       button.append(this.text("strong", item.title),
-        this.text("small", `${this.site(item.provider_id)?.title ?? item.provider_id} · ` +
-          (STATES[item.state] ?? item.state)));
+        this.text("small", `${this.site(item.provider_id)?.title ?? item.provider_id} · ${status}`));
       row.append(button);
       return row;
     }));
     this.sites.replaceChildren(...state.providers.map((item) => this.account(item, state)));
-    this.remove.hidden = task === undefined;
-    this.preview.hidden = task === undefined;
-    this.prompt.value = task?.prompt ?? "";
-    this.answerBox.hidden = task === undefined;
-    this.saved.textContent = task && task.revision > 0
-      ? `Сохранено ответов: ${task.revision}. Новый текст станет следующей ревизией.`
-      : "Скопируйте ответ на сайте и вставьте сюда. Ссылки из текста сохранятся как источники.";
-    if (state.obstacle && this.note.textContent === "") this.say(`${state.obstacle}.`, true);
+    this.guide(state);
+
+    const connected = this.companion?.version != null;
+    this.choices.hidden = task !== undefined;
+    this.hint.hidden = task !== undefined;
+    this.hint.textContent = site?.modes.find((item) => item.id === this.mode.value)?.hint ?? "";
+    this.head.hidden = task === undefined;
+    if (task !== undefined && this.head.dataset.task !== `${task.task_id}${task.session_url}`) {
+      this.head.dataset.task = `${task.task_id}${task.session_url}`;
+      const mode = site?.modes.find((item) => item.id === task.mode_id)?.title ?? task.mode_id;
+      const open = this.el("a");
+      open.href = task.session_url;
+      open.target = "_blank";
+      open.rel = "noopener noreferrer";
+      open.textContent = "Открыть на сайте";
+      open.hidden = task.session_url === "";
+      this.head.replaceChildren(this.text("strong", `${site?.title ?? task.provider_id} · ${mode}`),
+        open, this.remove);
+    }
+    this.conversation();
+    this.live.textContent = task === undefined ? "" : this.progress(task);
+    const onSite = this.companion?.states.get(task?.task_id ?? "");
+    this.again.hidden = task === undefined || task.state === "imported" ||
+      (onSite !== undefined && !["blocked", "refused", "closed"].includes(onSite));
+    this.input.placeholder = task === undefined
+      ? "Спросите что-нибудь. Enter — отправить, Shift+Enter — новая строка"
+      : "Продолжите диалог. Enter — отправить, Shift+Enter — новая строка";
+    this.submit.textContent = connected ? `Отправить в ${site?.title ?? ""}` : "Скопировать и открыть сайт";
+    this.autoRow.hidden = this.terms.hidden = !connected;
+    const chosen = localStorage.getItem(`aconsole.web.send.${this.siteId()}`);
+    this.autoSend.checked = chosen === null ? site?.terms === "" : chosen === "true";
+    this.terms.textContent = [site?.terms ?? "", this.usual(task) ? ""
+      : "Этот режим включается на сайте: первый вопрос отправьте там сами."].filter(Boolean).join(" ");
+    this.manual.hidden = task === undefined;
+    if (state.obstacle && !connected && this.note.textContent === "") this.say(`${state.obstacle}.`, true);
+  }
+
+  /** Redrawn only when it has changed: a person may be reading or copying it. */
+  private conversation(): void {
+    const key = [this.current, ...this.messages.map((item) => `${item.message_id}:${item.text.length}`)].join();
+    if (key === this.drawn) return;
+    this.drawn = key;
+    this.chat.hidden = this.messages.length === 0;
+    this.chat.replaceChildren(...this.messages.map((item) => {
+      const box = this.el("article", "web-message");
+      box.dataset.role = item.role;
+      const text = this.el("div", "web-message-text");
+      if (item.role === "question") {
+        text.textContent = item.text;
+        box.append(text);
+        return box;
+      }
+      renderSafeMarkdown(item.text, text);
+      const tools = this.el("div", "web-message-tools");
+      tools.append(this.button("Скопировать", () => {
+        void this.run(async () => { await navigator.clipboard.writeText(item.text); return "Ответ скопирован."; });
+      }), this.button("Сохранить как концепт", () => { void this.run(() => this.keep(item)); }));
+      box.append(text, tools);
+      return box;
+    }));
+    // Show the beginning of a new answer under its question.
+    const last = this.chat.querySelector<HTMLElement>(".web-message[data-role='question']:nth-last-child(-n+2)")
+      ?? this.chat.lastElementChild as HTMLElement | null;
+    if (last) this.chat.scrollTop = last.offsetTop - this.chat.offsetTop;
+  }
+
+  private progress(task: WebTaskView): string {
+    const live = this.companion?.states.get(task.task_id);
+    const error = this.companion?.errors.get(task.task_id);
+    const text = (live && ON_SITE[live]) ?? STATES[task.state] ?? task.state;
+    return error ? `${text}: ${error}` : text;
   }
 
   private account(provider: WebProviderView, state: WebState): HTMLElement {
@@ -323,33 +502,19 @@ export class WebPanel {
     this.options(this.mode, modes.map((item) => [item.id, `${item.title} — ${modeNote(item)}`]));
     const usable = modes.find((item) => item.available !== false) ?? modes[0];
     this.mode.value = modes.some((item) => item.id === chosen) ? chosen ?? "" : usable?.id ?? "";
-    this.showHint();
   }
 
-  private showHint(): void {
-    this.hint.textContent = this.site(this.provider.value)?.modes
-      .find((item) => item.id === this.mode.value)?.hint ?? "";
-  }
-
-  private changed(): boolean {
-    const task = this.task();
-    return task === undefined || task.provider_id !== this.provider.value ||
-      task.mode_id !== this.mode.value || task.skill_id !== this.skill.value ||
-      task.title !== this.title.value.trim() || task.goal !== this.goal.value.trim();
-  }
-
-  /** Another session rebuilds the panel; what was typed comes back with it. */
-  private keep(): void {
-    const form: Form = {
+  private keepDraft(): void {
+    const draft: Draft = {
       task: this.current, provider: this.provider.value, mode: this.mode.value,
-      skill: this.skill.value, title: this.title.value, goal: this.goal.value,
+      skill: this.skill.value, text: this.input.value,
     };
-    sessionStorage.setItem(this.key, JSON.stringify(form));
+    sessionStorage.setItem(this.key, JSON.stringify(draft));
   }
 
-  private kept(): Form | null {
+  private draft(): Draft | null {
     try {
-      return JSON.parse(sessionStorage.getItem(this.key) ?? "null") as Form | null;
+      return JSON.parse(sessionStorage.getItem(this.key) ?? "null") as Draft | null;
     } catch {
       return null;
     }
@@ -357,6 +522,11 @@ export class WebPanel {
 
   private task(): WebTaskView | undefined {
     return this.state?.tasks.find((item) => item.task_id === this.current);
+  }
+
+  /** The site of the conversation on screen, or the one chosen for a new one. */
+  private siteId(): string {
+    return this.task()?.provider_id ?? this.provider.value;
   }
 
   private site(id: string): WebProviderView | undefined {

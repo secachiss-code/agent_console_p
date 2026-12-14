@@ -55,7 +55,8 @@ _PTY_METHODS = (
     "analysis.status", "analysis.findings", "analysis.runs", "analysis.fileContext",
     "analysis.run", "analysis.resetBaseline", "extension.list", "extension.refresh",
     "extension.install", "extension.uninstall", "extension.configure",
-    "web.list", "web.save", "web.open", "web.import", "web.verify", "web.delete",
+    "web.list", "web.read", "web.ask", "web.open", "web.import", "web.keep", "web.verify",
+    "web.delete",
 )
 
 _SNAPSHOTS: tuple[tuple[str, dict[str, object]], ...] = (

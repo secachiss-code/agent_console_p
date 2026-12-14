@@ -19,6 +19,7 @@ from bootstrap.browser_web_rpc import WebRpc
 from contracts import web_dto as dto
 from core.errors.aconsole_error import AconsoleError
 from infrastructure.persistence.project_state_location import project_state_path
+from infrastructure.web.companion_folder import CompanionFolder
 
 pytestmark = pytest.mark.thread_unsafe
 
@@ -35,14 +36,13 @@ class _Browser:
         self.opened.append(url)
 
 
-def _save(task: str | None = None, goal: str = "Выбрать базу", **other: str) -> dto.WebSaveParams:
-    return dto.WebSaveParams(
-        task_id=task, goal=goal, title=other.get("title", ""),
-        provider_id=other.get("provider", "kimi"), mode_id=other.get("mode", "chat"),
-        skill_id=other.get("skill", "tech-overview"))
+def _ask(text: str = "Выбрать базу", task: str | None = None, **other: str) -> dto.WebAskParams:
+    return dto.WebAskParams(
+        task_id=task, text=text, provider_id=other.get("provider", "kimi"),
+        mode_id=other.get("mode", "chat"), skill_id=other.get("skill", "tech-overview"))
 
 
-def test_task_goes_to_the_site_and_its_answer_becomes_a_draft_concept(tmp_path: Path) -> None:
+def test_conversation_goes_on_and_a_chosen_answer_becomes_a_concept(tmp_path: Path) -> None:
     async def scenario() -> str:
         async with WorkspaceRig(tmp_path) as rig:
             config = AppConfig(settings_path=tmp_path / "data" / "settings.db")
@@ -51,34 +51,49 @@ def test_task_goes_to_the_site_and_its_answer_becomes_a_draft_concept(tmp_path: 
             entry = await projects.open(rig.root)
             who = Principal(rig.project, "local", epoch=entry.epoch)
             browser = _Browser()
-            web = WebRpc(projects, rig.settings, browser, lambda: "http://127.0.0.1:1")
+            web = WebRpc(projects, rig.settings, browser, lambda: "http://127.0.0.1:1",
+                         CompanionFolder(None))
 
-            saved = await web.save(who, _save())
-            ident = saved.selected
-            assert ident is not None and saved.tasks[0].state == "draft"
-            assert saved.tasks[0].title == "Выбрать базу"
-            assert saved.tasks[0].prompt.endswith("Выбрать базу")
-            sent = await web.open(who, dto.WebOpenParams(task_id=ident))
-            assert sent.tasks[0].state == "sent" and browser.opened == ["https://www.kimi.com/"]
+            state = await web.ask(who, _ask())
+            ident = state.selected
+            assert ident is not None and state.tasks[0].state == "draft"
+            # A question that never reached the site gives way to the next one.
+            state = await web.ask(who, _ask("Какую базу?", ident))
+            assert _talk(state) == [("question", "Какую базу?")]
+            assert state.tasks[0].prompt.startswith("# Обзор технологии")
+            assert state.tasks[0].prompt.endswith("Какую базу?")
+            noted = await web.open(who, dto.WebOpenParams(task_id=ident, companion=True))
+            assert noted.tasks[0].state == "sent" and browser.opened == []
 
             with pytest.raises(AconsoleError, match="сайт этой платформы"):
                 _ = await web.import_answer(who, dto.WebImportParams(
                     task_id=ident, text="Ответ", session_url="https://evil.dev/"))
-            answer = dto.WebImportParams(
-                task_id=ident, text="# Вывод\n\nБрать [SQLite](https://sqlite.org/).\n",
-                session_url="https://www.kimi.com/chat/7",
-                sources=(dto.WebSource(url="https://duckdb.org/", title="DuckDB"),))
-            for _ in range(2):
-                done = await web.import_answer(who, answer)
-                assert (done.tasks[0].state, done.tasks[0].revision) == ("imported", 1)
-            _ = await web.open(who, dto.WebOpenParams(task_id=ident))
-            assert browser.opened[-1] == "https://www.kimi.com/chat/7"
-            more = await web.import_answer(who, dto.WebImportParams(task_id=ident, text="Иначе"))
-            assert more.tasks[0].revision == 2
+            for text in ("Брать", "# Вывод\n\nБрать [SQLite](https://sqlite.org/)."):
+                state = await web.import_answer(who, dto.WebImportParams(
+                    task_id=ident, text=text, reply_id="reply-1",
+                    session_url="https://www.kimi.com/chat/7",
+                    sources=(dto.WebSource(url="https://duckdb.org/", title="DuckDB"),)))
+            assert state.tasks[0].state == "imported" and len(state.messages) == 2
+            first = state.messages[1].message_id
 
+            state = await web.ask(who, _ask("А нагрузка?", ident))
+            assert state.tasks[0].prompt == "А нагрузка?" and len(state.tasks) == 1
+            _ = await web.open(who, dto.WebOpenParams(task_id=ident))
+            assert browser.opened == ["https://www.kimi.com/chat/7"]
+            state = await web.import_answer(who, dto.WebImportParams(task_id=ident, text="Иначе"))
+            assert [role for role, _ in _talk(state)] == ["question", "answer"] * 2
+            assert state.tasks[0].session_url == "https://www.kimi.com/chat/7"
+            assert _talk(await web.read(who, dto.WebTaskParams(task_id=ident))) == _talk(state)
+
+            # Nothing becomes a concept until a person says so.
             session = await _session(rig)
-            shown = await rig.panel(session, "concepts", ident)
-            assert "Иначе" in str(shown["data"]) and "draft" in str(shown["data"])
+            assert (await rig.panel(session, "concepts", ident))["data"] is None
+            for message in (first, first, state.messages[3].message_id):
+                _ = await web.keep(who, dto.WebKeepParams(task_id=ident, message_id=message))
+            shown = str((await rig.panel(session, "concepts", ident))["data"])
+            assert "Иначе" in shown and "Выбрать базу · Kimi" in shown
+            with pytest.raises(AconsoleError, match="уже нет"):
+                _ = await web.keep(who, dto.WebKeepParams(task_id=ident, message_id="question"))
 
             marked = await web.verify(who, dto.WebVerifyParams(
                 provider_id="kimi", mode_id="deep-research", available=False))
@@ -88,7 +103,7 @@ def test_task_goes_to_the_site_and_its_answer_becomes_a_draft_concept(tmp_path: 
             _ = await web.open(who, dto.WebOpenParams())
             assert browser.opened[-1] == "http://127.0.0.1:1"
             assert (await web.delete(who, dto.WebTaskParams(task_id=ident))).tasks == ()
-            with pytest.raises(AconsoleError, match="удалена"):
+            with pytest.raises(AconsoleError, match="удалён"):
                 _ = await web.open(who, dto.WebOpenParams(task_id=ident))
             return rig.project
 
@@ -97,12 +112,12 @@ def test_task_goes_to_the_site_and_its_answer_becomes_a_draft_concept(tmp_path: 
     with closing(sqlite3.connect(path)) as connection:
         rows: list[tuple[object, ...]] = connection.execute(
             """SELECT c.revision_num, r.provider_id, r.mode_id, r.skill_id, r.session_url,
-            json_array_length(c.sources_json), c.prompt_used LIKE '%Выбрать базу'
+            json_array_length(c.sources_json)
             FROM web_results r JOIN concept_revisions c USING (revision_id)
             ORDER BY c.revision_num""").fetchall()
     assert rows == [
-        (1, "kimi", "chat", "tech-overview", "https://www.kimi.com/chat/7", 2, 1),
-        (2, "kimi", "chat", "tech-overview", "", 0, 1)]
+        (1, "kimi", "chat", "tech-overview", "https://www.kimi.com/chat/7", 2),
+        (2, "kimi", "chat", "tech-overview", "https://www.kimi.com/chat/7", 0)]
 
 
 def test_wrong_tasks_are_refused(tmp_path: Path) -> None:
@@ -113,14 +128,19 @@ def test_wrong_tasks_are_refused(tmp_path: Path) -> None:
                                        lambda _project, _root, _epoch: rig.space)
             entry = await projects.open(rig.root)
             who = Principal(rig.project, "local", epoch=entry.epoch)
-            web = WebRpc(projects, rig.settings, _Browser(), lambda: "")
-            for wrong in (_save(goal="  "), _save(provider="nobody"), _save(mode="agent"),
-                          _save(skill="nothing"), _save(task="web_gone")):
+            web = WebRpc(projects, rig.settings, _Browser(), lambda: "",
+                         CompanionFolder(None))
+            for wrong in (_ask("  "), _ask(provider="nobody"), _ask(mode="agent"),
+                          _ask(skill="nothing"), _ask(task="web_gone")):
                 with pytest.raises(AconsoleError):
-                    _ = await web.save(who, wrong)
+                    _ = await web.ask(who, wrong)
             assert (await web.list(who, None)).tasks == ()
 
     asyncio.run(scenario())
+
+
+def _talk(state: dto.WebState) -> list[tuple[str, str]]:
+    return [(item.role, item.text) for item in state.messages]
 
 
 async def _session(rig: WorkspaceRig) -> str:

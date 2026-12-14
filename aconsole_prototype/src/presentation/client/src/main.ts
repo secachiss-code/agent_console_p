@@ -1,4 +1,5 @@
 import { CreateSessionPresenter, isDeletedSession } from "./presenters/create_session_presenter";
+import { CompanionLink } from "./store/companion_link";
 import { ApprovalQueue, type ApprovalCoverage } from "./store/approval_queue";
 import { DiagnosticsLink } from "./store/project_state_follower";
 import { SessionStore, type SessionRecord } from "./store/session_store";
@@ -175,6 +176,7 @@ export class ClientApplication {
   private readonly approvals: ApprovalQueue | null;
   private readonly approvalPanel: ApprovalPanel | null;
   private readonly settingsMenu: SettingsMenu | null;
+  private readonly companion: CompanionLink | null;
 
   /** Session id → CLI running in this project, and whether its model is mid-turn. */
   private running: ReadonlyMap<string, RunningAgent> = new Map();
@@ -202,7 +204,7 @@ export class ClientApplication {
       onPanelChange: () => { this.reportPlace(); },
       onWorkspaceChange: () => { this.reportPlace(); },
       panels: bootstrap.setup === true ? liveWorkspacePanels(() => this.clientValue, diagnostics,
-        () => { void this.settingsMenu?.open("extensions"); }) : undefined,
+        () => { void this.settingsMenu?.open("extensions"); }, () => this.companion) : undefined,
       createTerminal: bootstrap.setup === true
         ? (host, workspace) => new SessionTerminalView(
             host, this.clientValue, workspace.sessionId, bootstrap.profiles ?? [],
@@ -239,6 +241,7 @@ export class ClientApplication {
       : null;
 
     const live = bootstrap.setup === true && Boolean(bootstrap.projectRoot);
+    this.companion = live ? new CompanionLink(this.clientValue, this.projectId) : null;
     this.approvals = live ? new ApprovalQueue(this.clientValue) : null;
     this.approvals?.subscribe(() => {
       this.renderSessions();
@@ -418,6 +421,7 @@ export class ClientApplication {
     this.approvalPanel?.dispose();
     this.approvals?.dispose();
     this.settingsMenu?.dispose();
+    this.companion?.dispose();
     this.clientValue.dispose();
     this.view.dispose();
     this.stateValue = "disposed";
@@ -443,6 +447,7 @@ export class ClientApplication {
       }
       this.everReady = true;
       this.setConnection("ready", null);
+      this.companion?.hello();
       this.restorePlace();
     } catch (error) {
       if (this.isStale(generation)) {

@@ -80,6 +80,9 @@ export class ProjectStateFollower {
 }
 
 export function messageOf(error: unknown): string {
+  if (error !== null && typeof error === "object" && "message" in error && error.message === "METHOD_NOT_FOUND") {
+    return "Страница и демон AConsole разных версий. Обновите страницу (F5); если не поможет, перезапустите AConsole.";
+  }
   return error !== null && typeof error === "object" && "message" in error
     ? String(error.message) : String(error);
 }
