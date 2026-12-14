@@ -4,7 +4,7 @@
 
 ## Реализация 0.2.x
 
-[Архитектура, аудит, DAG-H и тест-дизайн](docs/00_INDEX.md) · [Живое состояние и расширения](docs/10_PROJECT_STATE.md) · [Несколько проектов](docs/11_MULTI_PROJECT.md) · [Дашборд](docs/plan/DASHBOARD.md) · [Предупреждения](docs/WARNING.md) · [История изменений](CHANGELOG.md).
+[Архитектура, аудит, DAG-H и тест-дизайн](docs/00_INDEX.md) · [Живое состояние и расширения](docs/10_PROJECT_STATE.md) · [Несколько проектов](docs/11_MULTI_PROJECT.md) · [Веб-аккаунты](docs/12_WEB_ACCOUNTS.md) · [Дашборд](docs/plan/DASHBOARD.md) · [Предупреждения](docs/WARNING.md) · [История изменений](CHANGELOG.md).
 
 ## Как работать агенту
 
