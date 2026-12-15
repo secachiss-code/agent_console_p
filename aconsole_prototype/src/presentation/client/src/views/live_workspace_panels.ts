@@ -1,6 +1,7 @@
 import type { CompanionLink } from "../store/companion_link";
 import { DiagnosticsLink } from "../store/project_state_follower";
 import type { WsClient } from "../transport/ws_client";
+import { ConceptPanel } from "./concept_panel";
 import { ConceptView, type ConceptRevisionView } from "./concept_view";
 import { DiffView, type CheckpointDiff } from "./diff_view";
 import { renderIndexOverview, type IndexOverview } from "./index_overview_view";
@@ -72,7 +73,7 @@ export function liveWorkspacePanels(
   return {
     plan: (host, scope) => new LivePanel(host, client(), scope, "plan"),
     diff: (host, scope) => new LivePanel(host, client(), scope, "diff"),
-    concepts: (host, scope) => new LivePanel(host, client(), scope, "concepts"),
+    concepts: (host) => new ConceptPanel(host, client()),
     tokens: (host, scope) => new LivePanel(host, client(), scope, "tokens"),
     index: (host, scope) => new IndexPanel(host, client(), scope.sessionId, link, openExtensions,
       (code) => new LivePanel(code, client(), scope, "index")),

@@ -59,6 +59,12 @@ _PTY_METHODS = (
     "web.delete",
     "web.configure",
     "web.pending",
+    "concept.read",
+    "concept.save",
+    "concept.delete",
+    "concept.configure",
+    "concept.ask",
+    "concept.decide",
 )
 
 _SNAPSHOTS: tuple[tuple[str, dict[str, object]], ...] = (

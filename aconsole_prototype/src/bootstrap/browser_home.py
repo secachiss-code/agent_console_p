@@ -22,6 +22,7 @@ from bootstrap.browser_terminal import BrowserTerminals
 from bootstrap.browser_terminal_profile import SessionHome
 from bootstrap.browser_web_rpc import WebRpc
 from bootstrap.browser_workspace import BrowserWorkspace
+from bootstrap.concept_rpc import ConceptRpc
 from bootstrap.extension_services import ExtensionServices
 from bootstrap.project_entry_dto import ProjectHooks
 from bootstrap.settings_lease import SettingsLease
@@ -85,8 +86,10 @@ class BrowserHome:
         ApprovalRpc(self._approvals).register(router)
         AnalysisRpc(self._projects).register(router)
         ExtensionRpc(self._extensions, self._projects, settings).register(router)
+        concepts = ConceptRpc(self._projects, settings)
+        concepts.register(router)
         WebRpc(self._projects, settings, ChromeProfile(), self._address,
-               CompanionFolder(config.client_dir)).register(router)
+               CompanionFolder(config.client_dir), concepts.answered).register(router)
         router.register("workspace.readPanel", browser_dto.WorkspacePanelParams,
                         self._bind(BrowserWorkspace.read_panel))
         self.gateway, self._socket = browser_gateway(

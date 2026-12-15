@@ -79,12 +79,12 @@ test("without the companion a conversation works through the clipboard", async (
     // A concept appears only when it is asked for.
     await page.locator('.shell-tab[data-panel="concepts"]').click();
     const concepts = page.locator('section[data-panel="concepts"]');
-    await expect(concepts).toContainText("No concepts have been saved");
+    await expect(concepts.getByText("Концепций пока нет", { exact: false })).toBeVisible();
     await tab.click();
     await panel.getByRole("button", { name: "Сохранить как концепт" }).click();
     await expect(note).toContainText("Сравнить очереди · Perplexity");
     await page.locator('.shell-tab[data-panel="concepts"]').click();
-    await expect(concepts.locator("h1, h2, h3").first()).toContainText("Сравнить очереди · Perplexity");
+    await expect(concepts.locator(".concept-head h3")).toContainText("Сравнить очереди · Perplexity");
     await expect(concepts.locator('a[href="https://nats.io/"]')).toHaveCount(1);
     expect(existsSync(join(folder, "data", "aconsole", "browser"))).toBe(true);
   } finally {

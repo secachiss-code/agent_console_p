@@ -74,6 +74,12 @@ class RpcCatalog:
         "web.delete",
         "web.configure",
         "web.pending",
+        "concept.read",
+        "concept.save",
+        "concept.delete",
+        "concept.configure",
+        "concept.ask",
+        "concept.decide",
     )
     DEAD: tuple[str, ...] = (
         "git/operation",

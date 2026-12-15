@@ -1,0 +1,117 @@
+/** A web model works on a concept through the real companion; a person applies its change. */
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { createServer, type Server } from "node:https";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { chromium, expect, test, type Page } from "@playwright/test";
+import { startDaemon } from "./web_daemon";
+
+/** Like Gemini, with a model that calls an AConsole tool and then sums up. */
+const MODEL = `<!doctype html><main><rich-textarea>
+  <div class="ql-editor" contenteditable="true" role="textbox" style="min-height:40px;white-space:pre-wrap"></div>
+</rich-textarea><button class="send-button">Send</button><div id="log"></div></main><script>
+  const field = document.querySelector(".ql-editor");
+  field.addEventListener("paste", (event) => {
+    event.preventDefault();
+    field.textContent = event.clipboardData.getData("text/plain");
+  });
+  let sent = 0;
+  document.querySelector(".send-button").addEventListener("click", () => {
+    const asked = field.textContent;
+    field.textContent = "";
+    sent += 1;
+    history.pushState({}, "", "/app/dialog" + sent);
+    const answer = document.createElement("message-content");
+    answer.style.display = "block";
+    answer.innerHTML = asked.includes("работа над концепцией")
+      ? '<p>Добавлю раздел.</p><pre><code class="language-aconsole">{"tool": "concept_section", "heading": "Риски", "markdown": "Устаревание кэша."}</code></pre>'
+      : asked.includes("Результаты инструментов") ? "<p>Готово: раздел добавлен.</p>" : "<p>?</p>";
+    log.append(answer);
+  });
+</script>`;
+
+function imitate(folder: string): Server {
+  const [key, cert] = [join(folder, "key.pem"), join(folder, "cert.pem")];
+  execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2",
+    "-subj", "/CN=localhost", "-keyout", key, "-out", cert], { stdio: "ignore" });
+  return createServer({ key: readFileSync(key), cert: readFileSync(cert) }, (_request, response) => {
+    response.setHeader("content-type", "text/html; charset=utf-8");
+    response.end(MODEL);
+  });
+}
+
+async function session(page: Page, create: boolean): Promise<void> {
+  await expect(page.getByText("Ready", { exact: true })).toBeVisible();
+  if (create) {
+    await page.getByRole("button", { name: /New session/ }).first().click();
+    await page.getByRole("textbox", { name: /title/i }).fill("Concept work");
+    await page.getByRole("button", { name: /Create/ }).click();
+  }
+  await page.locator(".client-session-button", { hasText: "Concept work" }).click();
+}
+
+test("a web model reads the concept, a person applies its change, the model hears back", async () => {
+  test.setTimeout(180_000);
+  const folder = mkdtempSync(join(tmpdir(), "aconsole-concept-"));
+  const sites = imitate(folder);
+  const port = await new Promise<number>((ready) => {
+    sites.listen(0, "127.0.0.1", () => { ready((sites.address() as AddressInfo).port); });
+  });
+  const daemon = await startDaemon(folder, "/bin/true");
+  const plain = await chromium.launch();
+  let context;
+  try {
+    // The Web panel prepares the folder of the companion.
+    const first = await plain.newPage();
+    await first.goto(daemon.url);
+    await session(first, true);
+    await first.locator('.shell-tab[data-panel="web"]').click();
+    await first.getByText("Расширение для вставки и возврата ответа: не подключено").click();
+    const companion = await first.getByLabel("Папка расширения").inputValue();
+    await plain.close();
+
+    context = await chromium.launchPersistentContext(join(folder, "profile"), {
+      channel: "chromium",
+      args: [`--disable-extensions-except=${companion}`, `--load-extension=${companion}`,
+        `--host-resolver-rules=MAP * 127.0.0.1:${port}, EXCLUDE 127.0.0.1`, "--ignore-certificate-errors"],
+    });
+    const page = await context.newPage();
+    await page.goto(daemon.url);
+    await session(page, false);
+    await page.locator('.shell-tab[data-panel="concepts"]').click();
+    const panel = page.locator(".concept-work");
+
+    await panel.getByRole("button", { name: "+ Новая концепция" }).click();
+    await panel.getByLabel("Название").fill("Кэш ответов");
+    await panel.getByLabel("Текст концепции").fill("## Цель\n\nОтвечать быстрее.");
+    await panel.getByRole("button", { name: "Сохранить" }).click();
+    await expect(panel.locator(".concept-doc")).toContainText("Отвечать быстрее.");
+
+    await panel.getByLabel("Сайт", { exact: true }).selectOption("gemini");
+    const opened = context.waitForEvent("page");
+    await panel.getByLabel("Задача для модели").fill("Добавь риски");
+    await panel.getByLabel("Задача для модели").press("Enter");
+    const site = await opened;
+    const call = panel.locator(".concept-call");
+    await expect(call).toContainText("Раздел концепции · ждёт решения", { timeout: 40_000 });
+    await expect(call.locator("pre")).toContainText("## Риски");
+
+    await call.getByRole("button", { name: "Применить" }).click();
+    await expect(panel.locator(".concept-doc")).toContainText("Устаревание кэша.");
+    await expect(panel.getByLabel("Ревизия")).toHaveValue("2");
+    await expect(panel.locator(".web-message").last()).toContainText("Готово: раздел добавлен.",
+      { timeout: 40_000 });
+    await expect(panel.locator(".web-message details")).toHaveCount(1);
+    expect(context.pages().filter((item) => item.url().startsWith("https://"))).toEqual([site]);
+    if (process.env["ACONSOLE_SHOTS"]) await page.screenshot({ path: `${process.env["ACONSOLE_SHOTS"]}/concept.png` });
+  } finally {
+    await context?.close();
+    await plain.close();
+    sites.closeAllConnections();
+    sites.close();
+    await daemon.stop();
+    rmSync(folder, { recursive: true, force: true });
+  }
+});

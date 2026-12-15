@@ -65,6 +65,12 @@ _NEW_METHODS = (
     "web.delete",
     "web.configure",
     "web.pending",
+    "concept.read",
+    "concept.save",
+    "concept.delete",
+    "concept.configure",
+    "concept.ask",
+    "concept.decide",
 )
 _UI = Path(__file__).resolve().parents[3] / "src" / "presentation" / "client" / "src" / "contracts"
 _CATALOG_ENTRY = re.compile(r'^  "([^"]+)",$', re.MULTILINE)

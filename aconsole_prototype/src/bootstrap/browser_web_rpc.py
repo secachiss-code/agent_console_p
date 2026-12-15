@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from time import time_ns
 from typing import final
 
@@ -25,6 +25,8 @@ from infrastructure.web.companion_folder import CompanionFolder
 from infrastructure.web.web_catalog import WebAccountCatalog
 from presentation.transport.rpc_router import RpcRouter
 
+type Answered = Callable[[Principal, dto.WebTaskView], Awaitable[None]]
+"""Told after every saved answer; the Concepts tab runs the tools of the model."""
 _REPLY = re.compile(r"[\w-]{0,64}", re.ASCII)
 
 
@@ -35,12 +37,14 @@ class WebRpc:
     def __init__(
         self, projects: BrowserProjects, settings: SettingsLease, browser: IWebBrowser,
         address: Callable[[], str], companion: CompanionFolder,
+        answered: Answered | None = None,
     ) -> None:
         self._projects = projects
         self._settings = settings
         self._browser = browser
         self._address = address
         self._companion = companion
+        self._answered = answered
         self._catalog = WebAccountCatalog()
 
     def register(self, router: RpcRouter) -> None:
@@ -114,6 +118,10 @@ class WebRpc:
             raise _invalid("Неверный номер ответа.")
         await resources.writer.submit(lambda connection: store.import_answer(
             connection, task, raw.reply_id, text, raw.sources, link))
+        if self._answered is not None:
+            await self._answered(principal, task)
+        # Other panels and windows of the project show the answer too.
+        _ = self._projects.entry(principal).workspace.web_notice()
         return self._state(resources, task.task_id)
 
     async def keep(self, principal: Principal, raw: object) -> dto.WebState:

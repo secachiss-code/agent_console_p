@@ -47,8 +47,8 @@ if TYPE_CHECKING:
 
 _APP = Path(__file__).resolve().parents[2]
 _REPO = _APP.parent
-_HEAD_REVISION = "0017"
-_OLD_REVISIONS = tuple(f"{number:04d}" for number in range(1, 17))
+_HEAD_REVISION = "0018"
+_OLD_REVISIONS = tuple(f"{number:04d}" for number in range(1, 18))
 _SETTINGS_KEY = "g2-settings-key"
 _SETTINGS_WRONG_KEY = "g2-settings-wrong-key"
 _PARALLEL_KEY = "g2-parallel-settings-key"
@@ -975,6 +975,11 @@ def _seed_at_revision(connection: sqlite3.Connection, revision: str) -> None:
         connection.execute(
             """INSERT INTO web_tasks (task_id, provider_id, mode_id, title, goal, prompt,
             updated_at_epoch_ms) VALUES ('web_2', 'kimi', 'chat', 'T', 'Why', 'Why', 16)""").close()
+    elif revision == "0017":
+        connection.execute(
+            """INSERT INTO web_tasks (task_id, provider_id, mode_id, title, goal, prompt,
+            updated_at_epoch_ms, origin_session) VALUES ('web_3', 'kimi', 'chat', 'T', 'Why',
+            'Why', 17, 's1')""").close()
     else:
         raise AssertionError(f"unexpected revision {revision}")
 
@@ -1083,6 +1088,9 @@ def _verify_seed(connection: sqlite3.Connection, revision: str) -> list[str]:
     elif revision == "0016":
         checks.append("web-origin")
         assert _cell(connection, "SELECT origin_session || hold FROM web_tasks") == ""
+    elif revision == "0017":
+        checks.append("concept-calls")
+        assert _int(_cell(connection, "SELECT count(*) FROM concept_calls")) == 0
     else:
         raise AssertionError(f"unexpected revision {revision}")
     checks.append("strict")

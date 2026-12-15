@@ -9,4 +9,5 @@ export * from "./cli_limits";
 export * from "./project_state";
 export * from "./analysis_command";
 export * from "./web";
+export * from "./concept";
 export * from "./catalog";

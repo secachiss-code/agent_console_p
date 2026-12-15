@@ -476,7 +476,8 @@ export class WebPanel {
     const live = this.companion?.states.get(task.task_id);
     const error = this.companion?.errors.get(task.task_id);
     const text = HOLDS[task.hold ?? ""] ?? (live && ON_SITE[live]) ?? STATES[task.state] ?? task.state;
-    const shown = task.origin_session ? `агент · ${text || "ответ получен"}` : text;
+    const who = task.origin_session?.startsWith("concept:") ? "концепция" : "агент";
+    const shown = task.origin_session ? `${who} · ${text || "ответ получен"}` : text;
     return error ? `${shown}: ${error}` : shown;
   }
 

@@ -72,6 +72,12 @@ export const liveRpcMethods = [
   "web.delete",
   "web.configure",
   "web.pending",
+  "concept.read",
+  "concept.save",
+  "concept.delete",
+  "concept.configure",
+  "concept.ask",
+  "concept.decide",
 ] as const;
 
 export type LiveRpcMethod = (typeof liveRpcMethods)[number];

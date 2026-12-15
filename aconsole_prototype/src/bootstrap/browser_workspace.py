@@ -70,7 +70,7 @@ class BrowserWorkspace:
         self._creation = SessionCreation(
             project_id, self.projects, self._stream, self._roots, self._profiles,
             lambda session: self.sessions.publish("session.created", {"session": session}))
-        self._web_notice = lambda: socket.publish_notice("web.changed", project_id=project_id)
+        self.web_notice = lambda: socket.publish_notice("web.changed", project_id=project_id)
         self.services = WorkspaceServices(
             project_id, self._roots, settings, state_dir,
             extensions or ExtensionServices(config, settings),
@@ -155,7 +155,7 @@ class BrowserWorkspace:
         analysis = self.services.analysis(resources)
         def web(approvals: BrowserApprovals | None) -> AgentWeb:
             return AgentWeb(project, session_id, resources, self._settings, approvals,
-                            self._web_notice)
+                            self.web_notice)
 
         return SessionHome(root, profile, remember, self.services.usage(resources),
                            lambda: analysis.begin_session(session_id), analysis.read, web)
