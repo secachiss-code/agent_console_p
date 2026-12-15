@@ -7,7 +7,9 @@ from pathlib import Path
 from typing import final
 
 from application.use_cases.read_app_snapshot import Principal, ProjectStream, capture
+from bootstrap.agent_web import AgentWeb
 from bootstrap.app_config import AppConfig
+from bootstrap.browser_approvals import BrowserApprovals
 from bootstrap.browser_errors import invalid as _invalid
 from bootstrap.browser_gateway import catchup
 from bootstrap.browser_session_creation import SessionCreation
@@ -68,6 +70,7 @@ class BrowserWorkspace:
         self._creation = SessionCreation(
             project_id, self.projects, self._stream, self._roots, self._profiles,
             lambda session: self.sessions.publish("session.created", {"session": session}))
+        self._web_notice = lambda: socket.publish_notice("web.changed", project_id=project_id)
         self.services = WorkspaceServices(
             project_id, self._roots, settings, state_dir,
             extensions or ExtensionServices(config, settings),
@@ -150,8 +153,12 @@ class BrowserWorkspace:
                 lambda connection: store_profile(connection, project, session_id, chosen))
 
         analysis = self.services.analysis(resources)
+        def web(approvals: BrowserApprovals | None) -> AgentWeb:
+            return AgentWeb(project, session_id, resources, self._settings, approvals,
+                            self._web_notice)
+
         return SessionHome(root, profile, remember, self.services.usage(resources),
-                           lambda: analysis.begin_session(session_id), analysis.read)
+                           lambda: analysis.begin_session(session_id), analysis.read, web)
 
     async def read_panel(self, principal: Principal, raw: object) -> dict[str, object]:
         if not isinstance(raw, browser_dto.WorkspacePanelParams):

@@ -8,6 +8,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from application.use_cases.read_project_state import ReadProjectState
+from bootstrap.agent_web import AgentWeb
+from bootstrap.browser_approvals import BrowserApprovals
 from bootstrap.browser_errors import invalid
 from bootstrap.settings_lease import SettingsLease
 from bootstrap.usage_collector import UsageCollector
@@ -27,6 +29,8 @@ class SessionHome:
     begin: Callable[[], Awaitable[None]]
     """Save the state the session starts from; only its first start counts."""
     state: ReadProjectState
+    web: Callable[[BrowserApprovals | None], AgentWeb] | None = None
+    """Conversations with web models for the agent of this session."""
 
 
 async def launch_profile(

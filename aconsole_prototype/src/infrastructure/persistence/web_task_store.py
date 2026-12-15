@@ -25,7 +25,8 @@ _SOURCES = msgspec.json.Decoder(tuple[WebSource, ...])
 _SELECT = """SELECT json_object('task_id', task_id, 'provider_id', provider_id,
     'mode_id', mode_id, 'skill_id', skill_id, 'skill_version', skill_version, 'title', title,
     'prompt', prompt, 'state', state, 'session_url', session_url,
-    'updated_at_ms', updated_at_epoch_ms) FROM web_tasks"""
+    'updated_at_ms', updated_at_epoch_ms, 'origin_session', origin_session, 'hold', hold)
+    FROM web_tasks"""
 
 
 def list_tasks(connection: sqlite3.Connection) -> tuple[WebTaskView, ...]:
@@ -48,17 +49,33 @@ def ask(connection: sqlite3.Connection, task: WebTaskView, question: str) -> Non
     """Add ``question``; a question that never reached the site gives way to it."""
     now = _now()
     _run(connection, """INSERT INTO web_tasks (task_id, provider_id, mode_id, skill_id,
-        skill_version, title, goal, prompt, updated_at_epoch_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(task_id) DO NOTHING""",
+        skill_version, title, goal, prompt, updated_at_epoch_ms, origin_session)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(task_id) DO NOTHING""",
          task.task_id, task.provider_id, task.mode_id, task.skill_id, task.skill_version,
-         task.title, question, task.prompt, now)
+         task.title, question, task.prompt, now, task.origin_session)
     _run(connection, """DELETE FROM web_messages WHERE rowid = (SELECT MAX(rowid)
         FROM web_messages WHERE task_id = ?1) AND role = 'question'
         AND (SELECT state FROM web_tasks WHERE task_id = ?1) = 'draft'""", task.task_id)
     _run(connection, "INSERT INTO web_messages VALUES (?, ?, 'question', ?, '[]', ?)",
          task.task_id, IdGenerator.web_task_id(), question, now)
-    _run(connection, """UPDATE web_tasks SET state = 'draft', prompt = ?, updated_at_epoch_ms = ?
-        WHERE task_id = ?""", task.prompt, now, task.task_id)
+    _run(connection, """UPDATE web_tasks SET state = 'draft', prompt = ?, updated_at_epoch_ms = ?,
+        hold = ? WHERE task_id = ?""", task.prompt, now, task.hold, task.task_id)
+
+
+def hold(connection: sqlite3.Connection, task_id: str, reason: str) -> None:
+    """``reason`` is empty to let an agent's question go to the site."""
+    _run(connection, "UPDATE web_tasks SET hold = ? WHERE task_id = ?", reason, task_id)
+
+
+def pending(connection: sqlite3.Connection) -> tuple[WebTaskView, ...]:
+    """Questions of agents that may go to the site and have not gone yet."""
+    return _tasks(connection, f"""{_SELECT} WHERE origin_session != '' AND hold = ''
+        AND state = 'draft' ORDER BY updated_at_epoch_ms LIMIT 20""")
+
+
+def session_tasks(connection: sqlite3.Connection, session_id: str) -> tuple[WebTaskView, ...]:
+    return _tasks(connection, f"""{_SELECT} WHERE origin_session = ?
+        ORDER BY updated_at_epoch_ms DESC LIMIT 100""", (session_id,))
 
 
 def mark_sent(connection: sqlite3.Connection, task_id: str) -> None:

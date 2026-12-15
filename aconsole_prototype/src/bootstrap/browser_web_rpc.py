@@ -11,20 +11,20 @@ from msgspec import structs
 
 from application.interfaces.outbound.web_browser_protocol import IWebBrowser
 from application.use_cases.read_app_snapshot import Principal
-from application.use_cases.web_report import on_site, prompt
+from application.use_cases.web_report import on_site
 from bootstrap.browser_errors import invalid as _invalid
 from bootstrap.browser_projects import BrowserProjects
 from bootstrap.settings_lease import SettingsLease
+from bootstrap.web_dialog import configured, job, new_task, next_question, providers, question
 from contracts import web_dto as dto
-from core.tools.id_generator import IdGenerator
 from infrastructure.persistence import web_task_store as store
 from infrastructure.persistence.project_db_registry import ProjectResources
 from infrastructure.persistence.web_check_store import load_checks, save_check
+from infrastructure.persistence.web_settings_store import load_web_settings, save_web_settings
 from infrastructure.web.companion_folder import CompanionFolder
 from infrastructure.web.web_catalog import WebAccountCatalog
 from presentation.transport.rpc_router import RpcRouter
 
-_MAX_QUESTION = 50_000
 _REPLY = re.compile(r"[\w-]{0,64}", re.ASCII)
 
 
@@ -52,6 +52,8 @@ class WebRpc:
         router.register("web.keep", dto.WebKeepParams, self.keep)
         router.register("web.verify", dto.WebVerifyParams, self.verify)
         router.register("web.delete", dto.WebTaskParams, self.delete)
+        router.register("web.configure", dto.WebConfigureParams, self.configure)
+        router.register("web.pending", None, self.pending)
 
     async def list(self, principal: Principal, _raw: object) -> dto.WebState:
         state = self._state(await self._open(principal))
@@ -66,26 +68,12 @@ class WebRpc:
     async def ask(self, principal: Principal, raw: object) -> dto.WebState:
         if not isinstance(raw, dto.WebAskParams):
             raise _invalid("Неверный вопрос.")
-        text = raw.text.strip()
-        if not text or len(text) > _MAX_QUESTION or "\0" in text:
-            raise _invalid(f"Напишите вопрос: от 1 до {_MAX_QUESTION} знаков.")
+        text = question(raw.text)
         resources = await self._open(principal)
         if raw.task_id is not None:
-            found = _task(resources, raw.task_id)
-            # Until the site knows the skill, it goes with every version of the question.
-            skill = self._catalog.skills.get(found.skill_id) if found.session_url == "" else None
-            task = structs.replace(found, prompt=prompt(skill, text))
+            task = next_question(self._catalog, _task(resources, raw.task_id), text)
         else:
-            if self._catalog.mode(raw.provider_id, raw.mode_id) is None:
-                raise _invalid("Такого сайта или режима нет в каталоге.")
-            skill = self._catalog.skills.get(raw.skill_id)
-            if raw.skill_id and skill is None:
-                raise _invalid("Такого скилла нет.")
-            task = dto.WebTaskView(
-                task_id=IdGenerator.web_task_id(), provider_id=raw.provider_id,
-                mode_id=raw.mode_id, skill_id=raw.skill_id,
-                skill_version=skill.version if skill else "", title=" ".join(text.split())[:80],
-                prompt=prompt(skill, text), state="draft", session_url="", updated_at_ms=0)
+            task = new_task(self._catalog, raw.provider_id, raw.mode_id, raw.skill_id, text)
         await resources.writer.submit(lambda connection: store.ask(connection, task, text))
         return self._state(resources, task.task_id)
 
@@ -160,33 +148,40 @@ class WebRpc:
             lambda connection: store.delete_task(connection, raw.task_id))
         return self._state(resources)
 
+    async def configure(self, principal: Principal, raw: object) -> dto.WebState:
+        if not isinstance(raw, dto.WebConfigureParams):
+            raise _invalid("Неверная настройка.")
+        resources = await self._open(principal)
+        with self._settings.connection as connection:
+            save_web_settings(connection, configured(
+                self._catalog, load_web_settings(connection), raw))
+        return self._state(resources)
+
+    async def pending(self, principal: Principal, _raw: object) -> dto.WebState:
+        """Questions of agents for the companion of this page."""
+        resources = await self._open(principal)
+        with resources.reads.connection() as connection:
+            waiting = store.pending(connection)
+        jobs = tuple(item for task in waiting if (item := job(self._catalog, task)) is not None)
+        return structs.replace(self._state(resources), jobs=jobs)
+
     async def _open(self, principal: Principal) -> ProjectResources:
         space = self._projects.entry(principal).workspace
         return await space.projects.activate(space.project_id, principal)
 
     def _state(self, resources: ProjectResources, selected: str | None = None) -> dto.WebState:
         checks = load_checks(self._settings.connection)
+        settings = load_web_settings(self._settings.connection)
         with resources.reads.connection() as connection:
             tasks = store.list_tasks(connection)
             messages = store.list_messages(connection, selected) if selected else ()
-
-        def mode(provider: str, item: dto.WebMode) -> dto.WebModeView:
-            check = checks.get((provider, item.id))
-            return dto.WebModeView(
-                id=item.id, title=item.title, hint=item.hint, documented=item.documented,
-                available=check.available if check else None,
-                checked_at_ms=check.checked_at_ms if check else None)
-
         return dto.WebState(
-            providers=tuple(dto.WebProviderView(
-                id=item.id, title=item.title, url=item.url, terms=item.terms,
-                modes=tuple(mode(item.id, entry) for entry in item.modes))
-                for item in self._catalog.providers.values()),
+            providers=providers(self._catalog, checks, settings),
             skills=tuple(dto.WebSkillView(
                 id=item.id, title=item.title, description=item.description, version=item.version)
                 for item in self._catalog.skills.values()),
             tasks=tasks, obstacle=self._browser.obstacle(), selected=selected,
-            messages=messages)
+            messages=messages, agents=settings.agents)
 
 
 def _task(resources: ProjectResources, task_id: str) -> dto.WebTaskView:

@@ -11,6 +11,9 @@ import type { WorkspaceKey } from "./shell_view";
 const STATES: Readonly<Record<string, string>> = {
   draft: "не отправлено", sent: "ждёт ответа", imported: "",
 };
+const HOLDS: Readonly<Record<string, string>> = {
+  approval: "вопрос агента ждёт вашего решения в разрешениях", refused: "вопрос агента отклонён",
+};
 /** What the companion sees in the tab of a conversation, until the answer is here. */
 const ON_SITE: Readonly<Partial<Record<JobState, string>>> = {
   waiting: "открываю сайт…", blocked: "текст не вставлен: посмотрите вкладку сайта",
@@ -20,7 +23,7 @@ const ON_SITE: Readonly<Partial<Record<JobState, string>>> = {
 };
 
 type Method = "web.list" | "web.read" | "web.ask" | "web.open" | "web.import" | "web.keep" |
-  "web.verify" | "web.delete";
+  "web.verify" | "web.delete" | "web.configure";
 
 /** What was typed and not sent, and the conversation on screen: both survive a rebuild. */
 interface Draft {
@@ -141,7 +144,8 @@ export class WebPanel {
     this.autoSend = this.el("input");
     this.autoSend.type = "checkbox";
     this.autoSend.addEventListener("change", () => {
-      localStorage.setItem(`aconsole.web.send.${this.siteId()}`, String(this.autoSend.checked));
+      void this.run(() => this.send("web.configure",
+        { provider_id: this.siteId(), auto: this.autoSend.checked }));
     });
     this.autoRow = this.field("Отправлять и забирать ответ автоматически", this.autoSend);
     this.autoRow.className = "web-auto";
@@ -187,6 +191,16 @@ export class WebPanel {
   private async start(): Promise<void> {
     await this.send("web.list", {});
     if (this.disposed || this.state === null) return;
+    // Until 0.2.20 the choice lived in this browser only; the daemon needs it for agents.
+    for (const site of this.state.providers) {
+      const key = `aconsole.web.send.${site.id}`;
+      const chosen = localStorage.getItem(key);
+      if (chosen === null) continue;
+      localStorage.removeItem(key);
+      if ((chosen === "true") !== site.auto) {
+        await this.send("web.configure", { provider_id: site.id, auto: chosen === "true" });
+      }
+    }
     this.options(this.provider, this.state.providers.map((item) => [item.id, item.title]));
     this.options(this.skill, [["", "Без скилла"],
       ...this.state.skills.map((item): [string, string] => [item.id, item.title])]);
@@ -422,8 +436,7 @@ export class WebPanel {
       : "Продолжите диалог. Enter — отправить, Shift+Enter — новая строка";
     this.submit.textContent = connected ? `Отправить в ${site?.title ?? ""}` : "Скопировать и открыть сайт";
     this.autoRow.hidden = this.terms.hidden = !connected;
-    const chosen = localStorage.getItem(`aconsole.web.send.${this.siteId()}`);
-    this.autoSend.checked = chosen === null ? site?.terms === "" : chosen === "true";
+    this.autoSend.checked = site?.auto ?? false;
     this.terms.textContent = [site?.terms ?? "", this.usual(task) ? ""
       : "Этот режим включается на сайте: первый вопрос отправьте там сами."].filter(Boolean).join(" ");
     this.manual.hidden = task === undefined;
@@ -462,8 +475,9 @@ export class WebPanel {
   private progress(task: WebTaskView): string {
     const live = this.companion?.states.get(task.task_id);
     const error = this.companion?.errors.get(task.task_id);
-    const text = (live && ON_SITE[live]) ?? STATES[task.state] ?? task.state;
-    return error ? `${text}: ${error}` : text;
+    const text = HOLDS[task.hold ?? ""] ?? (live && ON_SITE[live]) ?? STATES[task.state] ?? task.state;
+    const shown = task.origin_session ? `агент · ${text || "ответ получен"}` : text;
+    return error ? `${shown}: ${error}` : shown;
   }
 
   private account(provider: WebProviderView, state: WebState): HTMLElement {

@@ -58,9 +58,12 @@ class TerminalLauncher:
         launch = LocalPtyLaunch(home.root, executable) if self._execution is None else None
         capture = prepare_claude_capture(launch)
         usage = UsageTracker(home.usage, raw.session_id, launch, capture)
-        access = await open_access(home.state, raw.session_id, launch, profile, executable)
+        web = home.web(self._approvals) if home.web is not None else None
+        access = await open_access(home.state, raw.session_id, launch, profile, executable, web)
         launch, agent = await prepare_launch(
             self._approvals, launch, capture, project, raw.session_id, profile, usage, access)
+        if access is not None:
+            access.agent = agent
 
         def emit(chunk: bytes) -> None:
             if terminal_id is not None:

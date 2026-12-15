@@ -1,6 +1,7 @@
 import {
   COMPANION, PAGE, type Answer, type FromPage, type Job, type JobState, type ToPage,
 } from "../../companion/messages";
+import type { WebState } from "../contracts/web";
 import type { WsClient } from "../transport/ws_client";
 import { messageOf } from "./project_state_follower";
 
@@ -21,13 +22,17 @@ export function tooLarge(params: unknown): boolean {
 export class CompanionLink {
   /** The build of the installed companion; ``null`` while none has answered. */
   version: string | null = null;
-  /** Grows with every saved answer. */
+  /** Grows with every saved answer and every change made by an agent. */
   received = 0;
   readonly states = new Map<string, JobState>();
   readonly errors = new Map<string, string>();
   private expected = "";
   private ready = false;
   private readonly saving = new Set<string>();
+  /** Questions of agents handed to the companion by this page. */
+  private readonly delivering = new Set<string>();
+  private again = false;
+  private stopNotices: () => void = () => {};
   private readonly listeners = new Set<() => void>();
   private readonly heard = (event: MessageEvent<unknown>): void => {
     if (event.source !== window || event.origin !== window.location.origin) return;
@@ -37,6 +42,44 @@ export class CompanionLink {
 
   constructor(private readonly client: WsClient, private readonly project: string) {
     window.addEventListener("message", this.heard);
+    this.stopNotices = client.onNotice((method) => {
+      if (method !== "web.changed") return;
+      this.received += 1;
+      this.changed();
+      void this.deliver();
+    });
+  }
+
+  /** Hand the questions of agents to the companion: it sends them and brings the answers. */
+  async deliver(): Promise<void> {
+    if (!this.ready || this.version === null) return;
+    if (this.delivering.size > 0) {
+      this.again = true;
+      return;
+    }
+    try {
+      const state = await this.client.request("web.pending", {}) as WebState;
+      const jobs = (state.jobs ?? []).filter((job) => !this.delivering.has(job.task_id));
+      for (const job of jobs) this.delivering.add(job.task_id);
+      for (const job of jobs) {
+        try {
+          await this.send({ task: job.task_id, provider: job.provider_id, url: job.url,
+            resumed: job.resumed, mode: job.mode, prompt: job.prompt, auto: true, send: job.send });
+          await this.client.request("web.open", { task_id: job.task_id, companion: true });
+        } catch (reason) {
+          this.errors.set(job.task_id, messageOf(reason));
+          this.changed();
+        }
+      }
+    } catch {
+      // The next notice or the next hello tries again.
+    } finally {
+      this.delivering.clear();
+    }
+    if (this.again) {
+      this.again = false;
+      await this.deliver();
+    }
   }
 
   /** The project can save answers now: ask for those that wait. */
@@ -70,6 +113,7 @@ export class CompanionLink {
   }
 
   dispose(): void {
+    this.stopNotices();
     window.removeEventListener("message", this.heard);
     this.listeners.clear();
   }
@@ -82,6 +126,7 @@ export class CompanionLink {
         return;
       }
       this.version = message.version;
+      void this.deliver();
     } else if (message.kind === "state") {
       if (message.project !== this.project) return;
       this.states.set(message.task, message.state);

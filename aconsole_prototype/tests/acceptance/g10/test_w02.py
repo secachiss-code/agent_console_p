@@ -63,6 +63,8 @@ _NEW_METHODS = (
     "web.keep",
     "web.verify",
     "web.delete",
+    "web.configure",
+    "web.pending",
 )
 _UI = Path(__file__).resolve().parents[3] / "src" / "presentation" / "client" / "src" / "contracts"
 _CATALOG_ENTRY = re.compile(r'^  "([^"]+)",$', re.MULTILINE)

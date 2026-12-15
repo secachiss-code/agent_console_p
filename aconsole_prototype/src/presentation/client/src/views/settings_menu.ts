@@ -1,3 +1,4 @@
+import type { WebState } from "../contracts/web";
 import type { WsClient } from "../transport/ws_client";
 import { LEVEL_NAMES } from "./approval_panel";
 import { ExtensionsView } from "./extensions_view";
@@ -53,7 +54,13 @@ const MODES = [
   ["risk", "По критичности", "Без правила разрешаются действия до выбранного порога, об остальных AConsole спросит."],
 ] as const;
 const SECTIONS = [["actions", "Agent actions"], ["rules", "Rules"], ["log", "Decision log"],
-  ["extensions", "Extensions"]] as const;
+  ["extensions", "Extensions"], ["web", "Web"]] as const;
+const WEB_POLICIES = [
+  ["session", "Правило на сессию",
+    "Первый вопрос агента к веб-модели в сессии ждёт вашего решения в разрешениях. Разрешение действует до конца сессии."],
+  ["free", "Без одобрения",
+    "Агенты спрашивают сайты, на которых включена автоматическая отправка, без вопросов к вам."],
+] as const;
 
 function isConfig(raw: unknown): raw is ApprovalConfig {
   return typeof raw === "object" && raw !== null && "settings" in raw && "rules" in raw;
@@ -148,6 +155,11 @@ export class SettingsMenu {
       this.extensions = new ExtensionsView(this.body, this.client, this.project);
       return;
     }
+    if (this.section === "web") {
+      this.body.replaceChildren();
+      void this.webView();
+      return;
+    }
     const config = this.config;
     if (config === null) {
       this.body.replaceChildren();
@@ -219,6 +231,40 @@ export class SettingsMenu {
     const guards = this.group("Always enforced", config.guards.map((line) =>
       this.text("p", line, "settings-guard")));
     return [intro, enabled, agents, modes, presets, cards, guards];
+  }
+
+  /** How agents of the sessions may ask web models in the person's browser accounts. */
+  private async webView(): Promise<void> {
+    let state: WebState;
+    try {
+      state = await this.client.request("web.list", {}) as WebState;
+    } catch (error) {
+      this.say(error instanceof Error ? error.message : "Could not load settings");
+      return;
+    }
+    if (this.section !== "web") return;
+    const name = `${this.radio}-web`;
+    const choices = this.group("Вопросы агентов к веб-моделям", WEB_POLICIES.map(([id, label, hint]) => {
+      const row = this.el("label", "settings-radio");
+      const input = this.el("input");
+      input.type = "radio";
+      input.name = name;
+      input.checked = (state.agents ?? "session") === id;
+      input.addEventListener("change", () => {
+        void this.client.request("web.configure", { agents: id }).then(
+          () => { this.say("Saved"); }, (error: unknown) => { this.say(String(error)); });
+      });
+      row.append(input, this.text("span", label), this.text("small", hint));
+      return row;
+    }));
+    const usable = state.providers.filter((site) => site.auto).map((site) => site.title);
+    const sites = this.text("p", usable.length > 0
+      ? `Агентам доступны: ${usable.join(", ")}. Сайты включаются галочкой «Отправлять и забирать ответ автоматически» в панели Web.`
+      : "Ни один сайт не доступен агентам: включите «Отправлять и забирать ответ автоматически» в панели Web.",
+    "settings-hint");
+    this.body.replaceChildren(this.text("p", "Агенты Claude Code, Codex и OpenCode могут задавать " +
+      "вопросы веб-моделям от вашего аккаунта через расширение AConsole. Вопрос уходит на сайт; " +
+      "страница AConsole с расширением должна быть открыта.", "settings-hint"), choices, sites);
   }
 
   private rulesView(config: ApprovalConfig): HTMLElement[] {

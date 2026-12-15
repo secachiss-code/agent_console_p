@@ -23,7 +23,7 @@ PASSIVE = frozenset({
     "app.snapshot", "events.catchup", "stream.subscribe", "pty.status", "pty.subscribe",
     "pty.runningLimits", "pty.resize", "approval.pending", "approval.config",
     "analysis.status", "analysis.findings", "analysis.runs", "analysis.fileContext",
-    "extension.list", "workspace.readPanel", "web.list", "web.read",
+    "extension.list", "workspace.readPanel", "web.list", "web.read", "web.pending",
 })
 """Sent by an open page on its own. Everything else is an action of a person."""
 

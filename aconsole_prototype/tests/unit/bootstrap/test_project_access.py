@@ -91,7 +91,8 @@ def test_command_and_mcp_answer_for_this_project_only(tmp_path: Path) -> None:
             tools = cast("dict[str, list[dict[str, object]]]", replies[2]["result"])["tools"]
             assert [tool["name"] for tool in tools] == [
                 "project_status", "project_findings", "project_check_runs",
-                "project_file_context"]
+                "project_file_context", "web_sites", "web_ask", "web_wait", "web_dialogs",
+                "web_read", "web_delete"]
             failed = [cast("dict[str, object]", replies[number]["result"])["isError"]
                       for number in (3, 4, 5)]
             assert failed == [False, True, True]

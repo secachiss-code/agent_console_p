@@ -23,6 +23,7 @@ adds the ``review_diff`` kind used by K10 without rewriting ``0009`` rows.
 ``upgrade(path, "0014")`` adds imports and modules of the code index and read indexes.
 ``upgrade(path, "0015")`` adds tasks for browser accounts and the origin of their answers.
 ``upgrade(path, "0016")`` adds the messages of their conversations.
+``upgrade(path, "0017")`` marks conversations started by an agent of a session.
 """
 
 from __future__ import annotations

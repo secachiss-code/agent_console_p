@@ -71,6 +71,22 @@ export interface WebImportParams {
   readonly sources?: readonly WebSource[];
 }
 
+export interface WebConfigureParams {
+  readonly provider_id?: string;
+  readonly auto?: boolean | null;
+  readonly agents?: string;
+}
+
+export interface WebJob {
+  readonly task_id: string;
+  readonly provider_id: string;
+  readonly url: string;
+  readonly resumed: boolean;
+  readonly mode: string;
+  readonly prompt: string;
+  readonly send: boolean;
+}
+
 export interface WebVerifyParams {
   readonly provider_id: string;
   readonly mode_id: string;
@@ -91,6 +107,7 @@ export interface WebProviderView {
   readonly title: string;
   readonly url: string;
   readonly terms: string;
+  readonly auto: boolean;
   readonly modes: readonly WebModeView[];
 }
 
@@ -112,6 +129,8 @@ export interface WebTaskView {
   readonly state: string;
   readonly session_url: string;
   readonly updated_at_ms: number;
+  readonly origin_session?: string;
+  readonly hold?: string;
 }
 
 export interface WebMessageView {
@@ -134,4 +153,6 @@ export interface WebState {
   readonly selected?: string | null;
   readonly messages?: readonly WebMessageView[];
   readonly companion?: WebCompanion | null;
+  readonly agents?: string;
+  readonly jobs?: readonly WebJob[];
 }

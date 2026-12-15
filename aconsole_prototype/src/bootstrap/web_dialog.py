@@ -1,0 +1,92 @@
+"""Rules of a conversation with a site shared by the panel and by agents."""
+
+from __future__ import annotations
+
+from msgspec import structs
+
+from application.use_cases.web_report import prompt
+from bootstrap.browser_errors import invalid
+from contracts import web_dto as dto
+from core.tools.id_generator import IdGenerator
+from infrastructure.persistence.web_settings_store import AGENT_POLICIES, WebSettings
+from infrastructure.web.web_catalog import WebAccountCatalog
+
+MAX_QUESTION = 50_000
+
+
+def question(text: str) -> str:
+    text = text.strip()
+    if not text or len(text) > MAX_QUESTION or "\0" in text:
+        raise invalid(f"Напишите вопрос: от 1 до {MAX_QUESTION} знаков.")
+    return text
+
+
+def new_task(
+    catalog: WebAccountCatalog, provider_id: str, mode_id: str, skill_id: str, text: str,
+    origin: str = "",
+) -> dto.WebTaskView:
+    if catalog.mode(provider_id, mode_id) is None:
+        raise invalid("Такого сайта или режима нет в каталоге.")
+    skill = catalog.skills.get(skill_id)
+    if skill_id and skill is None:
+        raise invalid("Такого скилла нет.")
+    return dto.WebTaskView(
+        task_id=IdGenerator.web_task_id(), provider_id=provider_id, mode_id=mode_id,
+        skill_id=skill_id, skill_version=skill.version if skill else "",
+        title=" ".join(text.split())[:80], prompt=prompt(skill, text), state="draft",
+        session_url="", updated_at_ms=0, origin_session=origin)
+
+
+def next_question(
+    catalog: WebAccountCatalog, found: dto.WebTaskView, text: str,
+) -> dto.WebTaskView:
+    # Until the site knows the skill, it goes with every version of the question.
+    skill = catalog.skills.get(found.skill_id) if found.session_url == "" else None
+    return structs.replace(found, prompt=prompt(skill, text))
+
+
+def automatic(provider: dto.WebProvider, settings: WebSettings) -> bool:
+    """A site whose terms speak against automation waits for a person to allow it."""
+    return settings.auto.get(provider.id, provider.terms == "")
+
+
+def providers(
+    catalog: WebAccountCatalog, checks: dict[tuple[str, str], dto.WebModeCheck],
+    settings: WebSettings,
+) -> tuple[dto.WebProviderView, ...]:
+    def mode(provider: str, item: dto.WebMode) -> dto.WebModeView:
+        check = checks.get((provider, item.id))
+        return dto.WebModeView(
+            id=item.id, title=item.title, hint=item.hint, documented=item.documented,
+            available=check.available if check else None,
+            checked_at_ms=check.checked_at_ms if check else None)
+
+    return tuple(dto.WebProviderView(
+        id=item.id, title=item.title, url=item.url, terms=item.terms,
+        auto=automatic(item, settings), modes=tuple(mode(item.id, entry) for entry in item.modes))
+        for item in catalog.providers.values())
+
+
+def job(catalog: WebAccountCatalog, task: dto.WebTaskView) -> dto.WebJob | None:
+    provider = catalog.providers.get(task.provider_id)
+    if provider is None:
+        return None
+    mode = next((item.title for item in provider.modes if item.id == task.mode_id), task.mode_id)
+    return dto.WebJob(task_id=task.task_id, provider_id=provider.id,
+                      url=task.session_url or provider.url, resumed=task.session_url != "",
+                      mode=mode, prompt=task.prompt, send=task.session_url != ""
+                      or task.mode_id == provider.modes[0].id)
+
+
+def configured(
+    catalog: WebAccountCatalog, current: WebSettings, change: dto.WebConfigureParams,
+) -> WebSettings:
+    if change.agents:
+        if change.agents not in AGENT_POLICIES:
+            raise invalid("Нет такого порядка для агентов.")
+        current = structs.replace(current, agents=change.agents)
+    if change.auto is not None:
+        if change.provider_id not in catalog.providers:
+            raise invalid("Такого сайта нет в каталоге.")
+        current = structs.replace(current, auto={**current.auto, change.provider_id: change.auto})
+    return current

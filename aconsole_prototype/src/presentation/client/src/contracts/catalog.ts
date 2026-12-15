@@ -70,6 +70,8 @@ export const liveRpcMethods = [
   "web.keep",
   "web.verify",
   "web.delete",
+  "web.configure",
+  "web.pending",
 ] as const;
 
 export type LiveRpcMethod = (typeof liveRpcMethods)[number];

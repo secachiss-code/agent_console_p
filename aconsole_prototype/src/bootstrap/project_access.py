@@ -1,4 +1,4 @@
-"""A private read-only door to the project state for one CLI launch.
+"""A private door to the project state and the web models for one CLI launch.
 
 Each launch gets its own folder with a Unix socket, the ``aconsole`` command and
 the skills. Project and session are fixed here, never taken from a request. The
@@ -19,15 +19,18 @@ from typing import final
 import msgspec
 
 from application.use_cases.read_project_state import ReadProjectState
+from bootstrap.agent_web import AgentWeb
+from bootstrap.approval_card_dto import AgentLaunch
 from contracts.project_state_dto import FileQuery, FindingsQuery, ProjectStatus, RunsQuery
 from contracts.project_tools import DECODERS, DESCRIPTIONS
+from contracts.web_tool_dto import WEB_QUERIES
 from core.errors.aconsole_error import AconsoleError
 from infrastructure.agents.approval_hook_launch import agent_kind
 from infrastructure.agents.project_client_launch import SOCKET, install_client
 from infrastructure.pty.local_pty_launch import LocalPtyLaunch
 
 _LOG = logging.getLogger(__name__)
-_MAX_REQUEST = 64 * 1024
+_MAX_REQUEST = 256 * 1024
 _HINT = "Read details with the aconsole MCP methods or `aconsole project findings`."
 
 
@@ -41,10 +44,14 @@ _REQUEST = msgspec.json.Decoder(_Request)
 
 @final
 class ProjectAccess:
-    def __init__(self, read: ReadProjectState, session_id: str, kind: str) -> None:
+    def __init__(self, read: ReadProjectState, session_id: str, kind: str,
+                 web: AgentWeb | None = None) -> None:
         """``kind``: ``full`` for a CLI that takes the methods and skills, else ``commands``."""
         self.kind = kind
+        self.agent: AgentLaunch | None = None
+        """The approval handle of the CLI, once it has one."""
         self._read = read
+        self._web = web
         self._session = session_id
         self._server: asyncio.Server | None = None
         self._told: tuple[object, ...] | None = None
@@ -112,6 +119,10 @@ class ProjectAccess:
         if request.method not in DECODERS:
             raise msgspec.ValidationError("unknown method")
         query = DECODERS[request.method].decode(request.params)
+        if isinstance(query, WEB_QUERIES):
+            if self._web is None:
+                raise msgspec.ValidationError("web models are not available to this terminal")
+            return await self._web.call(self.agent, query)
         if isinstance(query, FindingsQuery):
             return await self._read.findings(self._session, query)
         if isinstance(query, RunsQuery):
@@ -123,13 +134,13 @@ class ProjectAccess:
 
 async def open_access(
     read: ReadProjectState, session_id: str, launch: LocalPtyLaunch | None, profile: str,
-    executable: Path,
+    executable: Path, web: AgentWeb | None = None,
 ) -> ProjectAccess | None:
     """``None`` for a CLI on the far side of a container, which cannot reach the socket."""
     if launch is not None and launch.on_host:
         return None
     full = launch is not None and agent_kind(executable, profile) is not None
-    access = ProjectAccess(read, session_id, "full" if full else "commands")
+    access = ProjectAccess(read, session_id, "full" if full else "commands", web)
     try:
         await access.open()
     except OSError:

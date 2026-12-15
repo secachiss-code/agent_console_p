@@ -72,6 +72,8 @@ class RpcCatalog:
         "web.keep",
         "web.verify",
         "web.delete",
+        "web.configure",
+        "web.pending",
     )
     DEAD: tuple[str, ...] = (
         "git/operation",

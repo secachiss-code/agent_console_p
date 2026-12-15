@@ -35,7 +35,6 @@ class WebCatalog(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_field
 
 class WebModeCheck(msgspec.Struct, frozen=True, kw_only=True):
     """What a person saw in the account."""
-
     provider_id: str
     mode_id: str
     available: bool
@@ -96,6 +95,26 @@ class WebImportParams(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_
     """Links of the copied page that its plain text does not contain."""
 
 
+class WebConfigureParams(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):
+    """The automatic work of a site, or how agents may ask."""
+    provider_id: str = ""
+    auto: bool | None = None
+    agents: str = ""
+    """``session``: a person allows the first question of a session; ``free``: none."""
+
+
+class WebJob(msgspec.Struct, frozen=True, kw_only=True):
+    """A question of an agent for the companion: sent and answered without a person."""
+    task_id: str
+    provider_id: str
+    url: str
+    resumed: bool
+    mode: str
+    prompt: str
+    send: bool
+    """False for a first question in another mode: a person switches it on the site."""
+
+
 class WebVerifyParams(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):
     """``available`` is ``None`` to forget the mark."""
 
@@ -118,6 +137,8 @@ class WebProviderView(msgspec.Struct, frozen=True, kw_only=True):
     title: str
     url: str
     terms: str
+    auto: bool
+    """The companion sends the question and takes the answer without a click."""
     modes: tuple[WebModeView, ...]
 
 
@@ -143,6 +164,9 @@ class WebTaskView(msgspec.Struct, frozen=True, kw_only=True):
     """``draft``, ``sent`` (the last question went to the site) or ``imported`` (answered)."""
     session_url: str
     updated_at_ms: int
+    origin_session: str = ""
+    hold: str = ""
+    """An agent's question: ``approval`` while a person decides, ``refused`` after a no."""
 
 
 class WebMessageView(msgspec.Struct, frozen=True, kw_only=True):
@@ -170,3 +194,6 @@ class WebState(msgspec.Struct, frozen=True, kw_only=True):
     messages: tuple[WebMessageView, ...] = ()
     """The conversation ``selected``, oldest first."""
     companion: WebCompanion | None = None
+    agents: str = "session"
+    jobs: tuple[WebJob, ...] = ()
+    """Questions of agents for the companion; ``web.pending`` only."""

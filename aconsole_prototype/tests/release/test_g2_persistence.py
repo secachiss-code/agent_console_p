@@ -47,8 +47,8 @@ if TYPE_CHECKING:
 
 _APP = Path(__file__).resolve().parents[2]
 _REPO = _APP.parent
-_HEAD_REVISION = "0016"
-_OLD_REVISIONS = tuple(f"{number:04d}" for number in range(1, 15))
+_HEAD_REVISION = "0017"
+_OLD_REVISIONS = tuple(f"{number:04d}" for number in range(1, 17))
 _SETTINGS_KEY = "g2-settings-key"
 _SETTINGS_WRONG_KEY = "g2-settings-wrong-key"
 _PARALLEL_KEY = "g2-parallel-settings-key"
@@ -971,6 +971,10 @@ def _seed_at_revision(connection: sqlite3.Connection, revision: str) -> None:
         connection.execute(
             """INSERT INTO web_tasks (task_id, provider_id, mode_id, title, goal, prompt,
             updated_at_epoch_ms) VALUES ('web_1', 'kimi', 'chat', 'T', 'Why', 'Why', 15)""").close()
+    elif revision == "0016":
+        connection.execute(
+            """INSERT INTO web_tasks (task_id, provider_id, mode_id, title, goal, prompt,
+            updated_at_epoch_ms) VALUES ('web_2', 'kimi', 'chat', 'T', 'Why', 'Why', 16)""").close()
     else:
         raise AssertionError(f"unexpected revision {revision}")
 
@@ -1076,6 +1080,9 @@ def _verify_seed(connection: sqlite3.Connection, revision: str) -> list[str]:
     elif revision == "0015":
         checks.append("web-question")
         assert _cell(connection, "SELECT text FROM web_messages WHERE role = 'question'") == "Why"
+    elif revision == "0016":
+        checks.append("web-origin")
+        assert _cell(connection, "SELECT origin_session || hold FROM web_tasks") == ""
     else:
         raise AssertionError(f"unexpected revision {revision}")
     checks.append("strict")

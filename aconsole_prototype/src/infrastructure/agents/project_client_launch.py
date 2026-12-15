@@ -41,8 +41,9 @@ def codex_args(folder: Path, executable: Path) -> tuple[str, ...]:
     prefix = f"mcp_servers.{MCP_SERVER}"
     return ("-c", f"{prefix}.command={json.dumps(str(folder / CLIENT))}",
             "-c", f'{prefix}.args=["mcp"]',
-            # The methods only read; asking for each call would stop the agent for nothing.
-            "-c", f'{prefix}.default_tools_approval_mode="approve"')
+            # The methods read, and AConsole itself decides on a question to a web model.
+            "-c", f'{prefix}.default_tools_approval_mode="approve"',
+            "-c", f"{prefix}.tool_timeout_sec=90")
 
 
 def opencode_config(folder: Path) -> dict[str, object]:
