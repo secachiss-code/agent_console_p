@@ -1,6 +1,7 @@
 import type {
-  WebMessageView, WebModeView, WebProviderView, WebSource, WebState, WebTaskView,
+  WebMessageView, WebModeView, WebProviderView, WebState, WebTaskView,
 } from "../contracts/web";
+import type { WebQuestionView, WebSource } from "../contracts/web_queue";
 import type { JobState } from "../../companion/messages";
 import { tooLarge, type CompanionLink } from "../store/companion_link";
 import { messageOf } from "../store/project_state_follower";
@@ -8,22 +9,44 @@ import type { JsonValue, WsClient } from "../transport/ws_client";
 import { renderSafeMarkdown } from "./concept_view";
 import type { WorkspaceKey } from "./shell_view";
 
-const STATES: Readonly<Record<string, string>> = {
-  draft: "не отправлено", sent: "ждёт ответа", imported: "",
+/** The state of the head question of a conversation, as the daemon knows it. */
+const HEADS: Readonly<Record<string, string>> = {
+  approval: "вопрос агента ждёт вашего решения в разрешениях", queued: "в очереди",
+  preparing: "готовлю вопрос на сайте…", needs_user: "нужны вы", submitting: "отправляю…",
+  sent: "ждёт ответа", uncertain: "неизвестно, ушёл ли вопрос",
 };
-const HOLDS: Readonly<Record<string, string>> = {
-  approval: "вопрос агента ждёт вашего решения в разрешениях", refused: "вопрос агента отклонён",
+const REASONS: Readonly<Record<string, string>> = {
+  field_busy: "в поле сайта уже есть текст", insert_failed: "текст не вставился", form_changed: "поле изменилось",
+  manual_send: "отправьте вопрос на сайте сами", person_inserted: "отправьте вопрос на сайте сами",
+  auto_off: "автоотправка выключена: отправьте сами", tab_closed: "вкладка сайта закрыта",
+  no_confirmation: "сайт не показал вопрос после отправки", document_changed: "страница сайта перезагрузилась после отправки",
+  window_missed: "отправка не успела", migrated: "перенесён из прошлой версии: сверьте на сайте",
+  run_ended: "запуск агента закончился", policy_changed: "правила для агентов изменились",
+  payload_too_large: "текст длиннее предела", prepared_again: "текст будет собран заново",
+  manual: "отправьте вопрос на сайте, ответ добавьте ниже", not_sent: "вопрос не ушёл",
+  closed: "беседа закрыта",
 };
 /** What the companion sees in the tab of a conversation, until the answer is here. */
 const ON_SITE: Readonly<Partial<Record<JobState, string>>> = {
-  waiting: "открываю сайт…", blocked: "текст не вставлен: посмотрите вкладку сайта",
-  inserted: "вопрос на сайте, жду ответ…", answering: "сайт отвечает…",
+  waiting: "открываю сайт…", answering: "сайт отвечает…",
   ready: "ответ готов: нажмите «Забрать ответ» на сайте", taken: "забираю ответ…",
-  refused: "ответ не сохранён", closed: "вкладка сайта закрыта до ответа",
+  refused: "ответ не сохранён", closed: "вкладка сайта закрыта до ответа", lost: "вкладка сайта больше не ведёт вопрос",
+};
+/** Decisions of a person about the head question, by its state. */
+const FIXES: Readonly<Record<string, readonly (readonly [string, string])[]>> = {
+  approval: [["cancel", "Отменить вопрос"]],
+  queued: [["cancel", "Отменить вопрос"]],
+  preparing: [["cancel", "Отменить вопрос"]],
+  needs_user: [["resume_preparation", "Подготовить заново"], ["send_manually", "Скопировать и открыть сайт"],
+    ["confirm_sent", "Вопрос ушёл"], ["cancel", "Отменить вопрос"]],
+  submitting: [["open", "Открыть беседу"]],
+  uncertain: [["open", "Открыть беседу"], ["confirm_sent", "Вопрос ушёл"], ["confirm_not_sent", "Вопрос не ушёл"],
+    ["close_dialog", "Закрыть беседу"]],
+  sent: [["finish_without_answer", "Закончить без ответа"]],
 };
 
 type Method = "web.list" | "web.read" | "web.ask" | "web.open" | "web.import" | "web.keep" |
-  "web.verify" | "web.delete" | "web.configure";
+  "web.verify" | "web.delete" | "web.configure" | "web.resolve";
 
 /** What was typed and not sent, and the conversation on screen: both survive a rebuild. */
 interface Draft {
@@ -67,7 +90,7 @@ export class WebPanel {
   private readonly hint: HTMLElement;
   private readonly chat: HTMLElement;
   private readonly live: HTMLElement;
-  private readonly again: HTMLButtonElement;
+  private readonly fixes: HTMLElement;
   private readonly input: HTMLTextAreaElement;
   private readonly autoSend: HTMLInputElement;
   private readonly autoRow: HTMLElement;
@@ -75,14 +98,16 @@ export class WebPanel {
   private readonly submit: HTMLButtonElement;
   private readonly manual: HTMLDetailsElement;
   private readonly answer: HTMLTextAreaElement;
+  private readonly answerFor: HTMLElement;
   private readonly link: HTMLInputElement;
   private readonly remove: HTMLButtonElement;
-  private readonly actions: readonly HTMLButtonElement[];
+  private readonly actions: HTMLButtonElement[];
   private readonly unsubscribe: () => void;
   private readonly key: string;
   private links: WebSource[] = [];
   private state: WebState | null = null;
   private messages: readonly WebMessageView[] = [];
+  private questions: readonly WebQuestionView[] = [];
   private current: string | null = null;
   private drawn = "";
   private received = 0;
@@ -127,9 +152,9 @@ export class WebPanel {
     this.chat.setAttribute("role", "log");
     this.chat.setAttribute("aria-label", "Диалог");
     this.live = this.el("span");
-    this.again = this.button("Отправить ещё раз", () => { void this.run(() => this.deliver()); });
+    this.fixes = this.el("span", "web-fixes");
     const line = this.el("p", "web-live");
-    line.append(this.live, this.again);
+    line.append(this.live, this.fixes);
 
     const form = this.el("form", "web-form");
     form.addEventListener("submit", (event) => { event.preventDefault(); void this.run(() => this.ask()); });
@@ -168,9 +193,10 @@ export class WebPanel {
     this.link.placeholder = "https://… (необязательно)";
     const add = this.button("Добавить ответ", () => { void this.run(() => this.import()); });
     this.manual = this.el("details", "web-manual");
-    this.manual.append(this.text("summary", "Вставить ответ вручную"), this.field("Текст ответа", this.answer),
-      this.field("Ссылка на диалог", this.link), add);
-    this.actions = [this.submit, this.again, add];
+    this.answerFor = this.el("p", "settings-hint");
+    this.manual.append(this.text("summary", "Вставить ответ вручную"), this.answerFor,
+      this.field("Текст ответа", this.answer), this.field("Ссылка на диалог", this.link), add);
+    this.actions = [this.submit, add];
 
     const work = this.el("div", "web-work");
     work.append(this.head, this.choices, this.hint, this.chat, line, form, this.manual);
@@ -235,7 +261,10 @@ export class WebPanel {
     if (this.disposed) return state;
     // Only the list names the companion; other answers leave it as it was.
     this.state = { ...state, companion: state.companion ?? this.state?.companion };
-    if (state.selected != null && state.selected === this.current) this.messages = state.messages ?? [];
+    if (state.selected != null && state.selected === this.current) {
+      this.messages = state.messages ?? [];
+      this.questions = state.questions ?? [];
+    }
     this.render();
     return state;
   }
@@ -245,6 +274,7 @@ export class WebPanel {
       this.answer.value = this.link.value = "";
       this.links = [];
       this.messages = [];
+      this.questions = [];
     }
     this.current = id;
     this.remove.dataset.sure = "false";
@@ -254,46 +284,64 @@ export class WebPanel {
     if (id !== null) await this.send("web.read", { task_id: id });
   }
 
-  /** The question joins the conversation first, so nothing is lost when the site is not reached. */
+  /** The question joins the queue of the conversation; the page with the companion sends it. */
   private async ask(): Promise<string> {
     const text = this.input.value;
     if (text.trim() === "") {
       this.input.focus();
       return "";
     }
-    const state = await this.send("web.ask", this.current !== null ? { text, task_id: this.current } : {
-      text, provider_id: this.provider.value, mode_id: this.mode.value, skill_id: this.skill.value,
+    const request = crypto.randomUUID();
+    const state = await this.send("web.ask", this.current !== null ? { text, task_id: this.current, request_id: request } : {
+      text, provider_id: this.provider.value, mode_id: this.mode.value, skill_id: this.skill.value, request_id: request,
     });
+    // Only the text that went is cleared: a person may have typed more meanwhile.
     if (this.input.value === text) this.input.value = "";
     this.current = state.selected ?? null;
     this.messages = state.messages ?? [];
+    this.questions = state.questions ?? [];
     this.keepDraft();
     this.render();
-    return this.deliver();
+    if (this.companion !== null && this.companion.version !== null && !this.companion.outdated) {
+      void this.companion.deliver();
+      return "";
+    }
+    return this.byHand();
   }
 
-  /** Take the last question to the site: by the companion, or by the clipboard without it. */
-  private async deliver(): Promise<string> {
+  /** Without the companion a person sends: the text goes to the clipboard and the site opens. */
+  private async byHand(): Promise<string> {
     const task = this.task();
-    const site = this.site(task?.provider_id ?? "");
-    if (task === undefined || site === undefined) return "";
-    if (this.companion === null || this.companion.version === null) {
-      try {
-        await navigator.clipboard.writeText(task.prompt);
-      } catch {
-        throw new Error("Браузер не дал скопировать вопрос. Разрешите доступ к буферу обмена и отправьте ещё раз.");
-      }
-      await this.send("web.open", { task_id: task.task_id });
-      return "Вопрос скопирован, сайт открыт. Вставьте его там, а ответ добавьте ниже.";
+    const head = this.headQuestion();
+    if (task === undefined || head === undefined) return "";
+    if (head.state === "queued" || head.state === "preparing") await this.resolve("send_manually");
+    const prompt = this.task()?.prompt ?? task.prompt;
+    try {
+      await navigator.clipboard.writeText(prompt);
+    } catch {
+      throw new Error("Браузер не дал скопировать вопрос. Разрешите доступ к буферу обмена и нажмите ещё раз.");
     }
-    const send = this.autoSend.checked && this.usual(task);
-    await this.companion.send({
-      task: task.task_id, provider: site.id, url: task.session_url || site.url,
-      resumed: task.session_url !== "", prompt: task.prompt, auto: this.autoSend.checked, send,
-      mode: site.modes.find((item) => item.id === task.mode_id)?.title ?? task.mode_id,
-    });
-    await this.send("web.open", { task_id: task.task_id, companion: true });
-    return send ? "" : `Вопрос вставлен на ${site.title}. Проверьте режим и отправьте его там.`;
+    await this.send("web.open", { task_id: task.task_id });
+    return "Вопрос скопирован, сайт открыт. Вставьте его там, а ответ добавьте ниже.";
+  }
+
+  private async resolve(action: string): Promise<string> {
+    const task = this.task();
+    const head = this.headQuestion();
+    if (task === undefined || head === undefined) return "";
+    if (action === "open") {
+      await this.send("web.open", { task_id: task.task_id });
+      return "";
+    }
+    if (action === "send_manually" && head.state === "needs_user") return this.byHand();
+    await this.send("web.resolve", { task_id: task.task_id, question_id: head.question_id, action });
+    if (action === "resume_preparation") void this.companion?.deliver();
+    return "";
+  }
+
+  private headQuestion(): WebQuestionView | undefined {
+    const task = this.task();
+    return this.questions.find((item) => item.question_id === task?.head_question);
   }
 
   /** Other modes are switched on at the site, so the first question waits for a person. */
@@ -318,14 +366,19 @@ export class WebPanel {
     const version = this.companion?.version ?? null;
     const ready = state.companion ?? null;
     this.install.hidden = this.companion === null || (ready === null && version === null);
-    const key = `${version}|${ready?.version}`;
+    const outdated = this.companion?.outdated === true;
+    const key = `${version}|${ready?.version}|${outdated}`;
     if (this.install.dataset.key === key) return;
     this.install.dataset.key = key;
     const fresh = ready === null || version === ready.version;
     const title = version === null ? "Расширение для вставки и возврата ответа: не подключено"
-      : fresh ? "Расширение подключено" : "Расширение подключено, есть обновление";
+      : outdated ? "Расширение устарело: вопросы отправляются вручную"
+        : fresh ? "Расширение подключено" : "Расширение подключено, есть обновление";
     const body: HTMLElement[] = [];
-    if (version !== null) {
+    if (version !== null && outdated) {
+      body.push(this.text("p", "Откройте chrome://extensions и нажмите «Обновить» у AConsole, затем перезагрузите эту страницу.",
+        "settings-hint"));
+    } else if (version !== null) {
       body.push(this.text("p", fresh ? "Текст вставляется на сайт сам, ответ возвращается сюда."
         : "Обновится само, когда вы закроете вкладки сайтов и перезагрузите эту страницу.", "settings-hint"));
     } else if (ready !== null) {
@@ -356,7 +409,8 @@ export class WebPanel {
     const task = this.task();
     if (task === undefined) return "";
     const params = {
-      task_id: task.task_id, text: this.answer.value, session_url: this.link.value.trim(),
+      task_id: task.task_id, question_id: this.headQuestion()?.question_id ?? "", text: this.answer.value,
+      session_url: this.link.value.trim(),
       sources: this.links.slice(0, 1000).map((item) => ({ url: item.url, title: item.title ?? "" })),
     };
     if (tooLarge(params)) {
@@ -428,18 +482,20 @@ export class WebPanel {
     }
     this.conversation();
     this.live.textContent = task === undefined ? "" : this.progress(task);
-    const onSite = this.companion?.states.get(task?.task_id ?? "");
-    this.again.hidden = task === undefined || task.state === "imported" ||
-      (onSite !== undefined && !["blocked", "refused", "closed"].includes(onSite));
+    this.decisions(task);
     this.input.placeholder = task === undefined
       ? "Спросите что-нибудь. Enter — отправить, Shift+Enter — новая строка"
       : "Продолжите диалог. Enter — отправить, Shift+Enter — новая строка";
-    this.submit.textContent = connected ? `Отправить в ${site?.title ?? ""}` : "Скопировать и открыть сайт";
+    const usable = connected && this.companion?.outdated !== true;
+    this.submit.textContent = usable ? `Отправить в ${site?.title ?? ""}` : "Скопировать и открыть сайт";
     this.autoRow.hidden = this.terms.hidden = !connected;
     this.autoSend.checked = site?.auto ?? false;
     this.terms.textContent = [site?.terms ?? "", this.usual(task) ? ""
       : "Этот режим включается на сайте: первый вопрос отправьте там сами."].filter(Boolean).join(" ");
     this.manual.hidden = task === undefined;
+    const head = this.headQuestion();
+    this.answerFor.textContent = head === undefined ? "Ответ добавится к последнему вопросу."
+      : `Ответ на вопрос: «${head.title}».`;
     if (state.obstacle && !connected && this.note.textContent === "") this.say(`${state.obstacle}.`, true);
   }
 
@@ -472,13 +528,37 @@ export class WebPanel {
     if (last) this.chat.scrollTop = last.offsetTop - this.chat.offsetTop;
   }
 
+  /** The head question decides what is shown: the daemon knows it, the tab adds what it sees. */
   private progress(task: WebTaskView): string {
     const live = this.companion?.states.get(task.task_id);
     const error = this.companion?.errors.get(task.task_id);
-    const text = HOLDS[task.hold ?? ""] ?? (live && ON_SITE[live]) ?? STATES[task.state] ?? task.state;
+    const state = task.head_state ?? "";
+    const reason = REASONS[task.head_reason ?? ""] ?? "";
+    let text = state === "" ? "" : HEADS[state] ?? state;
+    const seen = live === undefined ? undefined : ON_SITE[live];
+    // What the tab sees is newer than the head state while the question is on its way.
+    const answering = live === "answering" || live === "ready" || live === "taken";
+    if (seen !== undefined && state !== "" && (["preparing", "submitting", "sent"].includes(state) || answering)) text = seen;
+    else if (reason) text = `${text}: ${reason}`;
+    if ((task.waiting ?? 0) > 0) text = `${text} · ещё ${task.waiting} в очереди`;
     const who = task.origin_session?.startsWith("concept:") ? "концепция" : "агент";
     const shown = task.origin_session ? `${who} · ${text || "ответ получен"}` : text;
     return error ? `${shown}: ${error}` : shown;
+  }
+
+  /** Buttons for the head question; rebuilt only when it changes, so a click is never lost. */
+  private decisions(task: WebTaskView | undefined): void {
+    const head = this.headQuestion();
+    const key = task === undefined || head === undefined ? "" : `${head.question_id}:${head.state}:${head.granted}`;
+    if (this.fixes.dataset.key === key) return;
+    this.fixes.dataset.key = key;
+    const list = (FIXES[head?.state ?? ""] ?? [])
+      .filter(([action]) => !(head?.granted && action === "resume_preparation"));
+    this.fixes.replaceChildren(...list.map(([action, label]) => {
+      const shown = action === "close_dialog" && task !== undefined
+        ? `${label} (вопросов: ${1 + (task.waiting ?? 0)})` : label;
+      return this.button(shown, () => { void this.run(() => this.resolve(action)); });
+    }));
   }
 
   private account(provider: WebProviderView, state: WebState): HTMLElement {

@@ -1805,3 +1805,9 @@ button.session-mark:hover { background: var(--panel-strong); }
 .concept-call[data-state="pending"] { border-color: var(--accent); }
 .concept-call button { justify-self: start; }
 .concept-call pre, .concept-work .web-message pre { margin: 0; max-height: 18rem; overflow: auto; white-space: pre-wrap; }
+
+.concept-diff { white-space: pre-wrap; max-height: 320px; overflow: auto; }
+.concept-diff span[data-kind="gone"] { color: #ff8a80; text-decoration: line-through; }
+.concept-diff span[data-kind="new"] { color: #7ee787; }
+.concept-conflict:not(:empty) { border: 1px solid #d29922; border-radius: 6px; padding: 8px; margin-bottom: 8px; }
+.web-fixes { display: inline-flex; flex-wrap: wrap; gap: 6px; margin-left: 8px; }

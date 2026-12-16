@@ -1,4 +1,4 @@
-import { COMPANION, PAGE, type FromPage, type ToPage } from "./messages";
+import { COMPANION, PAGE, type DeliveryReply, type FromPage, type ToPage } from "./messages";
 
 /**
  * Runs in the AConsole page and passes messages between it and the companion.
@@ -13,10 +13,26 @@ try {
   // That copy belongs to a companion that has been updated; it is silent already.
 }
 
-const post = (message: ToPage): void => {
-  window.postMessage({ from: COMPANION, message }, window.location.origin);
+const REPLY_MS = 20_000;
+const waiting = new Map<string, (reply: DeliveryReply | null) => void>();
+
+const post = (message: ToPage, call?: string): void => {
+  window.postMessage({ from: COMPANION, message, call }, window.location.origin);
 };
-const fromCompanion = (message: unknown): void => { post(message as ToPage); };
+
+/** Events of attempts wait for the daemon's answer: the companion clicks only on a grant. */
+const fromCompanion = (message: unknown, _sender: unknown, reply: (value: unknown) => void): boolean | void => {
+  const item = message as ToPage;
+  if (item.kind !== "deliver") {
+    post(item);
+    return;
+  }
+  const call = crypto.randomUUID();
+  const timer = setTimeout(() => { waiting.delete(call); reply(null); }, REPLY_MS);
+  waiting.set(call, (value) => { clearTimeout(timer); waiting.delete(call); reply(value); });
+  post(item, call);
+  return true;
+};
 
 const heard = (event: MessageEvent<unknown>): void => {
   if (event.source !== window || event.origin !== window.location.origin) return;
@@ -24,10 +40,12 @@ const heard = (event: MessageEvent<unknown>): void => {
     window.removeEventListener("message", heard);
     return;
   }
-  const data = event.data as { readonly from?: unknown; readonly message?: FromPage } | null;
-  if (data?.from === PAGE && data.message !== undefined) {
-    void chrome.runtime.sendMessage(data.message).catch(() => undefined);
-  }
+  const data = event.data as {
+    readonly from?: unknown; readonly message?: FromPage; readonly call?: string; readonly reply?: DeliveryReply;
+  } | null;
+  if (data?.from !== PAGE) return;
+  if (data.call !== undefined) waiting.get(data.call)?.(data.reply ?? null);
+  else if (data.message !== undefined) void chrome.runtime.sendMessage(data.message).catch(() => undefined);
 };
 
 window.addEventListener("message", heard);
@@ -37,4 +55,4 @@ shared.aconsoleBridge = () => {
   chrome.runtime.onMessage.removeListener(fromCompanion);
 };
 // The page may have said hello before this script was there: ask it to repeat.
-post({ kind: "ready", version: "" });
+post({ kind: "ready", version: "", protocol: 0, instance: "" });

@@ -21,6 +21,11 @@ const MODEL = `<!doctype html><main><rich-textarea>
   document.querySelector(".send-button").addEventListener("click", () => {
     const asked = field.textContent;
     field.textContent = "";
+    const query = document.createElement("user-query");
+    query.style.display = "block";
+    query.style.whiteSpace = "pre-wrap";
+    query.textContent = asked;
+    log.append(query);
     sent += 1;
     history.pushState({}, "", "/app/dialog" + sent);
     const answer = document.createElement("message-content");
@@ -96,7 +101,8 @@ test("a web model reads the concept, a person applies its change, the model hear
     const site = await opened;
     const call = panel.locator(".concept-call");
     await expect(call).toContainText("Раздел концепции · ждёт решения", { timeout: 40_000 });
-    await expect(call.locator("pre")).toContainText("## Риски");
+    await expect(call).toContainText("Раздел «Риски»: что изменится");
+    await expect(call.locator("pre")).toContainText("+ Устаревание кэша.");
 
     await call.getByRole("button", { name: "Применить" }).click();
     await expect(panel.locator(".concept-doc")).toContainText("Устаревание кэша.");
@@ -105,6 +111,41 @@ test("a web model reads the concept, a person applies its change, the model hear
       { timeout: 40_000 });
     await expect(panel.locator(".web-message details")).toHaveCount(1);
     expect(context.pages().filter((item) => item.url().startsWith("https://"))).toEqual([site]);
+
+    // "New dialog" stays chosen when the panel reads its state again.
+    const dialogs = panel.getByLabel("Диалог с моделью");
+    await dialogs.selectOption("");
+    await page.locator('.shell-tab[data-panel="web"]').click();
+    await page.locator('.shell-tab[data-panel="concepts"]').click();
+    await expect(dialogs).toHaveValue("");
+    await expect(panel.getByLabel("Сайт", { exact: true })).toBeVisible();
+
+    // A save over a revision saved meanwhile keeps the text typed and shows the newer one.
+    await panel.getByRole("button", { name: "Редактировать" }).click();
+    await panel.getByLabel("Текст концепции").fill("## Цель\n\nМоя правка.");
+    const other = await context.newPage();
+    await other.goto(daemon.url);
+    await session(other, false);
+    await other.locator('.shell-tab[data-panel="concepts"]').click();
+    const second = other.locator(".concept-work");
+    await second.getByRole("button", { name: "Редактировать" }).click();
+    await second.getByLabel("Текст концепции").fill("## Цель\n\nЧужая правка.");
+    await second.getByRole("button", { name: "Сохранить" }).click();
+    await expect(second.locator(".concept-doc")).toContainText("Чужая правка.");
+    await other.close();
+    await panel.getByRole("button", { name: "Сохранить", exact: true }).click();
+    await expect(panel.locator(".concept-conflict")).toContainText("сохранена ревизия 3");
+    await expect(panel.getByLabel("Текст концепции")).toHaveValue("## Цель\n\nМоя правка.");
+    await panel.getByRole("button", { name: "Сохранить мой текст поверх ревизии 3" }).click();
+    await expect(panel.locator(".concept-doc")).toContainText("Моя правка.");
+    await expect(panel.getByLabel("Ревизия")).toHaveValue("4");
+
+    // An older revision comes back as a new one.
+    await panel.getByLabel("Ревизия").selectOption("2");
+    await expect(panel.locator(".concept-doc")).toContainText("Устаревание кэша.");
+    await panel.getByRole("button", { name: "Восстановить ревизию 2" }).click();
+    await expect(panel.getByLabel("Ревизия")).toHaveValue("5");
+    await expect(panel.locator(".concept-doc")).toContainText("Устаревание кэша.");
     if (process.env["ACONSOLE_SHOTS"]) await page.screenshot({ path: `${process.env["ACONSOLE_SHOTS"]}/concept.png` });
   } finally {
     await context?.close();

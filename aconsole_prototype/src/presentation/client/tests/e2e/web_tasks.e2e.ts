@@ -48,6 +48,9 @@ test("without the companion a conversation works through the clipboard", async (
     const sent = await page.evaluate(() => navigator.clipboard.readText());
     expect(sent).toContain("# Обзор технологии");
     expect(sent).toMatch(/## Задача\s+Сравнить очереди$/);
+    await expect(panel.locator(".web-list li")).toContainText("нужны вы: отправьте вопрос на сайте");
+    // The person sends it and says so; the question is not taken for sent by itself.
+    await panel.locator(".web-fixes").getByRole("button", { name: "Вопрос ушёл" }).click();
     await expect(panel.locator(".web-list li")).toContainText("ждёт ответа");
 
     // A copied page: the plain text has no address, the HTML has.

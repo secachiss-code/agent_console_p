@@ -87,6 +87,13 @@ export function messageOf(error: unknown): string {
     ? String(error.message) : String(error);
 }
 
+/** The details of a refusal of the daemon: ``reason`` and the revisions of a conflict. */
+export function detailsOf(error: unknown): Readonly<Record<string, unknown>> {
+  const data = (error as { data?: { details?: unknown } } | null)?.data;
+  const details = data?.details;
+  return typeof details === "object" && details !== null ? details as Record<string, unknown> : {};
+}
+
 /** The one line that never calls unchecked files clean. */
 export function describeCoverage(status: ProjectStatus): string {
   switch (status.freshness.health) {

@@ -1,18 +1,23 @@
 import type { ConceptCallView, ConceptState } from "../contracts/concept";
 import type { WebMessageView } from "../contracts/web";
-import { messageOf } from "../store/project_state_follower";
+import { detailsOf, messageOf } from "../store/project_state_follower";
 import type { JsonValue, WsClient } from "../transport/ws_client";
+import { lineDiff, parsed, planLines, sectionOf } from "./concept_proposal";
 import { renderSafeMarkdown } from "./concept_view";
 
 type Method = "concept.read" | "concept.save" | "concept.delete" | "concept.configure" |
-  "concept.ask" | "concept.decide";
+  "concept.ask" | "concept.decide" | "concept.restore";
 
 const RESULTS = "Результаты инструментов AConsole";
 type Shown = Required<ConceptState>;
 const TEMPLATE = "## Цель\n\n## Контекст\n\n## Решение\n\n## Риски и вопросы\n";
 const CALL_STATES: Readonly<Record<string, string>> = {
   pending: "ждёт решения", applied: "применено", rejected: "отклонено", done: "выполнено",
-  failed: "ошибка",
+  failed: "ошибка", conflict: "концепция изменилась", stale: "устарело",
+};
+const BLOCKED: Readonly<Record<string, string>> = {
+  processing: "AConsole обрабатывает ответ модели: следующий вопрос уйдёт после этого.",
+  decisions: "Модель ждёт ваших решений по предложениям ниже: следующий вопрос уйдёт после них.",
 };
 const TOOL_NAMES: Readonly<Record<string, string>> = {
   concept_write: "Новая версия концепции", concept_section: "Раздел концепции",
@@ -45,6 +50,10 @@ export class ConceptPanel {
   private readonly stopNotices: () => void;
   private state: Shown | null = null;
   private editing: "new" | "edit" | null = null;
+  /** The revision the editor was opened on: a save over a newer one is a conflict. */
+  private base = 0;
+  private readonly conflict: HTMLElement;
+  private readonly hold: HTMLElement;
   private drawn = "";
   private disposed = false;
   private reload: ReturnType<typeof setTimeout> | null = null;
@@ -72,7 +81,9 @@ export class ConceptPanel {
     this.textInput.setAttribute("aria-label", "Текст концепции");
     const save = this.text("button", "Сохранить", "web-primary");
     save.type = "submit";
-    this.editor.append(this.titleInput, this.textInput, save,
+    this.conflict = this.el("div", "concept-conflict");
+    this.conflict.setAttribute("role", "alert");
+    this.editor.append(this.conflict, this.titleInput, this.textInput, save,
       this.button("Отмена", () => { this.editing = null; this.render(); }));
     this.editor.addEventListener("submit", (event) => { event.preventDefault(); void this.run(() => this.save()); });
 
@@ -80,7 +91,9 @@ export class ConceptPanel {
     this.dialogs = this.el("select");
     this.dialogs.setAttribute("aria-label", "Диалог с моделью");
     this.dialogs.addEventListener("change", () => {
-      void this.run(() => this.send("concept.read", { slug: this.slug(), dialog: this.dialogs.value }));
+      const value = this.dialogs.value;
+      void this.run(() => this.send("concept.read", value === ""
+        ? { slug: this.slug(), new_dialog: true } : { slug: this.slug(), dialog: value }));
     });
     this.site = this.el("select");
     this.site.setAttribute("aria-label", "Сайт");
@@ -99,7 +112,8 @@ export class ConceptPanel {
     });
     const submit = this.text("button", "Отправить модели", "web-primary");
     submit.type = "submit";
-    form.append(this.input, submit);
+    this.hold = this.el("p", "settings-hint");
+    form.append(this.input, submit, this.hold);
     form.addEventListener("submit", (event) => { event.preventDefault(); void this.run(() => this.ask()); });
     const choose = this.el("div", "web-choices");
     choose.append(this.dialogs, this.site);
@@ -137,7 +151,7 @@ export class ConceptPanel {
     if (this.editing !== null) return;
     const state = this.state;
     await this.run(() => this.send("concept.read", {
-      slug: state?.selected ?? "", dialog: state?.dialog ?? "",
+      slug: state?.selected ?? "", ...(state?.new_dialog ? { new_dialog: true } : { dialog: state?.dialog ?? "" }),
       revision: state && state.revision !== state.current ? state.revision : 0 }));
   }
 
@@ -150,7 +164,8 @@ export class ConceptPanel {
     if (this.disposed) return;
     this.state = {
       selected: null, title: "", markdown: "", revision: 0, current: 0, files: false, sources: [],
-      dialogs: [], dialog: null, messages: [], calls: [], ...state,
+      dialogs: [], dialog: null, messages: [], calls: [], title_inferred: false, new_dialog: false, blocked: "",
+      ...state,
     };
     this.render();
   }
@@ -169,6 +184,8 @@ export class ConceptPanel {
     this.editing = mode;
     this.titleInput.value = mode === "new" ? "" : this.state?.title ?? "";
     this.textInput.value = mode === "new" ? TEMPLATE : this.state?.markdown ?? "";
+    this.base = mode === "new" ? 0 : this.state?.revision ?? 0;
+    this.conflict.replaceChildren();
     this.render();
     this.titleInput.focus();
   }
@@ -176,23 +193,54 @@ export class ConceptPanel {
   private async save(): Promise<string> {
     const state = this.state;
     const fresh = this.editing === "new";
-    await this.send("concept.save", {
-      title: this.titleInput.value, markdown: this.textInput.value,
-      slug: fresh ? "" : state?.selected ?? "", revision: fresh ? 0 : state?.current ?? 0,
-    });
+    try {
+      await this.send("concept.save", {
+        title: this.titleInput.value, markdown: this.textInput.value,
+        slug: fresh ? "" : state?.selected ?? "", revision: fresh ? 0 : this.base,
+      });
+    } catch (error) {
+      const current = Number(detailsOf(error)["current_revision"] ?? 0);
+      if (fresh || current === 0) throw error;
+      await this.clash(current);
+      return "";
+    }
     this.editing = null;
+    this.conflict.replaceChildren();
     this.render();
     return fresh ? "Концепция создана." : "Сохранена новая ревизия.";
+  }
+
+  /** Somebody saved meanwhile: the text typed stays in the editor, the newer one is shown. */
+  private async clash(current: number): Promise<void> {
+    const mine = this.textInput.value;
+    const slug = this.slug();
+    const theirs = await this.client.request("concept.read", { slug, revision: current }) as ConceptState;
+    const fold = this.el("details");
+    const diff = this.el("pre", "concept-diff");
+    for (const line of lineDiff(theirs.markdown ?? "", mine)) {
+      const row = this.text("span", `${line.kind === "gone" ? "−" : line.kind === "new" ? "+" : " "} ${line.text}\n`);
+      row.dataset.kind = line.kind;
+      diff.append(row);
+    }
+    fold.append(this.text("summary", `Сравнить с ревизией ${current}`), diff);
+    this.conflict.replaceChildren(
+      this.text("p", `Пока вы правили, сохранена ревизия ${current}. Ваш текст остался в редакторе.`),
+      fold,
+      this.button(`Сохранить мой текст поверх ревизии ${current}`, () => {
+        this.base = current;
+        void this.run(() => this.save());
+      }));
   }
 
   private async ask(): Promise<string> {
     const text = this.input.value.trim();
     if (!text) return "";
     const fresh = this.dialogs.value === "";
+    const request = crypto.randomUUID();
     await this.send("concept.ask", fresh
-      ? { slug: this.slug(), text, provider_id: this.site.value }
-      : { slug: this.slug(), text, dialog: this.dialogs.value });
-    this.input.value = "";
+      ? { slug: this.slug(), text, provider_id: this.site.value, request_id: request }
+      : { slug: this.slug(), text, dialog: this.dialogs.value, request_id: request });
+    if (this.input.value.trim() === text) this.input.value = "";
     return "Отправлено. Ответ появится здесь, когда сайт закончит.";
   }
 
@@ -230,12 +278,14 @@ export class ConceptPanel {
     if (state.sources.length === 0) this.sources.hidden = true;
     const dialogs = state.dialogs.map((item): [string, string] => [item.task_id,
       `${state.providers.find((site) => site.id === item.provider_id)?.title ?? item.provider_id} · ${item.title}`]);
-    this.options(this.dialogs, [...dialogs, ["", "Новый диалог…"]], state.dialog ?? "");
+    this.options(this.dialogs, [...dialogs, ["", "Новый диалог…"]], state.new_dialog ? "" : state.dialog ?? "");
     this.options(this.site, state.providers.map((site): [string, string] =>
       [site.id, site.auto ? site.title : `${site.title} (нет автоматической отправки)`]),
     this.site.value || (state.providers.find((site) => site.auto)?.id ?? ""));
     this.site.hidden = this.dialogs.value !== "";
     this.conversation(state.messages);
+    this.hold.textContent = BLOCKED[state.blocked] ?? state.blocked;
+    this.hold.hidden = state.blocked === "";
     this.calls.replaceChildren(...state.calls.filter((call) => TOOL_NAMES[call.tool] !== undefined)
       .map((call) => this.call(call)));
   }
@@ -262,8 +312,20 @@ export class ConceptPanel {
       if (!window.confirm(`Удалить концепцию «${state.title}» и её диалоги?`)) return;
       void this.run(() => this.send("concept.delete", { slug: this.slug() }));
     });
-    this.head.replaceChildren(this.text("h3", state.title), revisions,
-      this.button("Редактировать", () => { this.edit("edit"); }), remove, filesRow);
+    const old = state.revision !== state.current;
+    const title = this.text("h3", state.title);
+    if (state.title_inferred) title.title = "У этой ревизии не сохранено название: показано текущее.";
+    const restore = this.button(`Восстановить ревизию ${state.revision}`, () => {
+      void this.run(async () => {
+        await this.send("concept.restore", { slug: this.slug(), revision: state.revision, head: state.current });
+        return "Восстановлено новой ревизией.";
+      });
+    });
+    restore.hidden = !old;
+    const edit = this.button("Редактировать", () => { this.edit("edit"); });
+    edit.hidden = old;
+    this.head.replaceChildren(title, revisions, edit, restore, remove, filesRow);
+    if (state.title_inferred) this.head.append(this.text("small", "название не сохранено в ревизии", "settings-hint"));
   }
 
   /** Redrawn only when it has changed: a person may be reading or copying it. */
@@ -291,9 +353,14 @@ export class ConceptPanel {
   private call(call: ConceptCallView): HTMLElement {
     const box = this.el("article", "concept-call");
     box.dataset.state = call.state;
-    box.append(this.text("strong", `${TOOL_NAMES[call.tool] ?? call.tool} · ${CALL_STATES[call.state] ?? call.state}`));
-    const args = this.text("pre", preview(call.args));
-    box.append(args);
+    const current = this.state?.current ?? 0;
+    const base = call.base_revision ?? 0;
+    box.append(this.text("strong", `${TOOL_NAMES[call.tool] ?? call.tool} · ${CALL_STATES[call.state] ?? call.state}`),
+      this.text("small", base ? ` к ревизии ${base}` : "", "settings-hint"));
+    if (call.state === "pending" && base && base !== current) {
+      box.append(this.text("p", `Концепция изменилась после предложения: сейчас ревизия ${current}.`, "settings-hint"));
+    }
+    box.append(this.proposal(call));
     if (call.result) box.append(this.text("p", call.result, "settings-hint"));
     if (call.state === "pending") {
       const apply = this.button("Применить", () => {
@@ -304,7 +371,47 @@ export class ConceptPanel {
         void this.run(() => this.send("concept.decide", { call_id: call.call_id, apply: false }));
       }));
     }
+    if (call.state === "conflict" || call.state === "stale") {
+      box.append(this.button("Запросить заново", () => {
+        void this.run(async () => {
+          await this.send("concept.ask", { slug: this.slug(), dialog: call.task_id, request_id: crypto.randomUUID(),
+            text: `Предложение ${call.tool} было сделано для ревизии ${base || "?"}, а текущая — ${current}. ` +
+              "Прочитай текущую ревизию и повтори предложение для неё." });
+          return "Модель попросили повторить предложение.";
+        });
+      }));
+    }
+    if (call.tool === "plan_draft" && call.state === "applied") {
+      box.append(this.button("Открыть черновик", () => {
+        const tab = this.doc.querySelector<HTMLElement>('.shell-tab[data-panel="plan"]');
+        if (tab === null) this.say("Черновик во вкладке Plan сессии: откройте сессию проекта.", true);
+        else tab.click();
+      }));
+    }
     return box;
+  }
+
+  /** What would change: lines of the text against the base, or the steps of a plan. */
+  private proposal(call: ConceptCallView): HTMLElement {
+    const args = parsed(call.args);
+    if (call.tool === "plan_draft") return this.text("pre", planLines(args).join("\n"));
+    const markdown = typeof args["markdown"] === "string" ? args["markdown"] : "";
+    const heading = typeof args["heading"] === "string" ? args["heading"] : "";
+    const state = this.state;
+    if (state === null || call.state !== "pending" || state.revision !== state.current) {
+      return this.text("pre", heading ? `## ${heading}\n\n${markdown}` : markdown || call.args);
+    }
+    const before = call.tool === "concept_section" ? sectionOf(state.markdown, heading) : state.markdown;
+    const fold = this.el("details");
+    fold.open = true;
+    const diff = this.el("pre", "concept-diff");
+    for (const line of lineDiff(before, markdown)) {
+      const row = this.text("span", `${line.kind === "gone" ? "−" : line.kind === "new" ? "+" : " "} ${line.text}\n`);
+      row.dataset.kind = line.kind;
+      diff.append(row);
+    }
+    fold.append(this.text("summary", heading ? `Раздел «${heading}»: что изменится` : "Что изменится"), diff);
+    return fold;
   }
 
   private options(select: HTMLSelectElement, items: readonly (readonly [string, string])[], value: string): void {
@@ -339,18 +446,5 @@ export class ConceptPanel {
     const node = this.doc.createElement(tag);
     if (className) node.className = className;
     return node;
-  }
-}
-
-/** The text a person needs to judge a change: the markdown itself, not escaped JSON. */
-function preview(args: string): string {
-  try {
-    const value = JSON.parse(args) as Record<string, unknown>;
-    if (typeof value.markdown === "string") {
-      return typeof value.heading === "string" ? `## ${value.heading}\n\n${value.markdown}` : value.markdown;
-    }
-    return JSON.stringify(value, null, 2);
-  } catch {
-    return args;
   }
 }

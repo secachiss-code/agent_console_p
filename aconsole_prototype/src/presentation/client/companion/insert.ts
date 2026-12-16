@@ -1,7 +1,15 @@
-/** Rich fields turn "1." and "**" into real lists and bold text, so only letters can be compared. */
-const letters = (text: string): string => text.replace(/[^\p{L}]/gu, "");
-const holds = (field: HTMLElement, text: string): boolean =>
-  contentOf(field).trim() !== "" && letters(contentOf(field)) === letters(text);
+/**
+ * The text as a rich field may show it: list markers, emphasis and heading marks become markup,
+ * spaces and line breaks change. Letters, digits, signs and addresses must stay exactly.
+ */
+export function significant(text: string): string {
+  return text.split("\n").map((line) => line.replace(/^\s*(?:\d+[.)]|[-*+•]|#{1,6}|>)\s+/, ""))
+    .join("\n").replace(/\*\*|__|`/g, "").replace(/\s+/g, "");
+}
+/** Whether the field holds exactly ``text``, markup aside. */
+export function holds(field: HTMLElement, text: string): boolean {
+  return contentOf(field).trim() !== "" && significant(contentOf(field)) === significant(text);
+}
 /** Claude and ChatGPT make a file of a paste above a few thousand characters. */
 const LONG_PASTE = 2500;
 const settle = (): Promise<void> => new Promise((done) => { setTimeout(done, 350); });
@@ -44,27 +52,26 @@ export async function insert(field: HTMLElement, text: string, filesLongPaste = 
 const disabled = (button: HTMLElement): boolean =>
   button.matches(":disabled") || button.getAttribute("aria-disabled") === "true";
 
-/** Press ``button()`` or Enter, once; returns whether the field was emptied by the site. */
-export async function send(field: () => HTMLElement | undefined, button: () => HTMLElement | undefined): Promise<boolean> {
-  // The button wakes up a little after the text has come.
+/** Wait a little for the send button to wake up; ``undefined`` means Enter will be used. */
+export async function sendButton(button: () => HTMLElement | undefined): Promise<HTMLElement | undefined> {
   for (let wait = 0; wait < 10; wait += 1) {
     const found = button();
-    if (found !== undefined && !disabled(found)) break;
+    if (found !== undefined && !disabled(found)) return found;
     await settle();
   }
   const found = button();
-  if (found !== undefined && !disabled(found)) found.click();
-  else {
-    const key = { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true, cancelable: true };
-    field()?.dispatchEvent(new KeyboardEvent("keydown", key));
-    field()?.dispatchEvent(new KeyboardEvent("keyup", key));
+  return found !== undefined && !disabled(found) ? found : undefined;
+}
+
+/** One press of the button, or of Enter in the field when there is no button. Never repeated. */
+export function press(field: HTMLElement | undefined, button: HTMLElement | undefined): void {
+  if (button !== undefined) {
+    button.click();
+    return;
   }
-  for (let wait = 0; wait < 10; wait += 1) {
-    await settle();
-    const left = field();
-    if (left === undefined || contentOf(left).trim() === "") return true;
-  }
-  return false;
+  const key = { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true, cancelable: true };
+  field?.dispatchEvent(new KeyboardEvent("keydown", key));
+  field?.dispatchEvent(new KeyboardEvent("keyup", key));
 }
 
 function select(field: HTMLElement): void {

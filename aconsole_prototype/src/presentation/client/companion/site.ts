@@ -1,14 +1,23 @@
 import { Card } from "./card";
-import { contentOf, insert, send } from "./insert";
+import { contentOf, holds, insert, press, sendButton, significant } from "./insert";
 import { markdownOf } from "./markdown";
-import type { FromSite, Job, JobState, TabJob, ToSite } from "./messages";
+import type { Delivery, DeliveryReply, FromSite, Job, JobState, TabJob, ToSite } from "./messages";
 import { matches, rulesOf, type SiteRules } from "./sites";
 
-/** Runs on the sites. A tab that AConsole did not open for a task is left alone. */
+/**
+ * Runs on the sites. A tab that AConsole did not open for a question is left alone.
+ *
+ * AConsole clicks send at most once per question, only with the grant of the daemon and only
+ * within its window. "Sent" is said only when the site shows the question in the conversation.
+ */
 const TICK_MS = 1000;
 const QUIET_TICKS = 5;
 /** How long an opened conversation may take to show its earlier messages. */
 const HISTORY_TICKS = 15;
+const RENEW_TICKS = 10;
+/** After the click the site has this long to show the question, then a person decides. */
+const CONFIRM_TICKS = 60;
+const PREPARING: readonly JobState[] = ["waiting", "inserted"];
 const ask = (message: FromSite): Promise<unknown> => chrome.runtime.sendMessage(message);
 const textOf = (element: HTMLElement | undefined): string => element?.innerText.trim() ?? "";
 
@@ -17,15 +26,18 @@ class SiteTask {
   private readonly card = new Card();
   private job: Job;
   private state: JobState;
-  /** The last answer before this question, and how many there were. */
+  /** The last answer before this question, and how many answers and questions there were. */
   private base: string;
   private before = Number.POSITIVE_INFINITY;
+  private asked = Number.POSITIVE_INFINITY;
   /** One name for each answer on the page, however often it is taken. */
   private readonly names = new WeakMap<HTMLElement, string>();
   private seen = "";
   private quiet = 0;
   private waited = 0;
+  private ticks = 0;
   private taken = "";
+  private note = "";
   private working = false;
 
   constructor(found: TabJob) {
@@ -36,7 +48,7 @@ class SiteTask {
     chrome.runtime.onMessage.addListener((raw, _sender, reply) => {
       const message = raw as ToSite;
       if (message.kind === "next") reply(this.next(message.found));
-      else if (message.task === this.job.task && (this.state === "taken" || this.state === "refused")) {
+      else if (message.attempt === this.job.attempt && (this.state === "taken" || this.state === "refused")) {
         this.state = message.error === "" ? "saved" : "refused";
         this.draw(message.error);
       }
@@ -57,6 +69,8 @@ class SiteTask {
     this.job = found.job;
     this.state = found.state;
     this.waited = HISTORY_TICKS;
+    this.ticks = 0;
+    this.note = "";
     this.draw();
     void this.tick();
     return true;
@@ -64,15 +78,19 @@ class SiteTask {
 
   private async tick(): Promise<void> {
     if (this.working) return;
+    this.ticks += 1;
+    if (PREPARING.includes(this.state) && this.ticks % RENEW_TICKS === 0 && !await this.renew()) return;
     if (this.state === "waiting") {
       const field = this.field();
       if (field === undefined || !this.settled()) return;
-      if (contentOf(field).trim() !== "") void this.move("blocked");
-      else await this.put(field, this.job.send);
+      this.count();
+      if (contentOf(field).trim() !== "") await this.hold("blocked", "field_busy");
+      else await this.put(field);
       return;
     }
-    if (this.state === "blocked") return;
-    this.watch();
+    if (this.state === "blocked" || this.state === "inserted") return;
+    if (this.state === "needs_user" || this.state === "submitting" || this.state === "uncertain") await this.confirm();
+    if (["sent", "answering", "ready", "needs_user", "uncertain"].includes(this.state)) this.watch();
   }
 
   /** Earlier messages that come after the question would be taken for its answer. */
@@ -85,28 +103,98 @@ class SiteTask {
     return this.quiet >= 2;
   }
 
-  private async put(field: HTMLElement, sending = false): Promise<void> {
+  /** What was on the page before this question. */
+  private count(): void {
+    const answers = matches(this.rules.answer);
+    this.before = answers.length;
+    this.asked = matches(this.rules.outgoing).length;
+    this.base = textOf(answers.at(-1));
+    this.seen = this.taken = "";
+    this.quiet = 0;
+  }
+
+  private async put(field: HTMLElement, byPerson = false): Promise<void> {
     this.working = true;
     try {
-      const answers = matches(this.rules.answer);
-      this.before = answers.length;
-      this.base = textOf(answers.at(-1));
-      this.seen = this.taken = "";
-      this.quiet = 0;
+      if (byPerson) this.count();
       if (!await insert(field, this.job.prompt, this.rules.filesLongPaste)) {
-        void this.move("blocked");
+        await this.hold("blocked", "insert_failed");
         return;
       }
-      // Noted before the click: a tab that reloads must not send twice.
+      // Noted before any click: a tab that reloads must not send twice.
       await this.move("inserted");
-      if (!sending) return;
-      this.card.say("Отправляю…");
-      if (await send(() => this.field(), () => matches(this.rules.send).at(-1))) {
-        this.card.say("Отправлено, жду ответ.");
-      } else this.card.say("Не получилось отправить. Нажмите кнопку отправки сами, ответ я дождусь.");
+      if (!this.job.send || byPerson) {
+        await this.hold("needs_user", this.job.send ? "person_inserted" : "manual_send");
+        return;
+      }
+      await this.click();
     } finally {
       this.working = false;
     }
+  }
+
+  /** One click, granted by the daemon for this question, within its window. */
+  private async click(): Promise<void> {
+    this.card.say("Отправляю…");
+    const button = await sendButton(() => matches(this.rules.send).at(-1));
+    const field = this.field();
+    if (field === undefined || !holds(field, this.job.prompt)) {
+      await this.hold("blocked", "form_changed");
+      return;
+    }
+    const reply = await this.deliver("begin_send", "");
+    const started = performance.now();
+    if (reply === null || !reply.granted) {
+      await this.refused(reply);
+      return;
+    }
+    await this.move("submitting");
+    if (performance.now() - started > reply.windowMs || !holds(field, this.job.prompt)) {
+      // Nothing was clicked; a person tells AConsole so in the panel.
+      await this.deliver("uncertain", "window_missed");
+      await this.move("uncertain", "Не успел отправить: откройте панель «Web» в AConsole и скажите, ушёл ли вопрос.");
+      return;
+    }
+    press(field, button);
+    this.ticks = 0;
+  }
+
+  private async refused(reply: DeliveryReply | null): Promise<void> {
+    if (reply?.state === "needs_user") await this.move("needs_user");
+    else if (reply?.state === "approval") await this.move("needs_user", "Вопрос агента ждёт решения в AConsole.");
+    else await this.move("lost", reply?.reason ?? "AConsole не ответила");
+  }
+
+  /** The question is in the conversation: a new outgoing message with its text. */
+  private async confirm(): Promise<void> {
+    const outgoing = matches(this.rules.outgoing);
+    const wanted = significant(this.job.prompt);
+    // A reloaded page does not know how many there were: only the last one counts then.
+    const fresh = this.asked === Number.POSITIVE_INFINITY ? outgoing.slice(-1) : outgoing.slice(this.asked);
+    const shown = fresh.some((item) => significant(item.innerText) === wanted);
+    if (shown) {
+      if ((await this.deliver("sent", this.state === "submitting" ? "observed" : "observed_manual"))?.state === "sent") {
+        await this.move("sent");
+      }
+      return;
+    }
+    if (this.state === "submitting" && this.ticks >= CONFIRM_TICKS) {
+      await this.deliver("uncertain", "no_confirmation");
+      await this.move("uncertain");
+    }
+  }
+
+  /** Keep the claim while the text is prepared; the daemon may have taken it back. */
+  private async renew(): Promise<boolean> {
+    const reply = await this.deliver("renew", "");
+    if (reply?.state === "preparing") return true;
+    if (reply?.state === "needs_user") {
+      this.job = { ...this.job, send: false };
+      await this.move(this.state === "waiting" ? "waiting" : "needs_user");
+      return true;
+    }
+    await this.move("lost", "AConsole отменила этот вопрос.");
+    return false;
   }
 
   /** A new answer that has not changed for some seconds, with no stop button, is finished. */
@@ -117,10 +205,12 @@ class SiteTask {
     const writing = text !== this.seen || matches(this.rules.stop).length > 0;
     this.seen = text;
     this.quiet = writing ? 0 : this.quiet + 1;
-    if (this.quiet < QUIET_TICKS) void this.move("answering");
-    else if (this.state === "answering") {
+    if (this.quiet < QUIET_TICKS) {
+      // A site that does not show questions in a way we know still shows the answer.
+      if (["sent", "needs_user", "uncertain"].includes(this.state)) void this.move("answering");
+    } else if (this.state === "answering") {
       void this.move("ready");
-      if (this.job.auto) void this.take(false);
+      if (this.job.send) void this.take(false);
     }
   }
 
@@ -141,40 +231,62 @@ class SiteTask {
     // After a reload this answer is an old one.
     this.base = this.taken;
     await this.move("taken");
-    await ask({ kind: "answer", task: this.job.task, reply, text, sessionUrl: window.location.href });
+    const message: FromSite = { kind: "answer", attempt: this.job.attempt, reply, text, sessionUrl: window.location.href };
+    const result = await ask(message) as { error?: string } | null;
+    if (result?.error) await this.move("refused", result.error);
   }
 
   private field(): HTMLElement | undefined {
     return matches(this.rules.input).at(-1);
   }
 
-  private async move(state: JobState): Promise<void> {
-    if (this.state === state) return;
+  private async deliver(event: Delivery, reason: string): Promise<DeliveryReply | null> {
+    return await ask({ kind: "deliver", attempt: this.job.attempt, event, reason }).catch(() => null) as DeliveryReply | null;
+  }
+
+  private async hold(state: JobState, reason: string): Promise<void> {
+    await this.move(state);
+    await this.deliver("needs_user", reason);
+  }
+
+  private async move(state: JobState, note = ""): Promise<void> {
+    if (this.state === state && this.note === note) return;
     this.state = state;
-    this.draw();
-    await ask({ kind: "state", task: this.job.task, state, base: this.base });
+    this.note = note;
+    this.draw(note);
+    await ask({ kind: "state", attempt: this.job.attempt, state, base: this.base, note });
   }
 
   private draw(error = ""): void {
-    const { mode, auto } = this.job;
+    const { mode } = this.job;
     const texts: Record<JobState, string> = {
       waiting: "Жду поле ввода. Если сайт просит войти, войдите: текст вставится сам.",
       blocked: "Не получилось вставить текст, или в поле уже что-то есть. «Вставить» заменит его содержимое.",
-      inserted: `Текст вставлен. Проверьте режим: «${mode}». Затем отправьте сами.`,
+      inserted: "Текст вставлен.",
+      needs_user: error || `Текст вставлен. Проверьте режим «${mode}» и отправьте сами: ответ я дождусь.`,
+      submitting: "Отправляю…",
+      sent: "Вопрос на сайте, жду ответ.",
+      uncertain: error || "Не вижу вопроса в беседе. Если он ушёл, нажмите «Вопрос виден»; иначе решите в панели «Web».",
       answering: "Сайт отвечает…",
-      ready: auto ? "Ответ готов." : "Ответ готов. Если это ещё не итог, например план исследования, продолжайте на сайте.",
+      ready: this.job.send ? "Ответ готов." : "Ответ готов. Если это ещё не итог, продолжайте на сайте.",
       taken: "Ответ передан. Если AConsole закрыта, он сохранится, когда вы её откроете.",
       saved: "Ответ в AConsole. Следующий вопрос придёт в эту же вкладку.",
       closed: "",
+      lost: `Эта вкладка больше не ведёт вопрос${error ? `: ${error}` : "."}`,
       refused: `AConsole не сохранила ответ: ${error || "причина в панели «Web»"}`,
     };
     this.card.say(texts[this.state]);
-    const put = ["Вставить", () => { const field = this.field(); if (field) void this.put(field); }] as const;
+    const put = ["Вставить", () => { const field = this.field(); if (field) void this.put(field, true); }] as const;
     const take = ["Забрать ответ", () => { void this.take(); }] as const;
     const copy = ["Скопировать текст", () => { void this.copy(this.job.prompt, "Текст скопирован."); }] as const;
     const check = ["Проверить сайт", () => { this.check(); }] as const;
+    const seen = ["Вопрос виден", () => { void this.deliver("sent", "person").then((reply) => {
+      if (reply?.state === "sent") void this.move("sent");
+    }); }] as const;
     if (this.state === "waiting") this.card.actions([copy, check]);
-    else if (this.state === "blocked") this.card.actions([put, copy, take, check]);
+    else if (this.state === "blocked" || this.state === "needs_user") this.card.actions([put, copy, take, check]);
+    else if (this.state === "uncertain") this.card.actions([seen, take, check]);
+    else if (this.state === "lost") this.card.actions([check]);
     else this.card.actions([take, check]);
   }
 
@@ -185,7 +297,7 @@ class SiteTask {
       return `${name}: ${matches(selectors).length}${used === undefined ? "" : ` (${used})`}`;
     };
     const report = [`${this.job.provider} · ${chrome.runtime.getManifest().version_name}`,
-      count("поле", this.rules.input), count("ответы", this.rules.answer),
+      count("поле", this.rules.input), count("ответы", this.rules.answer), count("вопросы", this.rules.outgoing),
       count("отправка", this.rules.send), count("идёт ответ", this.rules.stop), `состояние: ${this.state}`].join("\n");
     void this.copy(report, `${report}\n\nСкопировано.`);
   }
@@ -201,7 +313,7 @@ class SiteTask {
 }
 
 void (async () => {
-  // The tab may load faster than the companion notes its task.
+  // The tab may load faster than the companion notes its question.
   for (let attempt = 0; attempt < 4; attempt += 1) {
     const found = await ask({ kind: "job" }) as TabJob | null;
     if (found !== null) {

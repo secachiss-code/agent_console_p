@@ -8,6 +8,11 @@
 export interface SiteRules {
   readonly input: readonly string[];
   readonly answer: readonly string[];
+  /**
+   * Questions of the person in the conversation: a new one with the text of the question is the
+   * only proof that it was sent. Without a match AConsole never says "sent" by itself.
+   */
+  readonly outgoing: readonly string[];
   /** The button that sends; without a match the Enter key is used. */
   readonly send: readonly string[];
   /** The site makes a file of a long paste, so long texts are typed. */
@@ -22,6 +27,7 @@ const STOP = ["button[aria-label*='stop' i]", "button[aria-label*='остано�
 
 const RULES: Readonly<Record<string, SiteRules>> = {
   gemini: {
+    outgoing: ["user-query .query-text", "user-query"],
     input: ["rich-textarea .ql-editor[contenteditable='true']", ...INPUT],
     answer: ["deep-research-immersive-panel message-content", "immersive-panel message-content",
       "model-response message-content", "message-content", ".model-response-text"],
@@ -29,30 +35,35 @@ const RULES: Readonly<Record<string, SiteRules>> = {
     stop: ["button.send-button.stop", ...STOP],
   },
   kimi: {
+    outgoing: [".segment-user .user-content", ".chat-content-item-user"],
     input: [".chat-input-editor[contenteditable='true']", ...INPUT],
     answer: [".segment-assistant .markdown", ".chat-content-item-assistant .markdown", ".markdown"],
     send: [".send-button-container:not(.disabled):not(.stop)"],
     stop: [".send-button-container.stop", ...STOP],
   },
   perplexity: {
+    outgoing: ["[class*='group/query']", "h1.group\\/query"],
     input: ["#ask-input", ...INPUT],
     answer: ["[id^='markdown-content']", "main .prose"],
     send: ["button[data-testid='submit-button']", "button[aria-label='Submit']"],
     stop: STOP,
   },
   deepseek: {
+    outgoing: [".ds-message[data-role='user']"],
     input: ["textarea#chat-input", "textarea[placeholder*='DeepSeek']", ...INPUT],
     answer: [".ds-message .ds-markdown", ".ds-markdown"],
     send: [],
     stop: STOP,
   },
   zai: {
+    outgoing: [".chat-user .user-message", ".chat-user"],
     input: ["textarea#chat-input", ...INPUT],
     answer: [".chat-assistant .markdown-prose", ".chat-assistant", ".markdown-prose"],
     send: ["#send-message-button"],
     stop: STOP,
   },
   chatgpt: {
+    outgoing: ["[data-message-author-role='user']"],
     input: ["#prompt-textarea[contenteditable='true']", ...INPUT],
     answer: ["[data-message-author-role='assistant'] .markdown", "[data-message-author-role='assistant']"],
     send: ["button[data-testid='send-button']", "#composer-submit-button:not([data-testid='stop-button'])"],
@@ -60,6 +71,7 @@ const RULES: Readonly<Record<string, SiteRules>> = {
     filesLongPaste: true,
   },
   claude: {
+    outgoing: ["[data-testid='user-message']"],
     input: ["[data-testid='chat-input'][contenteditable='true']", ".ProseMirror[contenteditable='true']", ...INPUT],
     answer: [".font-claude-response", ".font-claude-message"],
     send: ["button[aria-label='Send message']", "button[aria-label='Отправить сообщение']"],
@@ -69,7 +81,7 @@ const RULES: Readonly<Record<string, SiteRules>> = {
 };
 
 export function rulesOf(provider: string): SiteRules {
-  return RULES[provider] ?? { input: INPUT, send: [], answer: ["main .markdown", "main .prose"], stop: STOP };
+  return RULES[provider] ?? { input: INPUT, send: [], answer: ["main .markdown", "main .prose"], outgoing: [], stop: STOP };
 }
 
 export function shown(element: Element): boolean {

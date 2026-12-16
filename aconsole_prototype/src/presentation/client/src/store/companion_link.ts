@@ -1,43 +1,58 @@
 import {
-  COMPANION, PAGE, type Answer, type FromPage, type Job, type JobState, type ToPage,
+  COMPANION, PAGE, PROTOCOL, type Answer, type DeliveryReply, type FromPage, type Job, type JobState, type ToPage,
 } from "../../companion/messages";
-import type { WebState } from "../contracts/web";
+import type { WebClaim, WebDelivery } from "../contracts/web_queue";
 import type { WsClient } from "../transport/ws_client";
-import { messageOf } from "./project_state_follower";
+import { detailsOf, messageOf } from "./project_state_follower";
 
 /** One command is one WebSocket message of at most 256 KiB, its envelope included. */
 export const MAX_COMMAND_BYTES = 250_000;
 const REPLY_MS = 5000;
+/** Leases end by themselves; a quiet page asks again now and then. */
+const CLAIM_EVERY_MS = 15_000;
 
-export function tooLarge(params: unknown): boolean {
-  return new TextEncoder().encode(JSON.stringify(params)).length > MAX_COMMAND_BYTES;
+/** The whole command as it goes over the socket, measured in bytes. */
+export function tooLarge(params: unknown, method = "web.import"): boolean {
+  const envelope = { jsonrpc: "2.0", id: 2 ** 31, method, params };
+  return new TextEncoder().encode(JSON.stringify(envelope)).length > MAX_COMMAND_BYTES;
 }
+
+/** The texts of the daemon's refusals that a person may meet in the card or the panel. */
+const REASONS: Readonly<Record<string, string>> = {
+  reply_conflict: "этот ответ сайта уже сохранён с другим текстом",
+  answer_conflict: "у вопроса уже есть ответ",
+  stale_attempt: "эта попытка уже не действует",
+  dialog_closed: "беседа закрыта",
+};
 
 /**
  * The browser companion as one project sees it.
  *
  * It lives as long as the project is open in the page, not as long as its "Web" panel:
- * an answer is saved whenever the site has finished it.
+ * it claims questions of the project one at a time and saves answers whenever they come.
  */
 export class CompanionLink {
   /** The build of the installed companion; ``null`` while none has answered. */
   version: string | null = null;
-  /** Grows with every saved answer and every change made by an agent. */
+  /** The companion speaks another protocol: it gets no work until it is reloaded. */
+  outdated = false;
+  /** Grows with every saved answer and every change made elsewhere. */
   received = 0;
+  /** What the companion sees, by conversation. */
   readonly states = new Map<string, JobState>();
   readonly errors = new Map<string, string>();
-  private expected = "";
+  private instance = "";
   private ready = false;
-  private readonly saving = new Set<string>();
-  /** Questions of agents handed to the companion by this page. */
-  private readonly delivering = new Set<string>();
+  private claiming = false;
   private again = false;
+  private readonly saving = new Set<string>();
+  private readonly timer: ReturnType<typeof setInterval>;
   private stopNotices: () => void = () => {};
   private readonly listeners = new Set<() => void>();
   private readonly heard = (event: MessageEvent<unknown>): void => {
     if (event.source !== window || event.origin !== window.location.origin) return;
-    const data = event.data as { readonly from?: unknown; readonly message?: ToPage } | null;
-    if (data?.from === COMPANION && data.message !== undefined) this.hear(data.message);
+    const data = event.data as { readonly from?: unknown; readonly message?: ToPage; readonly call?: string } | null;
+    if (data?.from === COMPANION && data.message !== undefined) this.hear(data.message, data.call);
   };
 
   constructor(private readonly client: WsClient, private readonly project: string) {
@@ -48,33 +63,42 @@ export class CompanionLink {
       this.changed();
       void this.deliver();
     });
+    this.timer = setInterval(() => { void this.deliver(); }, CLAIM_EVERY_MS);
   }
 
-  /** Hand the questions of agents to the companion: it sends them and brings the answers. */
+  /** Claim the questions that wait, one at a time, and hand each to the companion. */
   async deliver(): Promise<void> {
-    if (!this.ready || this.version === null) return;
-    if (this.delivering.size > 0) {
+    if (!this.ready || this.version === null || this.outdated || this.instance === "") return;
+    if (this.claiming) {
       this.again = true;
       return;
     }
+    this.claiming = true;
     try {
-      const state = await this.client.request("web.pending", {}) as WebState;
-      const jobs = (state.jobs ?? []).filter((job) => !this.delivering.has(job.task_id));
-      for (const job of jobs) this.delivering.add(job.task_id);
-      for (const job of jobs) {
+      for (;;) {
+        const found = await this.client.request("web.claim", { protocol: PROTOCOL, instance: this.instance }) as WebClaim;
+        if (found.reason === "protocol_outdated") {
+          this.outdated = true;
+          this.changed();
+          break;
+        }
+        const job = found.job;
+        if (job === null || job === undefined) break;
         try {
-          await this.send({ task: job.task_id, provider: job.provider_id, url: job.url,
-            resumed: job.resumed, mode: job.mode, prompt: job.prompt, auto: true, send: job.send });
-          await this.client.request("web.open", { task_id: job.task_id, companion: true });
+          await this.send({ project: this.project, task: job.task_id, question: job.question_id, attempt: job.attempt_id,
+            provider: job.provider_id, url: job.url, resumed: job.resumed, mode: job.mode, prompt: job.prompt,
+            send: job.send });
         } catch (reason) {
           this.errors.set(job.task_id, messageOf(reason));
           this.changed();
+          // The lease ends by itself and the question waits for the next claim.
+          break;
         }
       }
     } catch {
-      // The next notice or the next hello tries again.
+      // The next notice, hello or tick tries again.
     } finally {
-      this.delivering.clear();
+      this.claiming = false;
     }
     if (this.again) {
       this.again = false;
@@ -83,14 +107,25 @@ export class CompanionLink {
   }
 
   /** The project can save answers now: ask for those that wait. */
-  hello(expected = this.expected): void {
-    this.expected = expected;
+  hello(expected = ""): void {
     this.ready = true;
-    this.post({ kind: "hello", version: expected });
+    this.post({ kind: "hello", version: expected, protocol: PROTOCOL });
   }
 
-  /** Open the site of ``job`` in a new tab; resolves when the companion has taken it. */
-  async send(job: Omit<Job, "project">): Promise<void> {
+  subscribe(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => { this.listeners.delete(listener); };
+  }
+
+  dispose(): void {
+    this.stopNotices();
+    clearInterval(this.timer);
+    window.removeEventListener("message", this.heard);
+    this.listeners.clear();
+  }
+
+  /** Give a claimed job to the companion; resolves when it has taken it. */
+  private async send(job: Job): Promise<void> {
     this.states.delete(job.task);
     this.errors.delete(job.task);
     await new Promise<void>((done, fail) => {
@@ -101,24 +136,13 @@ export class CompanionLink {
       };
       const stop = this.subscribe(() => { if (this.states.has(job.task)) finish(done); });
       const timer = setTimeout(() => {
-        finish(() => { fail(new Error("Расширение не ответило. Обновите эту страницу и попробуйте ещё раз.")); });
+        finish(() => { fail(new Error("Расширение не ответило. Обновите эту страницу.")); });
       }, REPLY_MS);
-      this.post({ kind: "send", job: { ...job, project: this.project } });
+      this.post({ kind: "send", job });
     });
   }
 
-  subscribe(listener: () => void): () => void {
-    this.listeners.add(listener);
-    return () => { this.listeners.delete(listener); };
-  }
-
-  dispose(): void {
-    this.stopNotices();
-    window.removeEventListener("message", this.heard);
-    this.listeners.clear();
-  }
-
-  private hear(message: ToPage): void {
+  private hear(message: ToPage, call: string | undefined): void {
     if (message.kind === "ready") {
       // A companion that has just arrived does not know this page yet.
       if (message.version === "") {
@@ -126,10 +150,17 @@ export class CompanionLink {
         return;
       }
       this.version = message.version;
+      this.instance = message.instance;
+      this.outdated = message.protocol !== PROTOCOL;
       void this.deliver();
     } else if (message.kind === "state") {
       if (message.project !== this.project) return;
       this.states.set(message.task, message.state);
+      if (message.note) this.errors.set(message.task, message.note);
+    } else if (message.kind === "deliver") {
+      if (message.project !== this.project || call === undefined) return;
+      void this.relay(message, call);
+      return;
     } else {
       if (message.answer.project === this.project && this.ready) void this.save(message.answer);
       return;
@@ -137,23 +168,40 @@ export class CompanionLink {
     this.changed();
   }
 
+  /** An event of an attempt goes to the daemon; its reply goes back to the tab of the site. */
+  private async relay(message: Extract<ToPage, { kind: "deliver" }>, call: string): Promise<void> {
+    let reply: DeliveryReply | null = null;
+    try {
+      const result = await this.client.request("web.delivery", {
+        task_id: message.task, question_id: message.question, attempt_id: message.attempt,
+        event: message.event, reason: message.reason }) as WebDelivery;
+      reply = { state: result.state, granted: result.granted ?? false, windowMs: result.window_ms ?? 0,
+        reason: result.reason ?? "" };
+    } catch (reason) {
+      reply = { state: "", granted: false, windowMs: 0, reason: messageOf(reason) };
+    }
+    window.postMessage({ from: PAGE, call, reply }, window.location.origin);
+  }
+
   private async save(answer: Answer): Promise<void> {
     if (this.saving.has(answer.id)) return;
     this.saving.add(answer.id);
     let error = "";
     try {
-      const params = { task_id: answer.task, reply_id: answer.reply, text: answer.text, session_url: answer.sessionUrl, sources: [] };
+      const params = { task_id: answer.task, question_id: answer.question, attempt_id: answer.attempt,
+        reply_id: answer.reply, text: answer.text, session_url: answer.sessionUrl, sources: [] };
       if (tooLarge(params)) throw new Error("Ответ больше 240 КБ. Выделите часть и заберите её.");
       await this.client.request("web.import", params);
       this.received += 1;
       this.errors.delete(answer.task);
     } catch (reason) {
-      error = messageOf(reason);
+      const code = String(detailsOf(reason)["reason"] ?? "");
+      error = REASONS[code] ?? messageOf(reason);
       this.errors.set(answer.task, error);
     } finally {
       this.saving.delete(answer.id);
     }
-    this.post({ kind: "done", id: answer.id, task: answer.task, error });
+    this.post({ kind: "done", id: answer.id, attempt: answer.attempt, error });
     this.changed();
   }
 
