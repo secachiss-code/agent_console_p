@@ -61,3 +61,13 @@ def test_generator_is_idempotent() -> None:
     after = {path.name: path.read_text(encoding="utf-8") for path in sorted(_UI.glob("*.ts"))}
     assert before == after
     assert "app.snapshot" in after["catalog.ts"]
+
+
+def test_web_protocol_is_one_for_daemon_page_and_companion() -> None:
+    """An extension of another protocol gets no work; the numbers must move together."""
+    from pathlib import Path
+
+    from contracts.web_queue_dto import WEB_PROTOCOL
+
+    messages = Path(__file__).parents[3] / "src/presentation/client/companion/messages.ts"
+    assert f"export const PROTOCOL = {WEB_PROTOCOL};" in messages.read_text(encoding="utf-8")
