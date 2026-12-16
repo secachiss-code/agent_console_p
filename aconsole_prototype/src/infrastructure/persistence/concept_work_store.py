@@ -1,141 +1,114 @@
-"""Concepts, their options and the tool calls of a web model, in ``state.db``.
+"""Concepts and their options in ``state.db``. Writers run in the caller's transaction.
 
-Writers run in the caller's transaction.
+The tool calls of a web model live in ``concept_call_store``, the answers still
+to work on in ``concept_job_store``.
 """
 
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Sequence
-from contextlib import closing
-from time import time_ns
 
 import msgspec
 
 from application.use_cases.concept_body import ConceptBody
 from application.use_cases.concept_revision import ConceptRevision
-from contracts.concept_dto import ConceptCallView, ConceptItem
+from contracts.concept_dto import ConceptItem
 from infrastructure.persistence.concept_revision_ops import (
     append_revision,
     current_head,
     load_revision,
 )
+from infrastructure.persistence.web_sql import cell, now_ms, rows, run
 
 _ITEM = msgspec.json.Decoder(ConceptItem)
-_CALL = msgspec.json.Decoder(ConceptCallView)
 
 
 def list_concepts(connection: sqlite3.Connection, project_id: str) -> tuple[ConceptItem, ...]:
-    rows = _rows(connection, """SELECT json_object('slug', slug, 'title', title,
+    """For the list only; the chosen concept is read by its key."""
+    found = rows(connection, """SELECT json_object('slug', slug, 'title', title,
         'revision', current_revision, 'updated_at_ms', updated_at_epoch_ms)
         FROM concept_documents WHERE project_id = ?
         ORDER BY updated_at_epoch_ms DESC, slug LIMIT 200""", (project_id,))
-    return tuple(_ITEM.decode(str(row[0])) for row in rows)
+    return tuple(_ITEM.decode(str(row[0])) for row in found)
+
+
+def head(connection: sqlite3.Connection, project_id: str, slug: str) -> int:
+    """The current revision of ``slug`` in this project, 0 when there is none."""
+    found = current_head(connection, slug)
+    return found[1] if found is not None and found[0] == project_id else 0
+
+
+def project_of(connection: sqlite3.Connection, slug: str) -> str:
+    found = current_head(connection, slug)
+    return found[0] if found is not None else ""
 
 
 def read_concept(
     connection: sqlite3.Connection, project_id: str, slug: str, revision: int = 0,
 ) -> ConceptRevision | None:
     """``revision`` 0 is the current one."""
-    head = current_head(connection, slug)
-    if head is None or head[0] != project_id:
-        return None
-    return load_revision(connection, project_id, slug, revision or head[1])
+    number = head(connection, project_id, slug)
+    return load_revision(connection, project_id, slug, revision or number) if number else None
+
+
+def revision_title(connection: sqlite3.Connection, slug: str, revision: int) -> str | None:
+    """The title kept with a revision; ``None`` for one older than titles in revisions."""
+    found = cell(connection, """SELECT title FROM concept_revisions
+        WHERE concept_slug = ? AND revision_num = ?""", (slug, revision))
+    return None if found is None else str(found)
 
 
 def save_concept(
     connection: sqlite3.Connection, project_id: str, slug: str, expected: int, title: str,
     markdown: str, summary: str, author: str,
 ) -> int:
-    """Append a revision while ``expected`` is still the current one; 0 creates the concept."""
+    """Append a revision while ``expected`` is still the current one; 0 creates the concept.
+
+    The sources of the base revision stay with the new one."""
+    base = load_revision(connection, project_id, slug, expected) if expected else None
     saved = append_revision(connection, project_id, slug, expected, ConceptBody(
         title=title, summary=summary or title, markdown_content=markdown,
-        research_mode="manual", author_role=author, status="draft"), _now())
+        sources=base.body.sources if base is not None else (), research_mode="manual",
+        author_role=author, status="draft"), now_ms())
+    return saved.revision_num
+
+
+def restore(
+    connection: sqlite3.Connection, project_id: str, slug: str, revision: int, expected: int,
+) -> int:
+    """A new revision from an earlier one, while ``expected`` is still the current one."""
+    old = load_revision(connection, project_id, slug, revision)
+    if old is None:
+        raise ValueError("Такой ревизии нет.")
+    title = revision_title(connection, slug, revision) or old.body.title
+    saved = append_revision(connection, project_id, slug, expected, ConceptBody(
+        title=title, summary=f"Восстановлена ревизия {revision}",
+        markdown_content=old.body.markdown_content, sources=old.body.sources,
+        research_mode="manual", author_role="human", status="draft"), now_ms())
     return saved.revision_num
 
 
 def delete_concept(connection: sqlite3.Connection, project_id: str, slug: str) -> None:
-    _run(connection, "DELETE FROM web_tasks WHERE origin_session = ?", f"concept:{slug}")
-    _run(connection, "DELETE FROM concept_documents WHERE slug = ? AND project_id = ?",
-         slug, project_id)
+    _ = run(connection, "DELETE FROM web_tasks WHERE origin_session = ?", f"concept:{slug}")
+    _ = run(connection, "DELETE FROM concept_documents WHERE slug = ? AND project_id = ?",
+            slug, project_id)
 
 
 def files_allowed(connection: sqlite3.Connection, slug: str) -> bool:
-    rows = _rows(connection, "SELECT files_allowed FROM concept_options WHERE slug = ?", (slug,))
-    return bool(rows and rows[0][0])
+    return cell(connection, "SELECT files_allowed FROM concept_options WHERE slug = ?",
+                (slug,)) == 1
 
 
 def allow_files(connection: sqlite3.Connection, slug: str, allowed: bool) -> None:
-    _run(connection, """INSERT INTO concept_options (slug, files_allowed) VALUES (?, ?)
+    _ = run(connection, """INSERT INTO concept_options (slug, files_allowed) VALUES (?, ?)
         ON CONFLICT(slug) DO UPDATE SET files_allowed = excluded.files_allowed""",
-         slug, int(allowed))
-
-
-def add_calls(
-    connection: sqlite3.Connection, slug: str, task_id: str, message_id: str,
-    calls: Sequence[tuple[str, str, str, str]],
-) -> tuple[str, ...]:
-    """Note ``(tool, args_json, state, result)`` once per answer; return the ids noted now."""
-    added: list[str] = []
-    for index, (tool, args, state, result) in enumerate(calls):
-        call_id = f"{task_id}.{message_id}.{index}"
-        with closing(connection.execute("""INSERT INTO concept_calls (call_id, slug, task_id,
-            tool, args_json, state, result, created_at_epoch_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(call_id) DO NOTHING""",
-                (call_id, slug, task_id, tool, args, state, result, _now()))) as cursor:
-            if cursor.rowcount == 1:
-                added.append(call_id)
-    return tuple(added)
-
-
-def finish_call(connection: sqlite3.Connection, call_id: str, state: str, result: str) -> None:
-    _run(connection, "UPDATE concept_calls SET state = ?, result = ? WHERE call_id = ?",
-         state, result, call_id)
-
-
-def find_call(connection: sqlite3.Connection, call_id: str) -> ConceptCallView | None:
-    return next(iter(_calls(connection, "call_id = ?", call_id)), None)
-
-
-def task_calls(connection: sqlite3.Connection, task_id: str) -> tuple[ConceptCallView, ...]:
-    return _calls(connection, "task_id = ?", task_id)
-
-
-def mark_reported(connection: sqlite3.Connection, call_ids: Sequence[str]) -> None:
-    for call_id in call_ids:
-        _run(connection, "UPDATE concept_calls SET reported = 1 WHERE call_id = ?", call_id)
+            slug, int(allowed))
 
 
 def project_paths(connection: sqlite3.Connection, folder: str, limit: int) -> tuple[str, ...]:
     """Indexed files below ``folder``, the whole project for an empty one."""
     prefix = folder.strip("/")
-    rows = _rows(connection, """SELECT path FROM file_inventory
+    found = rows(connection, """SELECT path FROM file_inventory
         WHERE ?1 = '' OR path = ?1 OR substr(path, 1, length(?1) + 1) = ?1 || '/'
         ORDER BY path LIMIT ?2""", (prefix, limit))
-    return tuple(str(row[0]) for row in rows)
-
-
-def _calls(
-    connection: sqlite3.Connection, where: str, value: str,
-) -> tuple[ConceptCallView, ...]:
-    rows = _rows(connection, f"""SELECT json_object('call_id', call_id, 'task_id', task_id,
-        'tool', tool, 'args', args_json, 'state', state, 'result', result,
-        'reported', json(CASE reported WHEN 1 THEN 'true' ELSE 'false' END))
-        FROM concept_calls WHERE {where}
-        ORDER BY created_at_epoch_ms, call_id LIMIT 200""", (value,))
-    return tuple(_CALL.decode(str(row[0])) for row in rows)
-
-
-def _rows(
-    connection: sqlite3.Connection, query: str, values: Sequence[str | int] = (),
-) -> list[tuple[object, ...]]:
-    with closing(connection.execute(query, values)) as cursor:
-        return cursor.fetchall()
-
-
-def _run(connection: sqlite3.Connection, query: str, *values: str | int) -> None:
-    connection.execute(query, values).close()
-
-
-def _now() -> int:
-    return time_ns() // 1_000_000
+    return tuple(str(row[0]) for row in found)

@@ -16,9 +16,10 @@ READS = ("concept_read", "project_status", "project_tree", "project_findings", "
 WRITES = ("concept_write", "concept_section", "plan_draft")
 RESULTS = "Результаты инструментов AConsole"
 MAX_CALLS = 8
-_FENCE = re.compile(r"```[^\n`]*\n(.*?)```", re.DOTALL)
-_LINE = re.compile(r'^\s*(\{\s*"tool"\s*:.*\})\s*$', re.MULTILINE)
-_HEADING = re.compile(r"^##\s+(.+?)\s*$", re.MULTILINE)
+_FENCE = re.compile(r"^[ \t]*(```|~~~)([^\n`]*)\n(.*?)^[ \t]*\1[ \t]*$", re.DOTALL | re.MULTILINE)
+_LINE = re.compile(r'^[ \t]*(\{\s*"tool"\s*:.*\})[ \t]*$', re.MULTILINE)
+_HEADING = re.compile(r"^##\s+(.+?)\s*#*\s*$")
+_OPEN_FENCE = re.compile(r"^[ \t]{0,3}(```|~~~)")
 
 type Call = tuple[str, dict[str, JsonValue]]
 
@@ -57,17 +58,25 @@ SKILL = """# AConsole: работа над концепцией
 
 
 def calls_in(text: str) -> tuple[Call, ...]:
-    """Tool calls of one answer in order; a block that is not a call is ignored."""
-    found: list[Call] = []
-    blocks: list[str] = [*_FENCE.findall(text), *_LINE.findall(_FENCE.sub("", text))]
-    for raw in blocks:
+    """Tool calls of one answer in the order written.
+
+    A call is an ``aconsole`` block or a JSON object alone on a line outside any
+    block. Examples in blocks of other languages stay text."""
+    found: list[tuple[int, str]] = []
+    for match in _FENCE.finditer(text):
+        if match.group(2).strip().lower() == "aconsole":
+            found.append((match.start(), match.group(3)))
+    outside = _FENCE.sub(lambda match: " " * len(match.group(0)), text)
+    found.extend((match.start(), match.group(1)) for match in _LINE.finditer(outside))
+    calls: list[Call] = []
+    for _, raw in sorted(found):
         try:
             value = JsonTextParser(raw.strip()).parse()
         except AconsoleError:
             continue
         if isinstance(value, dict) and isinstance(tool := value.get("tool"), str):
-            found.append((tool, {key: item for key, item in value.items() if key != "tool"}))
-    return tuple(found[:MAX_CALLS])
+            calls.append((tool, {key: item for key, item in value.items() if key != "tool"}))
+    return tuple(calls[:MAX_CALLS])
 
 
 def first_question(title: str, markdown: str, files: bool, question: str) -> str:
@@ -85,13 +94,30 @@ def results_question(results: tuple[tuple[str, str, str], ...]) -> str:
     return "\n\n".join(parts)
 
 
+def headings(markdown: str) -> list[tuple[int, int, str]]:
+    """``(start, end of line, title)`` of the ``##`` headings outside code blocks."""
+    found: list[tuple[int, int, str]] = []
+    fence, offset = "", 0
+    for line in markdown.splitlines(keepends=True):
+        opened = _OPEN_FENCE.match(line)
+        if fence:
+            if opened and opened.group(1) == fence:
+                fence = ""
+        elif opened:
+            fence = opened.group(1)
+        elif match := _HEADING.match(line.rstrip("\n")):
+            found.append((offset, offset + len(line), match.group(1).strip()))
+        offset += len(line)
+    return found
+
+
 def replace_section(markdown: str, heading: str, body: str) -> str:
+    """Replace the section ``## heading`` or add it at the end; headings in code don't count."""
     title = " ".join(heading.strip().lstrip("#").split())
-    block = f"## {title}\n\n{body.strip()}\n"
-    matches = list(_HEADING.finditer(markdown))
-    for index, match in enumerate(matches):
-        if match.group(1).strip().lower() == title.lower():
-            end = matches[index + 1].start() if index + 1 < len(matches) else len(markdown)
-            kept = f"## {match.group(1).strip()}\n\n{body.strip()}\n"
-            return f"{markdown[:match.start()]}{kept}\n{markdown[end:].lstrip()}".rstrip() + "\n"
-    return f"{markdown.rstrip()}\n\n{block}"
+    marks = headings(markdown)
+    for index, (start, _, found) in enumerate(marks):
+        if found.lower() == title.lower():
+            end = marks[index + 1][0] if index + 1 < len(marks) else len(markdown)
+            kept = f"## {found}\n\n{body.strip()}\n"
+            return f"{markdown[:start]}{kept}\n{markdown[end:].lstrip()}".rstrip() + "\n"
+    return f"{markdown.rstrip()}\n\n## {title}\n\n{body.strip()}\n"

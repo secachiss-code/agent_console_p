@@ -31,9 +31,10 @@ print("not a call")
 {"broken": 
 ```
 """
-    assert calls_in(text) == (
-        ("concept_read", {}), ("file_read", {"path": "src/a.py", "start": 1}),
-        ("project_status", {}))
+    # A call in a block of another language is an example, not a call.
+    assert calls_in(text) == (("concept_read", {}), ("project_status", {}))
+    assert calls_in('{"tool": "project_tree"}\n```aconsole\n{"tool": "concept_read"}\n```') == (
+        ("project_tree", {}), ("concept_read", {}))
     assert len(calls_in("\n".join('{"tool": "concept_read"}' for _ in range(20)))) == 8
 
 
@@ -42,6 +43,10 @@ def test_a_section_is_replaced_or_added() -> None:
     assert replace_section(text, "цель", "Новое.") == "## Цель\n\nНовое.\n\n## Риски\n\nМного.\n"
     assert replace_section(text, "## Риски", "Мало.").endswith("## Риски\n\nМало.\n")
     assert replace_section(text, "План", "Шаги.").endswith("Много.\n\n## План\n\nШаги.\n")
+    coded = "## Цель\n\n```md\n## Риски\n```\n\n## Итог\n\nДа.\n"
+    # A heading inside a code block is not a section.
+    assert replace_section(coded, "Риски", "Нет.").endswith("Да.\n\n## Риски\n\nНет.\n")
+    assert "```md\n## Риски\n```" in replace_section(coded, "Итог", "Нет.")
 
 
 def test_questions_carry_the_concept_and_the_results() -> None:

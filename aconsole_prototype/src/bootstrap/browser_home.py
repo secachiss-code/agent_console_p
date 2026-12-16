@@ -26,6 +26,7 @@ from bootstrap.concept_rpc import ConceptRpc
 from bootstrap.extension_services import ExtensionServices
 from bootstrap.project_entry_dto import ProjectHooks
 from bootstrap.settings_lease import SettingsLease
+from bootstrap.web_delivery_coordinator import coordinator
 from contracts import browser_command_dto as browser_dto
 from contracts import command_dto as dto
 from contracts.snapshot_dto import AppSnapshot, SnapshotEnvelope
@@ -50,6 +51,7 @@ class BrowserHome:
         self._access = BrowserAccess(LOCAL, list_profiles(settings.connection))
         self._access.setup_enabled = True
         self._approvals = BrowserApprovals(settings)
+        coordinator(settings).approvals = self._approvals
         self._terminals = BrowserTerminals(self._terminal_home, settings, execution,
                                            local=config.local_agents, approvals=self._approvals)
         self._extensions = ExtensionServices(
@@ -88,8 +90,10 @@ class BrowserHome:
         ExtensionRpc(self._extensions, self._projects, settings).register(router)
         concepts = ConceptRpc(self._projects, settings)
         concepts.register(router)
-        WebRpc(self._projects, settings, ChromeProfile(), self._address,
-               CompanionFolder(config.client_dir), concepts.answered).register(router)
+        web = WebRpc(self._projects, settings, ChromeProfile(), self._address,
+                     CompanionFolder(config.client_dir))
+        concepts.attach(web.queue)
+        web.register(router)
         router.register("workspace.readPanel", browser_dto.WorkspacePanelParams,
                         self._bind(BrowserWorkspace.read_panel))
         self.gateway, self._socket = browser_gateway(

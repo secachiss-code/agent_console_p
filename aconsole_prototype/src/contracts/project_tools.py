@@ -53,12 +53,15 @@ TOOLS: tuple[ProjectTool, ...] = (
         + "modes and whether this session may use them. Read before web_ask."), WebSitesQuery),
     ProjectTool("web_ask", (
         "Ask a web model through the person's browser account: a new dialog with site, or "
-        + "dialog to follow up. Returns at once with the dialog id; then call web_wait. The "
+        + "dialog to follow up. Returns at once with the dialog and question ids; then call "
+        + "web_wait. Repeat a failed call with the same request_id, never with a new one. The "
         + "text leaves the computer: never put secrets or private code in it." + _DATA),
         WebAskQuery, read_only=False, open_world=True),
     ProjectTool("web_wait", (
-        "Wait up to `seconds` for the answer in a dialog. Repeat while state is approval, "
-        + "waiting_page or on_site." + _DATA), WebWaitQuery, open_world=True),
+        "Wait up to `seconds` for the answer of one question (the last one when question is "
+        + "empty). Repeat while state is approval, waiting_page or on_site. delivery_state "
+        + "needs_user or uncertain returns at once: only the person can go on." + _DATA),
+        WebWaitQuery, open_world=True),
     ProjectTool("web_dialogs", "Dialogs with web models started in this session.",
                 WebDialogsQuery),
     ProjectTool("web_read", "All questions and answers of one dialog." + _DATA, WebReadQuery),

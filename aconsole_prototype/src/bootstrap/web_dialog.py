@@ -4,9 +4,12 @@ from __future__ import annotations
 
 from msgspec import structs
 
+from application.use_cases.web_delivery_rules import LEASE_MS
+from application.use_cases.web_question_dto import WebQuestion
 from application.use_cases.web_report import prompt
 from bootstrap.browser_errors import invalid
 from contracts import web_dto as dto
+from contracts import web_queue_dto as queue_dto
 from core.tools.id_generator import IdGenerator
 from infrastructure.persistence.web_settings_store import AGENT_POLICIES, WebSettings
 from infrastructure.web.web_catalog import WebAccountCatalog
@@ -23,7 +26,7 @@ def question(text: str) -> str:
 
 def new_task(
     catalog: WebAccountCatalog, provider_id: str, mode_id: str, skill_id: str, text: str,
-    origin: str = "",
+    origin: str = "", run_owner: str = "",
 ) -> dto.WebTaskView:
     if catalog.mode(provider_id, mode_id) is None:
         raise invalid("Такого сайта или режима нет в каталоге.")
@@ -34,7 +37,7 @@ def new_task(
         task_id=IdGenerator.web_task_id(), provider_id=provider_id, mode_id=mode_id,
         skill_id=skill_id, skill_version=skill.version if skill else "",
         title=" ".join(text.split())[:80], prompt=prompt(skill, text), state="draft",
-        session_url="", updated_at_ms=0, origin_session=origin)
+        session_url="", updated_at_ms=0, origin_session=origin, run_owner=run_owner)
 
 
 def next_question(
@@ -67,15 +70,21 @@ def providers(
         for item in catalog.providers.values())
 
 
-def job(catalog: WebAccountCatalog, task: dto.WebTaskView) -> dto.WebJob | None:
+def job(
+    catalog: WebAccountCatalog, task: dto.WebTaskView, question: WebQuestion, attempt: str,
+    prompt: str, auto: bool,
+) -> queue_dto.WebJob | None:
+    """A claimed question for the companion; it sends only on a site allowed to."""
     provider = catalog.providers.get(task.provider_id)
     if provider is None:
         return None
     mode = next((item.title for item in provider.modes if item.id == task.mode_id), task.mode_id)
-    return dto.WebJob(task_id=task.task_id, provider_id=provider.id,
-                      url=task.session_url or provider.url, resumed=task.session_url != "",
-                      mode=mode, prompt=task.prompt, send=task.session_url != ""
-                      or task.mode_id == provider.modes[0].id)
+    first_mode = bool(provider.modes) and task.mode_id == provider.modes[0].id
+    return queue_dto.WebJob(
+        task_id=task.task_id, question_id=question.question_id, attempt_id=attempt,
+        provider_id=provider.id, url=task.session_url or provider.url,
+        resumed=task.session_url != "", mode=mode, prompt=prompt,
+        send=auto and (task.session_url != "" or first_mode), lease_ms=LEASE_MS)
 
 
 def configured(

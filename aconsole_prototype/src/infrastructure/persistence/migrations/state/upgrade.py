@@ -25,6 +25,8 @@ adds the ``review_diff`` kind used by K10 without rewriting ``0009`` rows.
 ``upgrade(path, "0016")`` adds the messages of their conversations.
 ``upgrade(path, "0017")`` marks conversations started by an agent of a session.
 ``upgrade(path, "0018")`` adds the options and tool calls of a web model working on a concept.
+``upgrade(path, "0019")`` adds the queue of questions and the attempts of the browser extension.
+``upgrade(path, "0020")`` adds the jobs of concept answers, proposal bases and revision titles.
 """
 
 from __future__ import annotations

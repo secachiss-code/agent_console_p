@@ -8,6 +8,11 @@ from __future__ import annotations
 
 import msgspec
 
+from contracts.web_queue_dto import WEB_PROTOCOL as WEB_PROTOCOL
+from contracts.web_queue_dto import WebImportParams as WebImportParams
+from contracts.web_queue_dto import WebQuestionView
+from contracts.web_queue_dto import WebSource as WebSource
+
 
 class WebMode(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):
     """``documented``: the provider's own help names this mode for this kind of account."""
@@ -58,6 +63,8 @@ class WebAskParams(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fie
     mode_id: str = ""
     skill_id: str = ""
     """The site, the mode and the skill are chosen with the first question only."""
+    request_id: str = ""
+    """Stable for one action of a person: a repeat returns the question created first."""
 
 
 class WebTaskParams(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):
@@ -72,27 +79,12 @@ class WebKeepParams(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fi
 
 
 class WebOpenParams(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):
-    """Open the site of a task or of a provider; without both, AConsole itself."""
+    """Open the site of a task or of a provider; without both, AConsole itself.
+
+    Opening never says that a question was sent."""
 
     task_id: str | None = None
     provider_id: str | None = None
-    companion: bool = False
-    """The companion has opened the site already: only note that the task was sent."""
-
-
-class WebSource(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):
-    url: str
-    title: str = ""
-
-
-class WebImportParams(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):
-    task_id: str
-    text: str
-    reply_id: str = ""
-    """Names the answer on the site: the same one again replaces its earlier text."""
-    session_url: str = ""
-    sources: tuple[WebSource, ...] = ()
-    """Links of the copied page that its plain text does not contain."""
 
 
 class WebConfigureParams(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):
@@ -101,18 +93,6 @@ class WebConfigureParams(msgspec.Struct, frozen=True, kw_only=True, forbid_unkno
     auto: bool | None = None
     agents: str = ""
     """``session``: a person allows the first question of a session; ``free``: none."""
-
-
-class WebJob(msgspec.Struct, frozen=True, kw_only=True):
-    """A question of an agent for the companion: sent and answered without a person."""
-    task_id: str
-    provider_id: str
-    url: str
-    resumed: bool
-    mode: str
-    prompt: str
-    send: bool
-    """False for a first question in another mode: a person switches it on the site."""
 
 
 class WebVerifyParams(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):
@@ -166,7 +146,19 @@ class WebTaskView(msgspec.Struct, frozen=True, kw_only=True):
     updated_at_ms: int
     origin_session: str = ""
     hold: str = ""
-    """An agent's question: ``approval`` while a person decides, ``refused`` after a no."""
+    """Kept from revision 0017; the questions carry their own state now."""
+    closed: bool = False
+    """No more questions go to this conversation of the site."""
+    run_owner: str = ""
+    """A digest of the CLI run whose agent asked; its approval lasts as long as the run."""
+    head_question: str = ""
+    head_state: str = ""
+    """The exact state of the head question; empty when nothing waits."""
+    head_reason: str = ""
+    waiting: int = 0
+    """Questions after the head that still wait."""
+    auto_steps: int = 0
+    """Results of tools sent in a row without a question of a person."""
 
 
 class WebMessageView(msgspec.Struct, frozen=True, kw_only=True):
@@ -175,6 +167,8 @@ class WebMessageView(msgspec.Struct, frozen=True, kw_only=True):
     """``question`` or ``answer``."""
     text: str
     created_at_ms: int
+    question_id: str = ""
+    """The question an answer belongs to; empty when it is not known."""
 
 
 class WebCompanion(msgspec.Struct, frozen=True, kw_only=True):
@@ -195,5 +189,7 @@ class WebState(msgspec.Struct, frozen=True, kw_only=True):
     """The conversation ``selected``, oldest first."""
     companion: WebCompanion | None = None
     agents: str = "session"
-    jobs: tuple[WebJob, ...] = ()
-    """Questions of agents for the companion; ``web.pending`` only."""
+    questions: tuple[WebQuestionView, ...] = ()
+    """The questions of ``selected`` in their order."""
+    receipt: str = ""
+    """The question created or the answer saved by this command."""

@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import final
 
 import pytest
+from tests.unit.bootstrap.web_rig import claim, event
 from tests.unit.bootstrap.workspace_rig import WorkspaceRig
 
 from application.use_cases.read_app_snapshot import Principal
@@ -56,31 +57,37 @@ def test_conversation_goes_on_and_a_chosen_answer_becomes_a_concept(tmp_path: Pa
 
             state = await web.ask(who, _ask())
             ident = state.selected
-            assert ident is not None and state.tasks[0].state == "draft"
-            # A question that never reached the site gives way to the next one.
-            state = await web.ask(who, _ask("Какую базу?", ident))
-            assert _talk(state) == [("question", "Какую базу?")]
+            assert ident is not None and state.tasks[0].head_state == "queued"
             assert state.tasks[0].prompt.startswith("# Обзор технологии")
-            assert state.tasks[0].prompt.endswith("Какую базу?")
-            noted = await web.open(who, dto.WebOpenParams(task_id=ident, companion=True))
-            assert noted.tasks[0].state == "sent" and browser.opened == []
+            assert state.tasks[0].prompt.endswith("Выбрать базу")
+            # Opening the site says nothing about sending.
+            noted = await web.open(who, dto.WebOpenParams(task_id=ident))
+            assert noted.tasks[0].head_state == "queued"
+            assert browser.opened == ["https://www.kimi.com/"]
+            job = await claim(web, who)
+            # Kimi is not allowed to send by itself: the person sends, the extension sees it.
+            assert job is not None and job.task_id == ident and not job.send
+            assert not (await event(web, who, job, "begin_send")).granted
+            assert (await event(web, who, job, "needs_user")).state == "needs_user"
+            assert (await event(web, who, job, "sent")).state == "sent"
 
             with pytest.raises(AconsoleError, match="сайт этой платформы"):
-                _ = await web.import_answer(who, dto.WebImportParams(
+                _ = await web.queue.import_answer(who, dto.WebImportParams(
                     task_id=ident, text="Ответ", session_url="https://evil.dev/"))
-            for text in ("Брать", "# Вывод\n\nБрать [SQLite](https://sqlite.org/)."):
-                state = await web.import_answer(who, dto.WebImportParams(
-                    task_id=ident, text=text, reply_id="reply-1",
-                    session_url="https://www.kimi.com/chat/7",
-                    sources=(dto.WebSource(url="https://duckdb.org/", title="DuckDB"),)))
+            state = await web.queue.import_answer(who, dto.WebImportParams(
+                task_id=ident, question_id=job.question_id, attempt_id=job.attempt_id,
+                text="# Вывод\n\nБрать [SQLite](https://sqlite.org/).", reply_id="reply-1",
+                session_url="https://www.kimi.com/chat/7",
+                sources=(dto.WebSource(url="https://duckdb.org/", title="DuckDB"),)))
             assert state.tasks[0].state == "imported" and len(state.messages) == 2
             first = state.messages[1].message_id
 
             state = await web.ask(who, _ask("А нагрузка?", ident))
             assert state.tasks[0].prompt == "А нагрузка?" and len(state.tasks) == 1
             _ = await web.open(who, dto.WebOpenParams(task_id=ident))
-            assert browser.opened == ["https://www.kimi.com/chat/7"]
-            state = await web.import_answer(who, dto.WebImportParams(task_id=ident, text="Иначе"))
+            assert browser.opened[-1] == "https://www.kimi.com/chat/7"
+            state = await web.queue.import_answer(who, dto.WebImportParams(
+                task_id=ident, text="Иначе"))
             assert [role for role, _ in _talk(state)] == ["question", "answer"] * 2
             assert state.tasks[0].session_url == "https://www.kimi.com/chat/7"
             assert _talk(await web.read(who, dto.WebTaskParams(task_id=ident))) == _talk(state)

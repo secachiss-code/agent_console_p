@@ -21,8 +21,8 @@ INSERT_REVISION = """
 INSERT INTO concept_revisions (
     revision_id, concept_slug, revision_num, research_mode, summary,
     markdown_content, sources_json, prompt_used, verified_commit_oid,
-    author_role, created_at_epoch_ms
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    author_role, created_at_epoch_ms, title
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 """.strip()
 
 _REVISION_COLUMNS = """

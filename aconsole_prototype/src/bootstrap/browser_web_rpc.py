@@ -2,32 +2,31 @@
 
 from __future__ import annotations
 
-import re
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable
 from time import time_ns
 from typing import final
 
-from msgspec import structs
-
 from application.interfaces.outbound.web_browser_protocol import IWebBrowser
 from application.use_cases.read_app_snapshot import Principal
-from application.use_cases.web_report import on_site
+from application.use_cases.web_question_dto import NewQuestion, digest
 from bootstrap.browser_errors import invalid as _invalid
 from bootstrap.browser_projects import BrowserProjects
 from bootstrap.settings_lease import SettingsLease
-from bootstrap.web_dialog import configured, job, new_task, next_question, providers, question
+from bootstrap.web_delivery_coordinator import coordinator
+from bootstrap.web_dialog import configured, new_task, next_question, providers, question
+from bootstrap.web_queue_rpc import Answered, WebQueueRpc
+from bootstrap.web_queue_rpc import task_of as _task
 from contracts import web_dto as dto
+from core.tools.id_generator import IdGenerator
+from infrastructure.persistence import web_attempt_store as attempts
+from infrastructure.persistence import web_question_store as questions
+from infrastructure.persistence import web_resolve_store as decisions
 from infrastructure.persistence import web_task_store as store
 from infrastructure.persistence.project_db_registry import ProjectResources
 from infrastructure.persistence.web_check_store import load_checks, save_check
 from infrastructure.persistence.web_settings_store import load_web_settings, save_web_settings
 from infrastructure.web.companion_folder import CompanionFolder
-from infrastructure.web.web_catalog import WebAccountCatalog
 from presentation.transport.rpc_router import RpcRouter
-
-type Answered = Callable[[Principal, dto.WebTaskView], Awaitable[None]]
-"""Told after every saved answer; the Concepts tab runs the tools of the model."""
-_REPLY = re.compile(r"[\w-]{0,64}", re.ASCII)
 
 
 @final
@@ -44,24 +43,24 @@ class WebRpc:
         self._browser = browser
         self._address = address
         self._companion = companion
-        self._answered = answered
-        self._catalog = WebAccountCatalog()
+        self._coordinator = coordinator(settings)
+        self._catalog = self._coordinator.catalog
+        self.queue = WebQueueRpc(projects, settings, self._state, answered)
 
     def register(self, router: RpcRouter) -> None:
         router.register("web.list", None, self.list)
         router.register("web.read", dto.WebTaskParams, self.read)
         router.register("web.ask", dto.WebAskParams, self.ask)
         router.register("web.open", dto.WebOpenParams, self.open)
-        router.register("web.import", dto.WebImportParams, self.import_answer)
         router.register("web.keep", dto.WebKeepParams, self.keep)
         router.register("web.verify", dto.WebVerifyParams, self.verify)
         router.register("web.delete", dto.WebTaskParams, self.delete)
         router.register("web.configure", dto.WebConfigureParams, self.configure)
-        router.register("web.pending", None, self.pending)
+        self.queue.register(router)
 
     async def list(self, principal: Principal, _raw: object) -> dto.WebState:
-        state = self._state(await self._open(principal))
-        return structs.replace(state, companion=await self._companion.prepare(self._address()))
+        resources = await self._open(principal)
+        return self._state(resources, None, await self._companion.prepare(self._address()))
 
     async def read(self, principal: Principal, raw: object) -> dto.WebState:
         if not isinstance(raw, dto.WebTaskParams):
@@ -70,6 +69,7 @@ class WebRpc:
         return self._state(resources, _task(resources, raw.task_id).task_id)
 
     async def ask(self, principal: Principal, raw: object) -> dto.WebState:
+        """A question of a person joins the queue of its dialog; the page sends it."""
         if not isinstance(raw, dto.WebAskParams):
             raise _invalid("Неверный вопрос.")
         text = question(raw.text)
@@ -78,10 +78,20 @@ class WebRpc:
             task = next_question(self._catalog, _task(resources, raw.task_id), text)
         else:
             task = new_task(self._catalog, raw.provider_id, raw.mode_id, raw.skill_id, text)
-        await resources.writer.submit(lambda connection: store.ask(connection, task, text))
-        return self._state(resources, task.task_id)
+        new = NewQuestion(
+            question_id=IdGenerator.web_task_id(), text=text, prompt=task.prompt, turn="human",
+            state="queued", approval="person", request_owner=f"web:{principal.project_id}",
+            request_id=raw.request_id[:80], request_digest=digest(
+                raw.task_id or "", raw.provider_id, raw.mode_id, raw.skill_id, text))
+        made = await resources.writer.submit(
+            lambda connection: questions.create(connection, task, new))
+        with resources.reads.connection() as connection:
+            found = questions.task_of(connection, made) or task.task_id
+        self._notice(principal)
+        return self._state(resources, found, receipt=made)
 
     async def open(self, principal: Principal, raw: object) -> dto.WebState:
+        """Open a site or AConsole; opening never says that a question was sent."""
         if not isinstance(raw, dto.WebOpenParams):
             raise _invalid("Неверный адрес.")
         resources = await self._open(principal)
@@ -90,10 +100,7 @@ class WebRpc:
             provider = self._catalog.providers.get(task.provider_id)
             if provider is None:
                 raise _invalid("Этого сайта больше нет в каталоге.")
-            if not raw.companion:
-                await self._browser.open(task.session_url or provider.url)
-            await resources.writer.submit(
-                lambda connection: store.mark_sent(connection, task.task_id))
+            await self._browser.open(task.session_url or provider.url)
         elif raw.provider_id is not None:
             provider = self._catalog.providers.get(raw.provider_id)
             if provider is None:
@@ -102,27 +109,6 @@ class WebRpc:
         else:
             await self._browser.open(self._address())
         return self._state(resources, raw.task_id)
-
-    async def import_answer(self, principal: Principal, raw: object) -> dto.WebState:
-        if not isinstance(raw, dto.WebImportParams):
-            raise _invalid("Неверный ответ.")
-        text, link = raw.text.strip(), raw.session_url.strip()
-        if not text or "\0" in text:
-            raise _invalid("Вставьте текст ответа.")
-        resources = await self._open(principal)
-        task = _task(resources, raw.task_id)
-        provider = self._catalog.providers.get(task.provider_id)
-        if link and (provider is None or not on_site(link, provider.hosts)):
-            raise _invalid("Ссылка на диалог должна вести на сайт этой платформы.")
-        if not _REPLY.fullmatch(raw.reply_id):
-            raise _invalid("Неверный номер ответа.")
-        await resources.writer.submit(lambda connection: store.import_answer(
-            connection, task, raw.reply_id, text, raw.sources, link))
-        if self._answered is not None:
-            await self._answered(principal, task)
-        # Other panels and windows of the project show the answer too.
-        _ = self._projects.entry(principal).workspace.web_notice()
-        return self._state(resources, task.task_id)
 
     async def keep(self, principal: Principal, raw: object) -> dto.WebState:
         if not isinstance(raw, dto.WebKeepParams):
@@ -149,52 +135,62 @@ class WebRpc:
         return self._state(resources)
 
     async def delete(self, principal: Principal, raw: object) -> dto.WebState:
+        """A click already granted stays to be reconciled; otherwise the dialog goes."""
         if not isinstance(raw, dto.WebTaskParams):
             raise _invalid("Неверный диалог.")
         resources = await self._open(principal)
-        await resources.writer.submit(
-            lambda connection: store.delete_task(connection, raw.task_id))
+        task = _task(resources, raw.task_id)
+        if task.head_state in ("submitting", "uncertain"):
+            raise _invalid("AConsole не знает, ушёл ли последний вопрос: сначала сверьте его "
+                           + "на сайте или закройте беседу.")
+        async with self._coordinator.lock():
+            await resources.writer.submit(lambda connection: store.delete_task(
+                connection, raw.task_id))
+        self._notice(principal)
         return self._state(resources)
 
     async def configure(self, principal: Principal, raw: object) -> dto.WebState:
+        """Shared settings change in one order with the grants of clicks."""
         if not isinstance(raw, dto.WebConfigureParams):
             raise _invalid("Неверная настройка.")
         resources = await self._open(principal)
-        with self._settings.connection as connection:
-            save_web_settings(connection, configured(
-                self._catalog, load_web_settings(connection), raw))
+        async with self._coordinator.lock():
+            with self._settings.connection as connection:
+                before = load_web_settings(connection)
+                after = configured(self._catalog, before, raw)
+                save_web_settings(connection, after)
+            if raw.auto is False:
+                _ = await resources.writer.submit(lambda connection: attempts.revoke(
+                    connection, store.site_tasks(connection, raw.provider_id), "auto_off"))
+            if before.agents == "free" and after.agents != "free":
+                _ = await resources.writer.submit(lambda connection: decisions.unapproved(
+                    connection, tuple(item.task_id for item in store.list_tasks(connection))))
+        self._notice(principal)
         return self._state(resources)
-
-    async def pending(self, principal: Principal, _raw: object) -> dto.WebState:
-        """Questions of agents for the companion of this page."""
-        resources = await self._open(principal)
-        with resources.reads.connection() as connection:
-            waiting = store.pending(connection)
-        jobs = tuple(item for task in waiting if (item := job(self._catalog, task)) is not None)
-        return structs.replace(self._state(resources), jobs=jobs)
 
     async def _open(self, principal: Principal) -> ProjectResources:
         space = self._projects.entry(principal).workspace
         return await space.projects.activate(space.project_id, principal)
 
-    def _state(self, resources: ProjectResources, selected: str | None = None) -> dto.WebState:
+    def _notice(self, principal: Principal) -> None:
+        _ = self._projects.entry(principal).workspace.web_notice()
+
+    def _state(
+        self, resources: ProjectResources, selected: str | None = None,
+        companion: dto.WebCompanion | None = None, receipt: str = "",
+    ) -> dto.WebState:
         checks = load_checks(self._settings.connection)
         settings = load_web_settings(self._settings.connection)
         with resources.reads.connection() as connection:
             tasks = store.list_tasks(connection)
             messages = store.list_messages(connection, selected) if selected else ()
+            asked = questions.views(connection, selected) if selected else ()
         return dto.WebState(
             providers=providers(self._catalog, checks, settings),
             skills=tuple(dto.WebSkillView(
                 id=item.id, title=item.title, description=item.description, version=item.version)
                 for item in self._catalog.skills.values()),
             tasks=tasks, obstacle=self._browser.obstacle(), selected=selected,
-            messages=messages, agents=settings.agents)
+            messages=messages, agents=settings.agents, companion=companion, questions=asked,
+            receipt=receipt)
 
-
-def _task(resources: ProjectResources, task_id: str) -> dto.WebTaskView:
-    with resources.reads.connection() as connection:
-        task = store.find_task(connection, task_id)
-    if task is None:
-        raise _invalid("Этот диалог удалён.")
-    return task

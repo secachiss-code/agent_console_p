@@ -7,29 +7,16 @@ from pathlib import Path
 from typing import final
 
 import pytest
+from tests.unit.bootstrap.web_rig import answer, claim, event, send, web_rpc
 from tests.unit.bootstrap.workspace_rig import WorkspaceRig
 
-from application.use_cases.read_app_snapshot import Principal
 from bootstrap.agent_web import AgentWeb
-from bootstrap.app_config import AppConfig
-from bootstrap.browser_access import BrowserAccess
-from bootstrap.browser_projects import BrowserProjects
-from bootstrap.browser_web_rpc import WebRpc
 from contracts import web_dto as dto
+from contracts import web_queue_dto as queue_dto
 from contracts import web_tool_dto as tool
 from core.errors.aconsole_error import AconsoleError
-from infrastructure.web.companion_folder import CompanionFolder
 
 pytestmark = pytest.mark.thread_unsafe
-
-
-@final
-class _Browser:
-    def obstacle(self) -> str:
-        return ""
-
-    async def open(self, url: str) -> None:
-        raise AssertionError(f"no site is opened by the daemon here: {url}")
 
 
 @final
@@ -43,17 +30,8 @@ class _Pages:
         return self.open
 
 
-async def _rpc(rig: WorkspaceRig, tmp_path: Path) -> tuple[WebRpc, Principal]:
-    config = AppConfig(settings_path=tmp_path / "data" / "settings.db")
-    projects = BrowserProjects(config, rig.settings, BrowserAccess("local"),
-                               lambda _project, _root, _epoch: rig.space)
-    entry = await projects.open(rig.root)
-    rpc = WebRpc(projects, rig.settings, _Browser(), lambda: "", CompanionFolder(None))
-    return rpc, Principal(rig.project, "local", epoch=entry.epoch)
-
-
-async def _state(web: AgentWeb, dialog: str) -> tool.WebDialogState:
-    result = await web.call(None, tool.WebWaitQuery(dialog=dialog, seconds=1))
+async def _state(web: AgentWeb, dialog: str, question: str = "") -> tool.WebDialogState:
+    result = await web.call(None, tool.WebWaitQuery(dialog=dialog, question=question, seconds=1))
     assert isinstance(result, tool.WebDialogState)
     return result
 
@@ -61,7 +39,7 @@ async def _state(web: AgentWeb, dialog: str) -> tool.WebDialogState:
 def test_agent_question_goes_to_the_page_and_the_answer_comes_back(tmp_path: Path) -> None:
     async def scenario() -> None:
         async with WorkspaceRig(tmp_path) as rig:
-            rpc, who = await _rpc(rig, tmp_path)
+            rpc, who = await web_rpc(rig, tmp_path)
             resources = await rig.space.projects.activate(rig.project, who)
             pages = _Pages()
             web = AgentWeb(rig.project, "s1", resources, rig.settings, None, pages.notify)
@@ -80,27 +58,38 @@ def test_agent_question_goes_to_the_page_and_the_answer_comes_back(tmp_path: Pat
             state = await rpc.configure(who, dto.WebConfigureParams(agents="free"))
             assert state.agents == "free"
 
-            asked = await web.call(None, ask)
+            asked = await web.call(None, tool.WebAskQuery(
+                site="perplexity", text="Последняя версия SQLite?", request_id="r-1"))
             assert isinstance(asked, tool.WebDialogState)
             assert asked.state == "waiting_page" and "No AConsole page" in asked.note
+            assert asked.delivery_state == "queued" and asked.question
+            again = await web.call(None, tool.WebAskQuery(
+                site="perplexity", text="Последняя версия SQLite?", request_id="r-1"))
+            assert isinstance(again, tool.WebDialogState)
+            assert (again.dialog, again.question) == (asked.dialog, asked.question)
             dialog = asked.dialog
-            pending = await rpc.pending(who, None)
-            assert [(job.task_id, job.provider_id, job.send) for job in pending.jobs] == [
-                (dialog, "perplexity", True)]
-            assert pending.tasks[0].origin_session == "s1"
-
-            _ = await rpc.open(who, dto.WebOpenParams(task_id=dialog, companion=True))
-            assert (await rpc.pending(who, None)).jobs == ()
+            job = await claim(rpc, who)
+            assert job is not None and (job.task_id, job.provider_id, job.send) == (
+                dialog, "perplexity", True)
+            assert await claim(rpc, who, "ext2") is None
+            # Preparing and the click are not "on the site" yet.
+            preparing = await _state(web, dialog)
+            assert (preparing.state, preparing.delivery_state) == ("waiting_page", "preparing")
+            assert (await event(rpc, who, job, "begin_send")).granted
+            assert (await _state(web, dialog)).delivery_state == "submitting"
+            assert (await event(rpc, who, job, "sent")).state == "sent"
             assert (await _state(web, dialog)).state == "on_site"
-            _ = await rpc.import_answer(who, dto.WebImportParams(
-                task_id=dialog, text="3.51", reply_id="r1"))
-            answered = await _state(web, dialog)
+            _ = await answer(rpc, who, job, "3.51", "r1")
+            answered = await _state(web, dialog, asked.question)
             assert (answered.state, answered.answer) == ("answered", "3.51")
 
             pages.open = 1
             more = await web.call(None, tool.WebAskQuery(dialog=dialog, text="А дата выхода?"))
             assert isinstance(more, tool.WebDialogState)
             assert more.state == "waiting_page" and "No AConsole page" not in more.note
+            # A wait by the dialog alone is fixed on its last question at the call.
+            assert (await _state(web, dialog)).question == more.question
+            assert (await _state(web, dialog, asked.question)).answer == "3.51"
             read = await web.call(None, tool.WebReadQuery(dialog=dialog))
             assert isinstance(read, tool.WebDialog)
             assert [item.role for item in read.messages] == ["question", "answer", "question"]
@@ -119,7 +108,7 @@ def test_agent_question_goes_to_the_page_and_the_answer_comes_back(tmp_path: Pat
 def test_session_rule_asks_the_person_once(tmp_path: Path) -> None:
     async def scenario() -> None:
         async with WorkspaceRig(tmp_path) as rig:
-            _, who = await _rpc(rig, tmp_path)
+            _, who = await web_rpc(rig, tmp_path)
             resources = await rig.space.projects.activate(rig.project, who)
             pages = _Pages()
             agent = rig.approvals.register(rig.project, "s7", "claude", str(rig.root))
@@ -138,6 +127,7 @@ def test_session_rule_asks_the_person_once(tmp_path: Path) -> None:
                     break
             assert (await _state(web, first.dialog)).state == "waiting_page"
             assert pages.told == 1
+            assert first.question
 
             second = await web.call(agent, ask)
             assert isinstance(second, tool.WebDialogState) and second.state == "waiting_page"
@@ -152,5 +142,65 @@ def test_session_rule_asks_the_person_once(tmp_path: Path) -> None:
             card = next(iter(rig.approvals.queue.cards.values()))
             assert rig.approvals.queue.settle(card, ("deny", "no"), "person")
             assert (await _state(other, refused.dialog)).state == "refused"
+
+    asyncio.run(scenario())
+
+
+def test_an_approval_belongs_to_its_question_and_to_its_run(tmp_path: Path) -> None:
+    """W04: a late decision about Q1 never lets Q2 go; the end of the run withdraws it."""
+    async def scenario() -> None:
+        async with WorkspaceRig(tmp_path) as rig:
+            rpc, who = await web_rpc(rig, tmp_path)
+            resources = await rig.space.projects.activate(rig.project, who)
+            pages = _Pages()
+            agent = rig.approvals.register(rig.project, "s9", "claude", str(rig.root))
+            web = AgentWeb(rig.project, "s9", resources, rig.settings, rig.approvals,
+                           pages.notify)
+            first = await web.call(agent, tool.WebAskQuery(site="gemini", text="Q1"))
+            assert isinstance(first, tool.WebDialogState) and first.state == "approval"
+            await asyncio.sleep(0)
+            card = next(iter(rig.approvals.queue.cards.values()))
+            _ = await rpc.queue.resolve(who, queue_dto.WebResolveParams(
+                task_id=first.dialog, question_id=first.question, action="cancel"))
+            second = await web.call(agent, tool.WebAskQuery(dialog=first.dialog, text="Q2"))
+            assert isinstance(second, tool.WebDialogState) and second.state == "approval"
+            assert rig.approvals.queue.settle(card, ("allow", ""), "person")
+            for _ in range(20):
+                await asyncio.sleep(0)
+            assert (await _state(web, first.dialog, first.question)).delivery_state \
+                == "cancelled"
+            assert (await _state(web, first.dialog, second.question)).delivery_state \
+                == "approval"
+            assert await claim(rpc, who) is None
+
+            # The run that was allowed ends: its queued question waits for a person again.
+            third = await web.call(agent, tool.WebAskQuery(site="gemini", text="Q3"))
+            assert isinstance(third, tool.WebDialogState) and third.state == "waiting_page"
+            rig.approvals.forget(agent)
+            assert await claim(rpc, who) is None
+            back = await _state(web, third.dialog, third.question)
+            assert (back.delivery_state, back.reason) == ("approval", "run_ended")
+            _ = await rpc.queue.resolve(who, queue_dto.WebResolveParams(
+                task_id=third.dialog, question_id=third.question, action="approve_recovery"))
+            job = await claim(rpc, who)
+            assert job is not None and job.question_id == third.question
+            await send(rpc, who, job)
+
+    asyncio.run(scenario())
+
+
+def test_switching_to_approvals_holds_questions_queued_without_one(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        async with WorkspaceRig(tmp_path) as rig:
+            rpc, who = await web_rpc(rig, tmp_path)
+            resources = await rig.space.projects.activate(rig.project, who)
+            web = AgentWeb(rig.project, "s1", resources, rig.settings, None, _Pages().notify)
+            _ = await rpc.configure(who, dto.WebConfigureParams(agents="free"))
+            asked = await web.call(None, tool.WebAskQuery(site="gemini", text="Что нового?"))
+            assert isinstance(asked, tool.WebDialogState)
+            _ = await rpc.configure(who, dto.WebConfigureParams(agents="session"))
+            held = await _state(web, asked.dialog)
+            assert (held.state, held.reason) == ("approval", "policy_changed")
+            assert await claim(rpc, who) is None
 
     asyncio.run(scenario())

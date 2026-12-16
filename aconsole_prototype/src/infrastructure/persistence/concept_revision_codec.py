@@ -16,7 +16,7 @@ from core.tools.json_text_parser import JsonValue
 
 
 def revision_values(revision: ConceptRevision) -> tuple[object, ...]:
-    """Return the eleven ``concept_revisions`` values in insert order."""
+    """Return the twelve ``concept_revisions`` values in insert order; the title is kept."""
     body = revision.body
     return (
         revision.revision_id,
@@ -30,6 +30,7 @@ def revision_values(revision: ConceptRevision) -> tuple[object, ...]:
         body.verified_commit_oid,
         body.author_role,
         revision.created_at_epoch_ms,
+        body.title or revision.concept_slug,
     )
 
 
