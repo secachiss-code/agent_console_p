@@ -66,6 +66,7 @@ _EXPECTED_CONTRACT_FILES = (
     "snapshot.ts",
     "stream.ts",
     "web.ts",
+    "web_queue.ts",
 )
 _GATE_PROFILE: dict[str, tuple[str, ...]] = {
     "format": ("ruff", "format"),
