@@ -389,6 +389,8 @@ test("hard sites: a late button, spoilt digits, a lost question and an answer to
     // Closed after the click and before the site showed the question: a person decides, nothing is sent again.
     const lost = await ask("kimi", "Куда делся вопрос?", true);
     await expect(lost.getByRole("status")).toContainText("Отправляю", { timeout: 20_000 });
+    // Closed only once the daemon has granted the click: before that the question is not sent at all.
+    await expect(fixes.getByRole("button", { name: "Открыть беседу" })).toBeVisible({ timeout: 20_000 });
     await lost.close();
     await expect(live).toContainText("неизвестно, ушёл ли вопрос", { timeout: 20_000 });
     await expect(fixes.getByRole("button", { name: "Закрыть беседу (вопросов: 1)" })).toBeVisible();
