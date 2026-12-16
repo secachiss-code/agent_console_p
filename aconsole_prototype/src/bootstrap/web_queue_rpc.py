@@ -7,6 +7,7 @@ carries what the extension saw, ``web.resolve`` a decision of a person and
 
 from __future__ import annotations
 
+import logging
 import re
 from collections.abc import Awaitable, Callable
 from typing import final
@@ -30,6 +31,10 @@ type Answered = Callable[[Principal, dto.WebTaskView], Awaitable[None]]
 type State = Callable[..., dto.WebState]
 _REPLY = re.compile(r"[\w.-]{0,80}", re.ASCII)
 _ID = re.compile(r"[\w.-]{1,80}", re.ASCII)
+
+
+# States, reasons and ids only: never the text of a question, an answer or a file.
+_LOG = logging.getLogger(__name__)
 
 
 @final
@@ -64,6 +69,8 @@ class WebQueueRpc:
         resources = await self._open(principal)
         found = await claim(resources, self._coordinator, raw.instance, self.compose)
         if found is not None:
+            _LOG.info("web claim project=%s task=%s question=%s attempt=%s", principal.project_id,
+                      found.task_id, found.question_id, found.attempt_id)
             self._notice(principal)
         return queue_dto.WebClaim(job=found)
 
@@ -73,6 +80,10 @@ class WebQueueRpc:
         resources = await self._open(principal)
         result = await deliver(resources, self._coordinator, raw)
         if raw.event != "renew":
+            _LOG.info("web delivery project=%s task=%s question=%s attempt=%s event=%s state=%s "
+                      + "granted=%s reason=%s", principal.project_id, raw.task_id, raw.question_id,
+                      raw.attempt_id, raw.event, result.state, result.granted,
+                      raw.reason or result.reason)
             self._notice(principal)
         return result
 
@@ -81,7 +92,9 @@ class WebQueueRpc:
             raise invalid("Неверное решение.")
         resources = await self._open(principal)
         _ = task_of(resources, raw.task_id)
-        _ = await resolve(resources, self._coordinator, raw)
+        state = await resolve(resources, self._coordinator, raw)
+        _LOG.info("web resolve project=%s task=%s question=%s action=%s state=%s",
+                  principal.project_id, raw.task_id, raw.question_id, raw.action, state)
         self._notice(principal)
         return self._state(resources, raw.task_id)
 
