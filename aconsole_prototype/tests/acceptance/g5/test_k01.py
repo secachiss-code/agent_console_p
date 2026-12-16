@@ -284,7 +284,7 @@ async def _path_slug(tmp_path: Path) -> None:
 
 async def _open(tmp_path: Path) -> _Rig:
     state_path = tmp_path / "state.db"
-    _ = await asyncio.to_thread(upgrade, state_path, "0004")
+    _ = await asyncio.to_thread(upgrade, state_path)
     writer = SqliteWriterThread(state_path, connect=open_project_writer)
     writer.start()
 
