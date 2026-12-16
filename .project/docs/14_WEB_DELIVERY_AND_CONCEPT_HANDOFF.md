@@ -210,3 +210,23 @@ bash scripts/ci.sh
 
 - [Архитектура AConsole](01_ARCHITECTURE.md) · [Инструкции для работы в репозитории](../PROJECT.md).
 - [Web и профиль браузера в текущей версии](12_WEB_ACCOUNTS.md) · [Агенты и рабочее место «Концепция» в текущей версии](13_WEB_TOOLS_AND_CONCEPT.md).
+
+## 9. Состояние реализации (0.2.22, 16.12.2026)
+
+Сделано по всем этапам. Где лежит:
+
+- Переходы вопроса и тексты действий — `application/use_cases/web_delivery_rules.py`; запись вопросов, попыток, решений и ответов — `infrastructure/persistence/web_question_store.py`, `web_attempt_store.py`, `web_resolve_store.py`, `web_import_store.py`; захват, `begin_send` и решения под координатором — `bootstrap/web_queue.py`, `web_delivery_coordinator.py`, RPC — `web_queue_rpc.py`.
+- Агенты — `bootstrap/agent_web.py`, `agent_web_state.py`; одобрение хранится по дайджесту токена запуска (`run_owner`) и в колонке `web_questions.approval`.
+- «Концепции» — `bootstrap/concept_answers.py` (задание ответа), `concept_turns.py` (служебные ходы, счётчик, блокировка), `concept_decisions.py` (решения), `application/use_cases/concept_outgoing.py` (сборка текста с бюджетом 200 000 байт), `concept_doc_rpc.py` (save/restore/delete).
+- Расширение — `companion/background.ts` (закрепление вкладки за tabId+documentId, последовательный выбор вкладки), `site.ts` (вставка, право, клик, подтверждение по исходящему сообщению), `insert.ts` (строгое сравнение), `sites.ts` (селекторы `outgoing`). Страница — `store/companion_link.ts`; панели — `views/web_panel.ts`, `concept_panel.ts`, `concept_proposal.ts`.
+- Диагностика: логгер `bootstrap.web_queue_rpc` пишет захват, события и решения с ID и состоянием, без текстов.
+
+Приёмка: W01–W05, W07, W12, W13, R01 — `tests/unit/bootstrap/test_web_queue.py`, `test_agent_web.py`, `tests/unit/infrastructure/test_web_migration.py`, `tests/unit/contracts/test_contracts.py`; W06, W08, W14 и часть W09–W11 — e2e `web_companion.e2e.ts` на подставных сайтах; C01–C03 — e2e `web_concept.e2e.ts`; C04–C10 — `test_concept_work.py`, `test_concept_turns.py`, `test_concept_tool_text.py`.
+
+Не проверено и остаётся ручным:
+
+- Селекторы исходящих вопросов (`outgoing`) для Gemini, Kimi, Perplexity, DeepSeek, Z.ai, ChatGPT и Claude написаны по известной разметке и на настоящих сайтах не проверены. Если селектор не находит вопрос, AConsole не говорит «отправлено» сама: после клика через 60 с вопрос становится `uncertain` и ждёт человека; в ручном режиме ответ всё равно забирается и закрывает вопрос.
+- W09–W11 проверены частично: смена документа и перезагрузка расширения покрыты логикой `bind` и onRemoved, но отдельного e2e на перезапуск браузера и расширения нет.
+- Ранее захваченные ответы старого расширения без ID вопроса привязываются через ручной импорт в панели (к головному вопросу); отдельного экрана привязки нет.
+- «Открыть черновик» переключает на вкладку Plan сессии, если она открыта.
+
