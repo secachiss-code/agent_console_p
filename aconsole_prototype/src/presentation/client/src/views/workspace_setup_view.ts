@@ -72,11 +72,11 @@ export function showAgentChoices(
   const section = doc.createElement("section");
   section.className = "workspace-setup";
   const title = doc.createElement("h1");
-  title.textContent = "Choose an agent";
+  title.textContent = "Выберите агента";
   const status = doc.createElement("p");
   status.textContent = agents.length === 0
-    ? "No known command-line agents were found on this machine."
-    : "Installed command-line agents found on this machine.";
+    ? "Известные агенты командной строки на этом компьютере не найдены."
+    : "Агенты командной строки, найденные на этом компьютере.";
   const error = doc.createElement("div");
   error.setAttribute("role", "alert");
   section.append(title, status);
@@ -105,7 +105,7 @@ export function showAgentChoices(
   const fallback = doc.createElement("button");
   fallback.type = "button";
   fallback.className = "setup-secondary";
-  fallback.textContent = "Enter a custom path";
+  fallback.textContent = "Указать свой путь";
   fallback.addEventListener("click", custom);
   section.append(fallback, error);
   mountSetup(host, section);

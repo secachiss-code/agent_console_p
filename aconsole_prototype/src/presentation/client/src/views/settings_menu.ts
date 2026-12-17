@@ -53,8 +53,8 @@ const MODES = [
   ["deny", "Запрещать по умолчанию", "Без правила действие отклоняется без карточки. Правила Allow, Deny и Ask действуют."],
   ["risk", "По критичности", "Без правила разрешаются действия до выбранного порога, об остальных AConsole спросит."],
 ] as const;
-const SECTIONS = [["actions", "Agent actions"], ["rules", "Rules"], ["log", "Decision log"],
-  ["extensions", "Extensions"], ["web", "Web"]] as const;
+const SECTIONS = [["actions", "Действия агентов"], ["rules", "Правила"], ["log", "Журнал решений"],
+  ["extensions", "Расширения"], ["web", "Web"]] as const;
 const WEB_POLICIES = [
   ["session", "Правило на сессию",
     "Первый вопрос агента к веб-модели в сессии ждёт вашего решения в разрешениях. Разрешение действует до конца сессии."],
@@ -80,31 +80,38 @@ export class SettingsMenu {
   private section: string = "actions";
   private config: ApprovalConfig | null = null;
   private extensions: ExtensionsView | null = null;
+  private target: string | null = null;
+  private back: (() => void) | null = null;
 
   constructor(head: HTMLElement, root: HTMLElement, private readonly client: WsClient,
     private readonly project = "") {
     this.doc = root.ownerDocument;
     const gear = this.el("button", "settings-gear");
     gear.type = "button";
-    gear.title = "Settings";
-    gear.setAttribute("aria-label", "Settings");
+    gear.title = "Настройки";
+    gear.setAttribute("aria-label", "Настройки");
     gear.textContent = "⚙";
     gear.addEventListener("click", () => { void this.open(); });
     head.append(gear);
 
     this.dialog = this.el("dialog", "settings-dialog");
-    this.dialog.setAttribute("aria-label", "Settings");
-    this.dialog.addEventListener("close", () => { this.extensions?.dispose(); });
+    this.dialog.setAttribute("aria-label", "Настройки");
+    this.dialog.addEventListener("close", () => {
+      this.extensions?.dispose();
+      const back = this.back;
+      this.back = null;
+      back?.();
+    });
     this.dialog.addEventListener("click", (event) => {
       if (event.target === this.dialog) this.dialog.close();
     });
     const title = this.el("header", "settings-head");
     const name = this.el("h2");
-    name.textContent = project ? `Settings · ${project}` : "Settings";
+    name.textContent = project ? `Настройки · ${project}` : "Настройки";
     const close = this.el("button", "settings-close");
     close.type = "button";
     close.textContent = "✕";
-    close.setAttribute("aria-label", "Close settings");
+    close.setAttribute("aria-label", "Закрыть настройки");
     close.addEventListener("click", () => { this.dialog.close(); });
     title.append(name, close);
     this.nav = this.el("nav", "settings-nav");
@@ -121,8 +128,15 @@ export class SettingsMenu {
     this.dialog.remove();
   }
 
-  async open(section?: string): Promise<void> {
+  /**
+   * ``target`` opens the card of one extension; ``back`` runs when the dialog
+   * closes, so the focus returns to the control that opened it.
+   */
+  async open(section?: string, target?: { readonly extension: string; readonly back: () => void },
+  ): Promise<void> {
     if (section) this.section = section;
+    this.target = target?.extension ?? null;
+    this.back = target?.back ?? null;
     if (!this.dialog.open) this.dialog.showModal();
     await this.load();
   }
@@ -134,7 +148,7 @@ export class SettingsMenu {
       this.config = raw;
       this.say("");
     } catch (error) {
-      this.say(error instanceof Error ? error.message : "Could not load settings");
+      this.say(error instanceof Error ? error.message : "Не удалось загрузить настройки");
     }
     this.render();
   }
@@ -152,7 +166,8 @@ export class SettingsMenu {
     this.extensions = null;
     if (this.section === "extensions") {
       this.body.replaceChildren();
-      this.extensions = new ExtensionsView(this.body, this.client, this.project);
+      this.extensions = new ExtensionsView(this.body, this.client, this.project, this.target);
+      this.target = null;
       return;
     }
     if (this.section === "web") {
@@ -173,15 +188,15 @@ export class SettingsMenu {
   private actionsView(config: ApprovalConfig): HTMLElement[] {
     const value: ApprovalSettings = { ...config.settings, agents: { ...config.settings.agents } };
     const save = (): void => { void this.save(value); };
-    const intro = this.text("p", "AConsole answers the permission questions of CLI agents " +
-      "by rules, or shows you a card. Hooks are installed when a session starts; changes " +
-      "here apply at once.", "settings-hint");
-    const enabled = this.check("Answer agent permission requests in AConsole", value.enabled,
+    const intro = this.text("p", "AConsole отвечает на вопросы CLI-агентов о разрешениях по правилам " +
+      "или показывает вам карточку. Хуки ставятся при запуске сессии; изменения " +
+      "здесь действуют сразу.", "settings-hint");
+    const enabled = this.check("Отвечать на запросы разрешений агентов в AConsole", value.enabled,
       (on) => { value.enabled = on; save(); });
-    const agents = this.group("Agents", config.agents.map((agent) => this.check(
+    const agents = this.group("Агенты", config.agents.map((agent) => this.check(
       AGENT_NAMES[agent] ?? agent, value.agents[agent] ?? false,
       (on) => { value.agents[agent] = on; save(); })));
-    const modes = this.group("Mode", MODES.map(([id, label, hint]) => {
+    const modes = this.group("Режим", MODES.map(([id, label, hint]) => {
       const row = this.el("label", "settings-radio");
       const input = this.el("input");
       input.type = "radio";
@@ -198,12 +213,12 @@ export class SettingsMenu {
     const levels = this.text("small", "Низкий: чтение внутри проекта. Средний: правки известных файлов " +
       "внутри проекта. Высокий: сеть, запуск программ и всё, что нельзя точно определить.", "settings-hint");
     modes.append(thresholdRow, levels);
-    const presets = this.group("Allow without asking", [
-      this.check("Reading files inside the project", value.auto_read,
+    const presets = this.group("Разрешать без вопроса", [
+      this.check("Чтение файлов внутри проекта", value.auto_read,
         (on) => { value.auto_read = on; save(); }),
-      this.check("Editing files inside the project", value.auto_edit,
+      this.check("Правка файлов внутри проекта", value.auto_edit,
         (on) => { value.auto_edit = on; save(); }),
-      this.check("Read-only shell commands (ls, cat, grep, git status, git diff…)",
+      this.check("Команды оболочки только для чтения (ls, cat, grep, git status, git diff…)",
         value.auto_safe_shell, (on) => { value.auto_safe_shell = on; save(); }),
     ]);
     const showMode = (): void => {
@@ -218,7 +233,7 @@ export class SettingsMenu {
     timeout.value = String(value.timeout_s);
     timeout.addEventListener("change", () => { value.timeout_s = Number(timeout.value) || 300; save(); });
     const onTimeout = this.el("select");
-    for (const [id, label] of [["native", "Ask in the agent terminal"], ["deny", "Deny"]] as const) {
+    for (const [id, label] of [["native", "Спросить в терминале агента"], ["deny", "Отклонить"]] as const) {
       const option = this.el("option");
       option.value = id;
       option.textContent = label;
@@ -226,9 +241,9 @@ export class SettingsMenu {
       onTimeout.append(option);
     }
     onTimeout.addEventListener("change", () => { value.on_timeout = onTimeout.value; save(); });
-    const cards = this.group("Unanswered cards", [
-      this.labelled("Wait, seconds", timeout), this.labelled("Then", onTimeout)]);
-    const guards = this.group("Always enforced", config.guards.map((line) =>
+    const cards = this.group("Карточки без ответа", [
+      this.labelled("Ждать, секунд", timeout), this.labelled("Затем", onTimeout)]);
+    const guards = this.group("Действует всегда", config.guards.map((line) =>
       this.text("p", line, "settings-guard")));
     return [intro, enabled, agents, modes, presets, cards, guards];
   }
@@ -239,7 +254,7 @@ export class SettingsMenu {
     try {
       state = await this.client.request("web.list", {}) as WebState;
     } catch (error) {
-      this.say(error instanceof Error ? error.message : "Could not load settings");
+      this.say(error instanceof Error ? error.message : "Не удалось загрузить настройки");
       return;
     }
     if (this.section !== "web") return;
@@ -252,7 +267,7 @@ export class SettingsMenu {
       input.checked = (state.agents ?? "session") === id;
       input.addEventListener("change", () => {
         void this.client.request("web.configure", { agents: id }).then(
-          () => { this.say("Saved"); }, (error: unknown) => { this.say(String(error)); });
+          () => { this.say("Сохранено"); }, (error: unknown) => { this.say(String(error)); });
       });
       row.append(input, this.text("span", label), this.text("small", hint));
       return row;
@@ -270,14 +285,14 @@ export class SettingsMenu {
   private rulesView(config: ApprovalConfig): HTMLElement[] {
     const table = this.el("table", "settings-rules");
     const head = this.el("tr");
-    for (const label of ["Effect", "Scope", "Agent", "Kind", "Pattern", ""]) head.append(this.text("th", label));
+    for (const label of ["Действие", "Где", "Агент", "Вид", "Шаблон", ""]) head.append(this.text("th", label));
     table.append(head);
     for (const rule of config.rules) {
       const row = this.el("tr");
       row.dataset.effect = rule.effect;
       const remove = this.el("button", "settings-rule-delete");
       remove.type = "button";
-      remove.textContent = "Delete";
+      remove.textContent = "Удалить";
       remove.addEventListener("click", () => {
         void this.client.request("approval.deleteRule", { rule_id: rule.id })
           .then(() => this.load(), (error: unknown) => { this.say(String(error)); });
@@ -285,35 +300,35 @@ export class SettingsMenu {
       const cell = this.el("td");
       cell.append(remove);
       row.append(this.text("td", rule.effect), this.text("td", rule.scope),
-        this.text("td", AGENT_NAMES[rule.agent] ?? (rule.agent || "any")),
-        this.text("td", rule.kind || "any"), this.text("td", rule.pattern || "*"), cell);
+        this.text("td", AGENT_NAMES[rule.agent] ?? (rule.agent || "любой")),
+        this.text("td", rule.kind || "любой"), this.text("td", rule.pattern || "*"), cell);
       table.append(row);
     }
     if (config.rules.length === 0) {
       const empty = this.el("tr");
-      const cell = this.text("td", "No rules yet. Use “Remember” on a card or add one below.");
+      const cell = this.text("td", "Правил пока нет. Нажмите «Запомнить» на карточке или добавьте правило ниже.");
       cell.colSpan = 6;
       empty.append(cell);
       table.append(empty);
     }
-    return [this.text("p", "A shell pattern is a command prefix (git commit, npm test); " +
-      "a file pattern is a path glob relative to the project (src/*). Deny always wins.",
+    return [this.text("p", "Шаблон команды — её начало (git commit, npm test); " +
+      "шаблон файла — glob пути от корня проекта (src/*). Запрет всегда сильнее.",
     "settings-hint"), table, this.addRuleForm(config)];
   }
 
   private addRuleForm(config: ApprovalConfig): HTMLElement {
     const form = this.el("form", "settings-add-rule");
-    const effect = this.select([["allow", "Allow"], ["deny", "Deny"], ["ask", "Ask me"]]);
-    const scope = this.select([["global", "Everywhere"], ["project", "This project"]]);
-    const agent = this.select([["", "Any agent"], ...config.agents.map(
+    const effect = this.select([["allow", "Разрешить"], ["deny", "Запретить"], ["ask", "Спросить меня"]]);
+    const scope = this.select([["global", "Везде"], ["project", "Этот проект"]]);
+    const agent = this.select([["", "Любой агент"], ...config.agents.map(
       (name) => [name, AGENT_NAMES[name] ?? name] as const)]);
-    const kind = this.select([["shell", "Shell"], ["edit", "Edit file"], ["read", "Read file"],
-      ["web", "Web"], ["mcp", "MCP tool"], ["other", "Other tool"], ["", "Any"]]);
+    const kind = this.select([["shell", "Команда"], ["edit", "Правка файла"], ["read", "Чтение файла"],
+      ["web", "Web"], ["mcp", "Инструмент MCP"], ["other", "Другой инструмент"], ["", "Любой"]]);
     const pattern = this.el("input");
     pattern.placeholder = "npm test";
     const add = this.el("button");
     add.type = "submit";
-    add.textContent = "Add rule";
+    add.textContent = "Добавить правило";
     form.append(effect, scope, agent, kind, pattern, add);
     form.addEventListener("submit", (event) => {
       event.preventDefault();
@@ -326,7 +341,7 @@ export class SettingsMenu {
   }
 
   private logView(config: ApprovalConfig): HTMLElement[] {
-    if (config.log.length === 0) return [this.text("p", "No decisions yet.", "settings-hint")];
+    if (config.log.length === 0) return [this.text("p", "Решений пока нет.", "settings-hint")];
     const list = this.el("ol", "settings-log");
     for (const entry of config.log) {
       const item = this.el("li");
@@ -345,9 +360,9 @@ export class SettingsMenu {
   private async save(value: ApprovalSettings): Promise<void> {
     try {
       await this.client.request("approval.saveSettings", { ...value });
-      this.say("Saved");
+      this.say("Сохранено");
     } catch (error) {
-      this.say(error instanceof Error ? error.message : "Could not save");
+      this.say(error instanceof Error ? error.message : "Не удалось сохранить");
     }
   }
 

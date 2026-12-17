@@ -6,6 +6,9 @@ import {
 } from "../store/project_state_follower";
 import type { WsClient } from "../transport/ws_client";
 
+/** Open Settings → Extensions, at one card; ``back`` runs when Settings close. */
+export type OpenExtensions = (extension?: string, back?: () => void) => void;
+
 const PAGE = 50;
 const MAX_PAGE = 100;
 const FILTERS: readonly (readonly [DiagnosticsFilter, string])[] = [
@@ -48,7 +51,7 @@ export class DiagnosticsView {
     private readonly client: WsClient,
     private readonly sessionId: string,
     private readonly summarized: (status: ProjectStatus) => void,
-    private readonly openExtensions: () => void,
+    private readonly openExtensions: OpenExtensions,
   ) {
     this.doc = host.ownerDocument;
     const tools = this.el("form", "workspace-toolbar");
@@ -127,7 +130,7 @@ export class DiagnosticsView {
   private emptyChecks(): HTMLElement {
     const row = this.el("li");
     row.append(this.text("span", "Анализаторы для проекта не включены."),
-      this.button("Открыть расширения", this.openExtensions));
+      this.button("Открыть расширения", () => { this.openExtensions(); }));
     return row;
   }
 
@@ -150,7 +153,22 @@ export class DiagnosticsView {
       row.append(this.runButton(check.extension_id, check.check_id,
         check.failed ? "Повторить" : "Запустить", check.running));
     }
+    row.append(this.extensionButton(check.extension_id, check.check_id));
     return row;
+  }
+
+  /** The card of the extension in Settings; closing it returns here, or to the filter. */
+  private extensionButton(extension: string, check: string): HTMLElement {
+    const key = `extension:${extension}/${check}`;
+    const button = this.button("Расширение", () => {
+      this.openExtensions(extension, () => {
+        const same = this.checks.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`);
+        (same ?? this.filter).focus();
+      });
+    });
+    button.dataset.key = key;
+    button.setAttribute("aria-label", `Расширение ${extension} в настройках`);
+    return button;
   }
 
   private runButton(extension: string, check: string, label: string, busy = false): HTMLElement {

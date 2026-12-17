@@ -120,10 +120,10 @@ interface NormalizedBootstrap {
 }
 
 const CONNECTION_LABELS: Readonly<Record<ClientConnectionState, string>> = {
-  connecting: "Connecting",
-  ready: "Ready",
-  error: "Error",
-  disposed: "Disposed",
+  connecting: "Подключение",
+  ready: "Готово",
+  error: "Ошибка",
+  disposed: "Закрыто",
 };
 
 const DEFAULT_RECONNECT_DELAY_MS = 500;
@@ -204,7 +204,11 @@ export class ClientApplication {
       onPanelChange: () => { this.reportPlace(); },
       onWorkspaceChange: () => { this.reportPlace(); },
       panels: bootstrap.setup === true ? liveWorkspacePanels(() => this.clientValue, diagnostics,
-        () => { void this.settingsMenu?.open("extensions"); }, () => this.companion) : undefined,
+        (extension, back) => {
+          void this.settingsMenu?.open("extensions",
+            extension === undefined ? undefined : { extension, back: back ?? (() => {}) });
+        }, () => this.companion,
+        () => this.openPlan()) : undefined,
       createTerminal: bootstrap.setup === true
         ? (host, workspace) => new SessionTerminalView(
             host, this.clientValue, workspace.sessionId, bootstrap.profiles ?? [],
@@ -333,13 +337,13 @@ export class ClientApplication {
         window.location.reload();
       };
       const customProfile = () => showSetupForm(this.view.shellHost, {
-        title: "Add an agent profile",
-        instruction: "Use the absolute path to an executable installed on this machine.",
+        title: "Добавить профиль агента",
+        instruction: "Укажите абсолютный путь к исполняемому файлу на этом компьютере.",
         fields: [
-          { label: "Profile name" },
-          { label: "Agent executable", placeholder: "/usr/local/bin/agent" },
+          { label: "Имя профиля" },
+          { label: "Исполняемый файл агента", placeholder: "/usr/local/bin/agent" },
         ],
-        button: "Save profile",
+        button: "Сохранить профиль",
         submit: ([name = "", executable = ""]) => saveProfile(name, executable),
       });
       const existing = new Set(bootstrap.profiles ?? []);
@@ -466,6 +470,14 @@ export class ClientApplication {
     if (isPanelId(place.panel) && place.panel !== "terminal") this.shellValue.selectPanel(place.panel);
   }
 
+  /** The Plan tab of the current session of this project; an open plan stays on screen. */
+  private openPlan(): boolean {
+    const shell = this.shellValue;
+    if (shell.workspace === null) return false;
+    if (shell.activePanel !== "plan") shell.selectPanel("plan");
+    return true;
+  }
+
   private reportPlace(): void {
     this.onPlace({
       session: this.shellValue.activeWorkspace?.sessionId ?? null, panel: this.shellValue.activePanel,
@@ -488,7 +500,7 @@ export class ClientApplication {
     if (!this.everReady) {
       return;
     }
-    const message = state === "error" ? "WebSocket error" : "Connection lost";
+    const message = state === "error" ? "Ошибка WebSocket" : "Связь потеряна";
     this.setConnection("error", message);
     this.scheduleReconnect();
   }
@@ -694,7 +706,7 @@ class ClientView {
     content.className = "client-sidebar-content";
     sidebar.className = "client-sidebar";
     sidebar.dataset.role = "sidebar";
-    sidebar.setAttribute("aria-label", "Sessions");
+    sidebar.setAttribute("aria-label", "Сессии");
 
     const head = this.createElement("header");
     head.className = "sidebar-head";
@@ -739,7 +751,7 @@ class ClientView {
     text.className = "project-text";
     this.projectName = this.createElement("strong");
     this.projectName.className = "project-name";
-    this.projectName.textContent = "Sessions";
+    this.projectName.textContent = "Сессии";
     this.projectPath = this.createElement("span");
     this.projectPath.className = "client-project-path";
     this.projectPath.hidden = true;
@@ -753,8 +765,8 @@ class ClientView {
     this.addButton = this.createElement("button");
     this.addButton.type = "button";
     this.addButton.className = "project-add";
-    this.addButton.title = "New session";
-    this.addButton.setAttribute("aria-label", "New session");
+    this.addButton.title = "Новая сессия";
+    this.addButton.setAttribute("aria-label", "Новая сессия");
     this.addButton.hidden = true;
     this.addButton.addEventListener("click", () => { this.openDialogHandler?.(); });
     row.append(this.projectSwitch, this.projectCount, this.addButton);
@@ -771,7 +783,7 @@ class ClientView {
     this.archivedBox.className = "client-archived";
     this.archivedBox.hidden = true;
     const archivedHead = this.createElement("summary");
-    archivedHead.textContent = "Archived ";
+    archivedHead.textContent = "Архив ";
     this.archivedCount = this.createElement("span");
     this.archivedCount.className = "project-count";
     archivedHead.append(this.archivedCount);
@@ -784,7 +796,7 @@ class ClientView {
 
     this.workspaceHost = this.createElement("section");
     this.workspaceHost.className = "sidebar-workspace";
-    this.workspaceHost.setAttribute("aria-label", "Workspace");
+    this.workspaceHost.setAttribute("aria-label", "Рабочая область");
 
     this.limitsHost = this.createElement("section");
     this.limitsHost.className = "client-sidebar-limits";
@@ -798,7 +810,7 @@ class ClientView {
     this.dialog = this.createElement("dialog");
     this.dialog.className = "session-dialog";
     this.dialog.dataset.role = "create-session";
-    this.dialog.setAttribute("aria-label", "New session");
+    this.dialog.setAttribute("aria-label", "Новая сессия");
     this.dialog.addEventListener("click", (event) => {
       if (event.target === this.dialog) this.closeDialog();
     });
@@ -858,12 +870,12 @@ class ClientView {
     const prompt = this.createElement("div");
     prompt.className = "workspace-empty";
     const title = this.createElement("strong");
-    title.textContent = "No session open";
+    title.textContent = "Сессия не открыта";
     const text = this.createElement("p");
-    text.textContent = "Create a session or select one from the sidebar.";
+    text.textContent = "Создайте сессию или выберите её на боковой панели.";
     const button = this.createElement("button");
     button.type = "button";
-    button.textContent = "New session";
+    button.textContent = "Новая сессия";
     button.addEventListener("click", () => { this.openDialogHandler?.(); });
     prompt.append(title, text, button);
     this.shellHost.append(prompt);
@@ -876,13 +888,13 @@ class ClientView {
     const form = this.createElement("form");
     form.method = "dialog";
     const heading = this.createElement("h2");
-    heading.textContent = "New session";
+    heading.textContent = "Новая сессия";
     const where = this.createElement("p");
     where.className = "session-dialog-where";
     const addProfile = this.createElement("button");
     addProfile.type = "button";
     addProfile.className = "session-dialog-add";
-    addProfile.textContent = "+ Add agent profile";
+    addProfile.textContent = "+ Добавить профиль агента";
     addProfile.hidden = this.profileHandler === null;
     addProfile.addEventListener("click", () => {
       this.closeDialog();
@@ -891,14 +903,14 @@ class ClientView {
     const cancel = this.createElement("button");
     cancel.type = "button";
     cancel.className = "session-dialog-cancel";
-    cancel.textContent = "Cancel";
+    cancel.textContent = "Отмена";
     cancel.addEventListener("click", () => { this.closeDialog(); });
     const actions = this.createElement("div");
     actions.className = "session-dialog-actions";
 
     if (profiles.length === 0) {
       const note = this.createElement("p");
-      note.textContent = "Register an agent profile to create a session.";
+      note.textContent = "Чтобы создать сессию, добавьте профиль агента.";
       actions.append(cancel);
       form.append(heading, note, addProfile, actions);
       this.dialog.append(form);
@@ -907,14 +919,14 @@ class ClientView {
     }
 
     const titleLabel = this.createElement("label");
-    titleLabel.textContent = "Session title";
+    titleLabel.textContent = "Название сессии";
     const title = this.createElement("input");
     title.required = true;
-    title.placeholder = "What is this session about?";
+    title.placeholder = "О чём эта сессия?";
     title.autocomplete = "off";
     titleLabel.append(title);
     const profileLabel = this.createElement("label");
-    profileLabel.textContent = "Agent profile";
+    profileLabel.textContent = "Профиль агента";
     const profile = this.createElement("select");
     profileLabel.append(profile);
     for (const id of profiles) {
@@ -929,7 +941,7 @@ class ClientView {
     const submit = this.createElement("button");
     submit.type = "submit";
     submit.className = "session-dialog-submit";
-    submit.textContent = "Create session";
+    submit.textContent = "Создать сессию";
     const error = this.createElement("div");
     error.setAttribute("role", "alert");
     actions.append(cancel, submit);
@@ -938,7 +950,7 @@ class ClientView {
       event.preventDefault();
       if (submit.disabled) return;
       if (this.status.dataset.state !== "ready") {
-        error.textContent = "The project is not connected yet. Try again in a moment.";
+        error.textContent = "Проект ещё не подключён. Попробуйте через несколько секунд.";
         return;
       }
       error.textContent = "";
@@ -956,7 +968,7 @@ class ClientView {
     this.status.dataset.state = state;
     const prefix = this.createElement("span");
     prefix.className = "sr-only";
-    prefix.textContent = "Connection: ";
+    prefix.textContent = "Связь: ";
     const label = this.createElement("span");
     label.textContent = CONNECTION_LABELS[state];
     this.status.replaceChildren(prefix, label);
@@ -990,13 +1002,57 @@ class ClientView {
     if (live.length === 0) {
       const empty = this.createElement("li");
       empty.className = "client-empty";
-      empty.textContent = archived.length === 0 ? "No sessions yet" : "No active sessions";
+      empty.textContent = archived.length === 0 ? "Сессий пока нет" : "Нет активных сессий";
       live.push(empty);
     }
+    // Rows have controls to keep the focus on only with the session menu.
+    const before = this.sessionMenu === null ? null : this.sessionOrder();
     this.placeRows(this.list, live);
     this.placeRows(this.archivedList, archived);
+    if (before !== null) this.keepFocus(before);
     this.archivedCount.textContent = String(archived.length);
     this.archivedBox.hidden = archived.length === 0;
+  }
+
+  /** The session rows and which control of which row has the focus, before a render. */
+  private sessionOrder(): { ids: string[]; focused: string | null; kind: string } {
+    // No ``instanceof HTMLElement``: the client also runs on documents without that global.
+    const active = this.documentValue.activeElement as HTMLElement | null | undefined;
+    const inside = active != null && typeof active.closest === "function" &&
+      this.root.contains(active);
+    const row = inside ? active.closest<HTMLElement>(".client-session") : null;
+    return {
+      ids: Array.from(this.root.querySelectorAll<HTMLElement>(".client-session"),
+        (item) => item.dataset.sessionId ?? ""),
+      focused: row?.dataset.sessionId ?? null,
+      kind: inside && active.classList.contains("client-session-more")
+        ? ".client-session-more" : ".client-session-button",
+    };
+  }
+
+  /**
+   * A render replaces the row controls: the focus goes to the same control of
+   * the same row, or after a menu command to the nearest row, or to "+".
+   */
+  private keepFocus(before: ReturnType<ClientView["sessionOrder"]>): void {
+    const active = this.documentValue.activeElement as Element | null | undefined;
+    if (active === undefined) return;
+    if (active !== null && active !== this.documentValue.body && active.isConnected) return;
+    const acted = this.sessionMenu?.takeActedOn() ?? null;
+    const lost = before.focused ?? acted;
+    if (lost === null) return;
+    const at = before.ids.indexOf(lost);
+    const order = [lost, ...before.ids.slice(at + 1),
+      ...before.ids.slice(0, Math.max(0, at)).reverse()];
+    for (const id of order) {
+      const item = this.root.querySelector<HTMLElement>(
+        `.client-session[data-session-id="${CSS.escape(id)}"]`);
+      if (item === null || item.closest("[hidden]") !== null) continue;
+      const target = item.querySelector<HTMLElement>(
+        id === lost ? before.kind : ".client-session-button");
+      if (target !== null) { target.focus(); return; }
+    }
+    this.addButton.focus();
   }
 
   /**
@@ -1058,8 +1114,8 @@ class ClientView {
     button.dataset.status = row.status;
     button.textContent = row.title;
     button.title = agent === undefined
-      ? `${row.title} · ${row.status === "archived" ? "archived" : "stopped"}`
-      : `${row.title} · ${agent.profile} ${agent.busy ? "working" : "waiting for input"}`;
+      ? `${row.title} · ${row.status === "archived" ? "в архиве" : "агент остановлен"}`
+      : `${row.title} · ${agent.profile} ${agent.busy ? "работает" : "ждёт ввода"}`;
     button.setAttribute(
       "aria-current",
       row.sessionId === activeSessionId ? "true" : "false",
@@ -1086,7 +1142,7 @@ class ClientView {
     } else if (agent !== undefined) {
       const meta = this.createElement("span");
       meta.className = "client-session-meta";
-      meta.textContent = `${agent.profile} · ${agent.busy ? "working…" : "idle"}`;
+      meta.textContent = `${agent.profile} · ${agent.busy ? "работает…" : "ожидает"}`;
       const cover = activity.coverage(row.sessionId);
       if (cover !== undefined) {
         const mark = this.createElement("span");
@@ -1105,10 +1161,10 @@ class ClientView {
       const more = this.createElement("button");
       more.type = "button";
       more.className = "client-session-more";
-      more.setAttribute("aria-label", `Manage ${row.title}`);
+      more.setAttribute("aria-label", `Управление сессией ${row.title}`);
       more.setAttribute("aria-haspopup", "menu");
       more.setAttribute("aria-expanded", String(menu.openFor === row.sessionId));
-      more.title = "Start or stop the agent, rename, archive or delete";
+      more.title = "Запустить или остановить агента, переименовать, архивировать или удалить";
       const target = {
         sessionId: row.sessionId, title: row.title, archived: row.status === "archived",
         running: agent !== undefined, item, anchor: more,
@@ -1117,6 +1173,7 @@ class ClientView {
         event.stopPropagation();
         menu.open(target);
       });
+      more.addEventListener("keydown", (event) => { menu.keyOpen(event, target); });
       // A property, not a listener: the row of the open session is used again.
       item.oncontextmenu = (event) => {
         if (menu.renaming) return;
@@ -1142,7 +1199,7 @@ class ClientView {
   private enableDialog(where: HTMLElement, focus: () => HTMLElement): void {
     this.addButton.hidden = false;
     this.openDialogHandler = (): void => {
-      where.textContent = `in ${this.projectName.textContent}`;
+      where.textContent = `в проекте ${this.projectName.textContent}`;
       if (typeof this.dialog.showModal === "function") {
         if (!this.dialog.open) this.dialog.showModal();
       } else {
@@ -1435,7 +1492,7 @@ function messageOf(error: unknown): string {
   }
   const record = asRecord(error);
   if (record === null) {
-    return "Connection failed";
+    return "Не удалось подключиться";
   }
   const direct = readText(record, ["message", "reason", "code"]);
   if (direct !== null) {
@@ -1449,7 +1506,7 @@ function messageOf(error: unknown): string {
   const nestedError = asRecord(record["error"]);
   const nestedMessage =
     nestedError === null ? null : readText(nestedError, ["message", "reason"]);
-  return nestedMessage ?? "Connection failed";
+  return nestedMessage ?? "Не удалось подключиться";
 }
 
 function asRecord(

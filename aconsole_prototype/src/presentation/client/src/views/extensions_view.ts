@@ -36,8 +36,10 @@ export class ExtensionsView {
   private request = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
 
+  /** ``focus`` names the extension whose card is shown once the list arrives. */
   constructor(
     host: HTMLElement, private readonly client: WsClient, private readonly project = "",
+    private focus: string | null = null,
   ) {
     this.doc = host.ownerDocument;
     const bar = this.el("div", "index-tabs");
@@ -65,6 +67,22 @@ export class ExtensionsView {
   dispose(): void {
     this.request += 1;
     if (this.timer !== null) clearTimeout(this.timer);
+  }
+
+  /** Bring the asked card into view once; without it the catalog stays with a note. */
+  private reveal(): void {
+    const wanted = this.focus;
+    if (wanted === null) return;
+    this.focus = null;
+    const card = this.cards.querySelector<HTMLElement>(
+      `.extension-card[data-extension="${CSS.escape(wanted)}"]`);
+    if (card === null) {
+      this.note.textContent = `Расширения ${wanted} нет в каталоге. ${this.note.textContent ?? ""}`;
+      return;
+    }
+    card.tabIndex = -1;
+    card.scrollIntoView({ block: "nearest" });
+    (card.querySelector<HTMLElement>("button:not([disabled])") ?? card).focus();
   }
 
   private select(installed: boolean): void {
@@ -105,6 +123,7 @@ export class ExtensionsView {
       this.refresh.disabled = false;
     }
     this.render(ident === null ? failure : "");
+    if (this.list !== null) this.reveal();
     if (this.list?.catalog_configured && this.list.catalog_received_at_ms === null && !this.asked) {
       void this.update("extension.refresh");
       return;
@@ -168,9 +187,13 @@ export class ExtensionsView {
     const card = this.el("li", "extension-card");
     card.dataset.extension = item.extension_id;
     const head = this.el("div", "extension-head");
-    const version = item.installed_version ?? item.available_version ?? "";
+    const versions = item.installed_version === null
+      ? [item.available_version ?? ""]
+      : [`установлена ${item.installed_version}`,
+        item.available_version !== null && item.available_version !== item.installed_version
+          ? `доступна ${item.available_version}` : ""];
     head.append(this.text("strong", item.title),
-      this.text("span", [item.publisher, version].filter(Boolean).join(" · ")));
+      this.text("span", [item.publisher, ...versions].filter(Boolean).join(" · ")));
     card.append(head, this.text("p", item.description, "settings-hint"),
       this.text("p", item.checks.map((check) =>
         `${check.title} (${KINDS[check.kind] ?? check.kind})`).join(", ")));

@@ -258,7 +258,7 @@ describe("B08 start snapshot binding", () => {
       store,
     });
 
-    expect(root.textContent).toContain("Connection: Connecting");
+    expect(root.textContent).toContain("Связь: Подключение");
 
     const handle = await pending;
     const socket = FakeWebSocket.instances[0];
@@ -276,7 +276,7 @@ describe("B08 start snapshot binding", () => {
       "Beta",
     ]);
     expect(handle.shell.store).toBe(handle.store);
-    expect(root.textContent).toContain("Connection: Ready");
+    expect(root.textContent).toContain("Связь: Готово");
     expect(root.textContent).toContain("Alpha");
     expect(root.textContent).toContain("Beta");
 
@@ -308,7 +308,7 @@ describe("B08 start snapshot binding", () => {
 
     expect(handle.state).toBe("ready");
     expect(handle.store.list()).toEqual([]);
-    expect(root.textContent).toContain("No sessions");
+    expect(root.textContent).toContain("Сессий пока нет");
     expect(socket.url).toContain(`token=${TOKEN}`);
     expect(socket.url).toContain(`project_id=${PROJECT}`);
     handle.dispose();
@@ -329,7 +329,7 @@ describe("B08 start snapshot binding", () => {
 
     expect(handle.state).toBe("error");
     expect(handle.error).toContain("project is not available");
-    expect(root.textContent).toContain("Connection: Error");
+    expect(root.textContent).toContain("Связь: Ошибка");
     expect(root.textContent).toContain("project is not available");
     expect(handle.store.list()).toEqual([]);
     expect(FakeWebSocket.instances).toHaveLength(1);
@@ -349,7 +349,7 @@ describe("B08 start snapshot binding", () => {
     });
 
     expect(handle.state).toBe("error");
-    expect(root.textContent).toContain("Connection: Error");
+    expect(root.textContent).toContain("Связь: Ошибка");
     expect(root.textContent).toMatch(
       /disconnected|not connected|connection failed/i,
     );

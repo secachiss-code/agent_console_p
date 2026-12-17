@@ -1,3 +1,4 @@
+import { pendingAsks, type AskParams, type PendingAsks } from "../store/pending_asks";
 import type {
   WebMessageView, WebModeView, WebProviderView, WebState, WebTaskView,
 } from "../contracts/web";
@@ -115,6 +116,7 @@ export class WebPanel {
 
   constructor(host: HTMLElement, private readonly client: WsClient, scope: WorkspaceKey,
     private readonly companion: CompanionLink | null = null) {
+    this.asks = pendingAsks(client);
     this.doc = host.ownerDocument;
     this.key = `aconsole.web.${scope.projectId}`;
     const root = this.el("div", "web-panel");
@@ -256,6 +258,8 @@ export class WebPanel {
     }
   }
 
+  private readonly asks: PendingAsks;
+
   private async send(method: Method, params: Readonly<Record<string, JsonValue>>): Promise<WebState> {
     const state = await this.client.request(method, params) as WebState;
     if (this.disposed) return state;
@@ -291,10 +295,14 @@ export class WebPanel {
       this.input.focus();
       return "";
     }
-    const request = crypto.randomUUID();
-    const state = await this.send("web.ask", this.current !== null ? { text, task_id: this.current, request_id: request } : {
-      text, provider_id: this.provider.value, mode_id: this.mode.value, skill_id: this.skill.value, request_id: request,
-    });
+    const params: AskParams = this.current !== null ? { text, task_id: this.current } : {
+      text, provider_id: this.provider.value, mode_id: this.mode.value, skill_id: this.skill.value,
+    };
+    // A lost answer is asked again with the same request: the daemon queues it once. The
+    // text is the key: after a reconnect the list may already show the dialog it created.
+    const state = await this.asks.send(`web.ask|${text}`, params,
+      (sent) => this.send("web.ask", sent));
+    if (state === null) return "Вопрос уже отправляется.";
     // Only the text that went is cleared: a person may have typed more meanwhile.
     if (this.input.value === text) this.input.value = "";
     this.current = state.selected ?? null;
@@ -314,14 +322,25 @@ export class WebPanel {
     const task = this.task();
     const head = this.headQuestion();
     if (task === undefined || head === undefined) return "";
-    if (head.state === "queued" || head.state === "preparing") await this.resolve("send_manually");
-    const prompt = this.task()?.prompt ?? task.prompt;
+    // Fixed before the first await: a person may switch the conversation meanwhile.
+    const taskId = task.task_id;
+    const questionId = head.question_id;
+    let prompt = task.prompt;
+    if (head.state === "queued" || head.state === "preparing") {
+      const state = await this.send("web.resolve",
+        { task_id: taskId, question_id: questionId, action: "send_manually" });
+      const fresh = state.tasks.find((item) => item.task_id === taskId);
+      if (fresh === undefined || (fresh.head_question ?? questionId) !== questionId) {
+        throw new Error("В этом диалоге уже другой вопрос. Откройте диалог и отправьте актуальный.");
+      }
+      prompt = fresh.prompt;
+    }
     try {
       await navigator.clipboard.writeText(prompt);
     } catch {
       throw new Error("Браузер не дал скопировать вопрос. Разрешите доступ к буферу обмена и нажмите ещё раз.");
     }
-    await this.send("web.open", { task_id: task.task_id });
+    await this.send("web.open", { task_id: taskId });
     return "Вопрос скопирован, сайт открыт. Вставьте его там, а ответ добавьте ниже.";
   }
 

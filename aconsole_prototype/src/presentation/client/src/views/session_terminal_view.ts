@@ -315,7 +315,7 @@ export class SessionTerminalView {
   private updateButtons(): void {
     if (this.disposed) return;
     const connected = this.client.state === "open";
-    const name = this.running ? "Stop agent" : "Start agent";
+    const name = this.running ? "Остановить агента" : "Запустить агента";
     this.toggle.dataset.action = this.running ? "stop" : "start";
     this.toggle.title = name;
     this.toggle.setAttribute("aria-label", name);

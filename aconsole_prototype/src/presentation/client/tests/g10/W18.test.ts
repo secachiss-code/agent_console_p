@@ -465,8 +465,8 @@ describe("W18 panel selector", () => {
       }
     }
 
-    expect(PANEL_LABELS.terminal).toBe("Terminal");
-    expect(PANEL_LABELS.plan).toBe("Plan");
+    expect(PANEL_LABELS.terminal).toBe("Терминал");
+    expect(PANEL_LABELS.plan).toBe("План");
     expect(sameWorkspace(workspaceKey(PROJECT_A, "s"), workspaceKey(PROJECT_A, "s"))).toBe(true);
     expect(sameWorkspace(workspaceKey(PROJECT_A, "s"), workspaceKey(PROJECT_B, "s"))).toBe(false);
   });

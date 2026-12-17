@@ -3,7 +3,7 @@ import {
   describeCoverage, type DiagnosticsFilter, type DiagnosticsLink,
 } from "../store/project_state_follower";
 import type { WsClient } from "../transport/ws_client";
-import { DiagnosticsView } from "./diagnostics_view";
+import { DiagnosticsView, type OpenExtensions } from "./diagnostics_view";
 
 /** The Index panel: code search and the diagnostics of the same files. */
 export class IndexPanel {
@@ -16,7 +16,7 @@ export class IndexPanel {
 
   constructor(
     host: HTMLElement, client: WsClient, sessionId: string, link: DiagnosticsLink,
-    openExtensions: () => void, createSearch: (host: HTMLElement) => { dispose(): void },
+    openExtensions: OpenExtensions, createSearch: (host: HTMLElement) => { dispose(): void },
   ) {
     const doc = host.ownerDocument;
     const bar = doc.createElement("div");

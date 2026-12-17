@@ -32,8 +32,36 @@ export class SessionMenu {
       this.close();
     }
   };
+  /** The session whose row may vanish after a command run from the menu. */
+  private actedOn: string | null = null;
   private readonly onKey = (event: KeyboardEvent): void => {
-    if (event.key === "Escape") this.close();
+    const items = this.items();
+    const at = items.indexOf(this.doc.activeElement as HTMLButtonElement);
+    const move = (index: number): void => {
+      event.preventDefault();
+      items[(index + items.length) % items.length]?.focus();
+    };
+    switch (event.key) {
+      case "Escape": {
+        event.preventDefault();
+        const anchor = this.target?.anchor;
+        this.close();
+        anchor?.focus();
+        return;
+      }
+      case "ArrowDown": move(at + 1); return;
+      case "ArrowUp": move(at < 0 ? -1 : at - 1); return;
+      case "Home": move(0); return;
+      case "End": move(-1); return;
+      case "Tab": {
+        // Leave the menu as if from its button: the browser moves on from there.
+        const anchor = this.target?.anchor;
+        this.close();
+        anchor?.focus();
+        return;
+      }
+      default:
+    }
   };
 
   constructor(
@@ -53,6 +81,27 @@ export class SessionMenu {
     return this.target?.sessionId ?? null;
   }
 
+  /**
+   * Open from the keyboard: Enter, Space and ArrowDown focus the first item,
+   * ArrowUp the last. Handled here, not by the native click of the button, so
+   * the key that opened the menu never reaches its items.
+   */
+  keyOpen(event: KeyboardEvent, target: SessionMenuTarget): void {
+    if (!["Enter", " ", "ArrowDown", "ArrowUp"].includes(event.key)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (this.openFor !== target.sessionId) this.open(target);
+    const items = this.items();
+    (event.key === "ArrowUp" ? items[items.length - 1] : items[0])?.focus();
+  }
+
+  /** The session acted on since the last call; its row may be gone after the next render. */
+  takeActedOn(): string | null {
+    const id = this.actedOn;
+    this.actedOn = null;
+    return id;
+  }
+
   open(target: SessionMenuTarget): void {
     const again = this.target?.sessionId === target.sessionId && !this.element.hidden;
     this.close();
@@ -60,25 +109,25 @@ export class SessionMenu {
     this.target = target;
     const items: HTMLElement[] = [];
     if (target.running) {
-      items.push(this.item("Stop agent", () => this.run(() => this.actions.stop(target.sessionId))));
+      items.push(this.item("Остановить агента", () => this.run(() => this.actions.stop(target.sessionId))));
     } else if (!target.archived) {
       for (const profile of this.profiles) {
-        items.push(this.item(`Start ${profile}`, () => {
-          this.close();
+        items.push(this.item(`Запустить ${profile}`, () => {
+          this.leave();
           this.actions.start(target.sessionId, profile);
         }));
       }
     }
-    const rename = this.item("Rename", () => { this.close(); this.rename(target); });
+    const rename = this.item("Переименовать", () => { this.close(); this.rename(target); });
     if (items.length > 0) rename.classList.add("session-menu-split");
     items.push(rename);
     items.push(target.archived
-      ? this.item("Restore", () => this.run(() => this.actions.restore(target.sessionId)))
-      : this.item("Archive", () => this.run(() => this.actions.archive(target.sessionId))));
-    const remove = this.item("Delete…", () => {
+      ? this.item("Восстановить", () => this.run(() => this.actions.restore(target.sessionId)))
+      : this.item("В архив", () => this.run(() => this.actions.archive(target.sessionId))));
+    const remove = this.item("Удалить…", () => {
       if (remove.dataset.confirm !== "true") {
         remove.dataset.confirm = "true";
-        remove.textContent = "Delete for good?";
+        remove.textContent = "Удалить навсегда?";
         return;
       }
       this.run(() => this.actions.remove(target.sessionId));
@@ -119,7 +168,7 @@ export class SessionMenu {
     input.className = "client-session-rename";
     input.value = target.title;
     input.maxLength = 120;
-    input.setAttribute("aria-label", "Session title");
+    input.setAttribute("aria-label", "Название сессии");
     target.item.dataset.renaming = "true";
     this.renaming = true;
     target.item.prepend(input);
@@ -147,9 +196,21 @@ export class SessionMenu {
     input.select();
   }
 
-  private run(action: () => Promise<void>): void {
+  /** Close after a command: the focus goes back to the button of the row. */
+  private leave(): void {
+    const anchor = this.target?.anchor;
+    this.actedOn = this.target?.sessionId ?? null;
     this.close();
+    anchor?.focus();
+  }
+
+  private run(action: () => Promise<void>): void {
+    this.leave();
     void action().catch((cause: unknown) => { this.report(message(cause)); });
+  }
+
+  private items(): HTMLButtonElement[] {
+    return Array.from(this.element.querySelectorAll<HTMLButtonElement>("[role=menuitem]"));
   }
 
   private item(label: string, onClick: () => void): HTMLButtonElement {
@@ -157,6 +218,7 @@ export class SessionMenu {
     button.type = "button";
     button.className = "session-menu-item";
     button.setAttribute("role", "menuitem");
+    button.tabIndex = -1;
     button.textContent = label;
     button.addEventListener("click", onClick);
     return button;

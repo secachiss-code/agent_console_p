@@ -32,19 +32,19 @@ export const WORKSPACE_PANELS = [
 export type WorkspacePanelId = (typeof WORKSPACE_PANELS)[number];
 
 export const PANEL_LABELS: Readonly<Record<PanelId, string>> = {
-  terminal: "Terminal",
-  plan: "Plan",
-  diff: "Diff",
-  concepts: "Concepts",
-  tokens: "Tokens",
-  index: "Index",
+  terminal: "Терминал",
+  plan: "План",
+  diff: "Сравнение",
+  concepts: "Концепции",
+  tokens: "Токены",
+  index: "Индекс",
   web: "Web",
 };
 
 /** Selector groups: what belongs to the session, and what to the whole project. */
 export const PANEL_GROUPS: readonly { readonly label: string; readonly ids: readonly PanelId[] }[] = [
-  { label: "Session", ids: ["terminal", "plan", "diff"] },
-  { label: "Project", ids: ["concepts", "web", "index", "tokens"] },
+  { label: "Сессия", ids: ["terminal", "plan", "diff"] },
+  { label: "Проект", ids: ["concepts", "web", "index", "tokens"] },
 ];
 
 /**

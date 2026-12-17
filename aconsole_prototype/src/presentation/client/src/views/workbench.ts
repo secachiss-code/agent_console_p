@@ -8,7 +8,15 @@ import type { CardActions } from "./project_card";
 import { ProjectSwitcher } from "./project_switcher";
 import { showSetupForm } from "./workspace_setup_view";
 
-const NARROW = "(max-width: 900px)";
+/** Two panes of at least 561 CSS px and the 1 px divider between them. */
+export const PAIR_MIN_WIDTH = 1123;
+
+const CONNECTION_TEXT = {
+  connecting: "Подключение к AConsole…",
+  connected: "AConsole подключён",
+  lost: "Связь с AConsole потеряна, соединение восстанавливается",
+  restored: "Связь с AConsole восстановлена",
+} as const;
 
 /** What the shell gives to the client of one project. */
 export interface PaneContext {
@@ -30,6 +38,9 @@ export class Workbench {
   /** The project list of the start screen. */
   private recent: ProjectSwitcher | null = null;
   private readonly notes: HTMLElement;
+  /** Says each change of the connection once, without moving the focus. */
+  private readonly connection: HTMLElement;
+  private connectionState: "connecting" | "connected" | "lost" | "restored" = "connecting";
   private readonly offline: HTMLElement;
   private readonly area: HTMLElement;
   private readonly welcome: HTMLElement;
@@ -40,7 +51,9 @@ export class Workbench {
   private known = new Map<string, ProjectEntry>();
   /** Projects this window closes itself; they need no message. */
   private readonly closing = new Set<string>();
-  private readonly narrow: MediaQueryList;
+  /** Whether the pane area is too narrow for two projects; the pair is kept meanwhile. */
+  private narrow = false;
+  private readonly sizes: ResizeObserver | null;
   private readonly clock: ReturnType<typeof setInterval>;
 
   constructor(
@@ -63,6 +76,11 @@ export class Workbench {
     };
     this.notes = this.el("div", "workbench-notes");
     this.notes.setAttribute("role", "status");
+    this.connection = this.el("p", "sr-only");
+    this.connection.setAttribute("role", "status");
+    this.connection.dataset.role = "workbench-connection";
+    this.connection.dataset.state = this.connectionState;
+    this.connection.textContent = CONNECTION_TEXT.connecting;
     this.offline = this.el("p", "workbench-note");
     this.offline.textContent = "Нет связи с AConsole. Соединение восстанавливается…";
     this.offline.hidden = true;
@@ -72,10 +90,14 @@ export class Workbench {
     this.welcomeState = this.el("div", "client-connection");
     this.welcomeState.dataset.role = "connection";
     const shell = this.el("div", "workbench");
-    shell.append(this.offline, this.notes, this.welcome, this.area);
+    shell.append(this.connection, this.offline, this.notes, this.welcome, this.area);
     root.replaceChildren(shell);
-    this.narrow = matchMedia(NARROW);
-    this.narrow.addEventListener("change", () => { this.render(); });
+    // Until the first measurement the window is the best guess for the area.
+    this.narrow = (doc.defaultView?.innerWidth ?? PAIR_MIN_WIDTH) < PAIR_MIN_WIDTH;
+    // The area, not the window: it is what the two panes share.
+    this.sizes = typeof ResizeObserver === "function"
+      ? new ResizeObserver(() => { this.measure(); }) : null;
+    this.sizes?.observe(this.area);
     this.clock = setInterval(() => { this.tick(); }, 1000);
   }
 
@@ -84,6 +106,7 @@ export class Workbench {
   }
 
   dispose(): void {
+    this.sizes?.disconnect();
     clearInterval(this.clock);
     this.link.dispose();
     this.recent?.dispose();
@@ -93,6 +116,7 @@ export class Workbench {
   /** Follow the daemon: drop closed projects, replace the ones that were opened anew. */
   private update(): void {
     this.offline.hidden = this.link.ready || this.link.page === null;
+    this.sayConnection();
     if (this.link.page !== null && (this.link.ready || this.link.projects.length > 0)) {
       const open = this.link.projects.filter(isOpen);
       const ids = open.map((project) => project.project_id);
@@ -114,10 +138,32 @@ export class Workbench {
     this.render();
   }
 
+  private sayConnection(): void {
+    const was = this.connectionState;
+    const next = this.link.ready
+      ? was === "lost" ? "restored" : was === "restored" ? "restored" : "connected"
+      : was === "connecting" ? "connecting" : "lost";
+    if (next === was) return;
+    this.connectionState = next;
+    this.connection.dataset.state = next;
+    this.connection.textContent = CONNECTION_TEXT[next];
+  }
+
+  private measure(): void {
+    // A hidden area (the start screen) measures 0 and changes nothing.
+    const width = this.area.clientWidth;
+    if (width === 0) return;
+    const narrow = width < PAIR_MIN_WIDTH;
+    if (narrow === this.narrow) return;
+    this.narrow = narrow;
+    this.area.dataset.narrow = String(narrow);
+    this.render();
+  }
+
   private render(): void {
     const page = this.link.page;
     const open = this.layout.order.flatMap((id) => this.known.get(id) ?? []);
-    const shown = open.length === 0 ? [] : this.layout.shown(this.narrow.matches);
+    const shown = open.length === 0 ? [] : this.layout.shown(this.narrow);
     for (const id of shown) {
       const project = this.known.get(id);
       if (project === undefined || page === null || this.panes.has(id)) continue;
@@ -145,7 +191,7 @@ export class Workbench {
   private renderWelcome(visible: boolean): void {
     this.area.hidden = visible;
     this.welcomeState.dataset.state = this.link.ready ? "ready" : "connecting";
-    this.welcomeState.textContent = this.link.ready ? "Ready" : "Connecting";
+    this.welcomeState.textContent = this.link.ready ? "Готово" : "Подключение";
     if (visible === !this.welcome.hidden) return;
     this.welcome.hidden = !visible;
     this.recent?.dispose();
@@ -153,11 +199,11 @@ export class Workbench {
     this.welcome.replaceChildren();
     if (!visible) return;
     showSetupForm(this.welcome, {
-      title: "Open a project",
-      instruction: "Enter the absolute path to an existing folder on this machine, " +
-        "or choose a recent one below.",
-      fields: [{ label: "Project folder", placeholder: "/home/user/projects/my-project" }],
-      button: "Open project",
+      title: "Открыть проект",
+      instruction: "Укажите абсолютный путь к существующей папке на этом компьютере " +
+        "или выберите недавний проект ниже.",
+      fields: [{ label: "Папка проекта", placeholder: "/home/user/projects/my-project" }],
+      button: "Открыть проект",
       submit: async ([path = ""]) => {
         try {
           await this.open(path);

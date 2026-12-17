@@ -1,3 +1,4 @@
+import { pendingAsks, type AskParams, type PendingAsks } from "../store/pending_asks";
 import type { ConceptCallView, ConceptState } from "../contracts/concept";
 import type { WebMessageView } from "../contracts/web";
 import { detailsOf, messageOf } from "../store/project_state_follower";
@@ -58,7 +59,15 @@ export class ConceptPanel {
   private disposed = false;
   private reload: ReturnType<typeof setTimeout> | null = null;
 
-  constructor(host: HTMLElement, private readonly client: WsClient) {
+  /**
+   * ``openPlan`` shows the Plan tab of the current session of this panel's own
+   * project, never of another pane; false when no session is open there.
+   */
+  constructor(
+    host: HTMLElement, private readonly client: WsClient,
+    private readonly openPlan: () => boolean = () => false,
+  ) {
+    this.asks = pendingAsks(client);
     this.doc = host.ownerDocument;
     const root = this.el("div", "concept-work");
     this.note = this.el("p", "web-note");
@@ -159,6 +168,8 @@ export class ConceptPanel {
     return this.state?.selected ?? "";
   }
 
+  private readonly asks: PendingAsks;
+
   private async send(method: Method, params: Readonly<Record<string, JsonValue>>): Promise<void> {
     const state = await this.client.request(method, params) as ConceptState;
     if (this.disposed) return;
@@ -236,12 +247,14 @@ export class ConceptPanel {
     const text = this.input.value.trim();
     if (!text) return "";
     const fresh = this.dialogs.value === "";
-    const request = crypto.randomUUID();
-    await this.send("concept.ask", fresh
-      ? { slug: this.slug(), text, provider_id: this.site.value, request_id: request }
-      : { slug: this.slug(), text, dialog: this.dialogs.value, request_id: request });
+    const params: AskParams = fresh
+      ? { slug: this.slug(), text, provider_id: this.site.value }
+      : { slug: this.slug(), text, dialog: this.dialogs.value };
+    const queued = await this.asks.send(`concept.ask|${this.slug()}|${text}`, params,
+      (sent) => this.send("concept.ask", sent).then(() => true));
+    if (queued === null) return "Вопрос уже отправляется.";
     if (this.input.value.trim() === text) this.input.value = "";
-    return "Отправлено. Ответ появится здесь, когда сайт закончит.";
+    return "Вопрос в очереди. Ответ появится здесь, когда сайт закончит.";
   }
 
   private render(): void {
@@ -374,18 +387,21 @@ export class ConceptPanel {
     if (call.state === "conflict" || call.state === "stale") {
       box.append(this.button("Запросить заново", () => {
         void this.run(async () => {
-          await this.send("concept.ask", { slug: this.slug(), dialog: call.task_id, request_id: crypto.randomUUID(),
+          const params = { slug: this.slug(), dialog: call.task_id,
             text: `Предложение ${call.tool} было сделано для ревизии ${base || "?"}, а текущая — ${current}. ` +
-              "Прочитай текущую ревизию и повтори предложение для неё." });
-          return "Модель попросили повторить предложение.";
+              "Прочитай текущую ревизию и повтори предложение для неё." };
+          const queued = await this.asks.send(`concept.ask|${JSON.stringify(params)}`, params,
+            (sent) => this.send("concept.ask", sent).then(() => true));
+          return queued === null ? "Вопрос уже отправляется."
+            : "Вопрос в очереди: модель попросили повторить предложение.";
         });
       }));
     }
     if (call.tool === "plan_draft" && call.state === "applied") {
       box.append(this.button("Открыть черновик", () => {
-        const tab = this.doc.querySelector<HTMLElement>('.shell-tab[data-panel="plan"]');
-        if (tab === null) this.say("Черновик во вкладке Plan сессии: откройте сессию проекта.", true);
-        else tab.click();
+        if (!this.openPlan()) {
+          this.say("Черновик во вкладке «План» сессии: откройте сессию проекта.", true);
+        }
       }));
     }
     return box;

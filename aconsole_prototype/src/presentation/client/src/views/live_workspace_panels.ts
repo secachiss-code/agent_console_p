@@ -5,6 +5,7 @@ import { ConceptPanel } from "./concept_panel";
 import { ConceptView, type ConceptRevisionView } from "./concept_view";
 import { DiffView, type CheckpointDiff } from "./diff_view";
 import { renderIndexOverview, type IndexOverview } from "./index_overview_view";
+import type { OpenExtensions } from "./diagnostics_view";
 import { IndexPanel } from "./index_panel";
 import { IndexView, type CodeSearchHit } from "./index_view";
 import { PlanView, type PlanSnapshot } from "./plan_view";
@@ -67,13 +68,14 @@ const empty = {
 } as const;
 
 export function liveWorkspacePanels(
-  client: () => WsClient, link = new DiagnosticsLink(), openExtensions: () => void = () => {},
+  client: () => WsClient, link = new DiagnosticsLink(), openExtensions: OpenExtensions = () => {},
   companion: () => CompanionLink | null = () => null,
+  openPlan: () => boolean = () => false,
 ): NonNullable<ShellViewOptions["panels"]> {
   return {
     plan: (host, scope) => new LivePanel(host, client(), scope, "plan"),
     diff: (host, scope) => new LivePanel(host, client(), scope, "diff"),
-    concepts: (host) => new ConceptPanel(host, client()),
+    concepts: (host) => new ConceptPanel(host, client(), openPlan),
     tokens: (host, scope) => new LivePanel(host, client(), scope, "tokens"),
     index: (host, scope) => new IndexPanel(host, client(), scope.sessionId, link, openExtensions,
       (code) => new LivePanel(code, client(), scope, "index")),
