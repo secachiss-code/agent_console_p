@@ -57,6 +57,9 @@ class LoopbackGateway:
         self._writers: set[asyncio.StreamWriter] = set()
         self._endpoint: LoopbackEndpoint | None = None
         self.hook: HookHandler | None = None
+        # Set by the owner when the daemon stops: a hook that is already connected
+        # gets 503 instead of a decision that nobody would carry out.
+        self.stopping: bool = False
 
     @property
     def endpoint(self) -> LoopbackEndpoint | None:
@@ -125,7 +128,10 @@ class LoopbackGateway:
             method, target, headers = request
             parsed = urlsplit(target)
             if method == "POST" and parsed.path == HOOK_PATH:
-                await serve_hook(self.hook, reader, writer, headers)
+                if self.stopping:
+                    await respond(writer, HTTPStatus.SERVICE_UNAVAILABLE, b"")
+                else:
+                    await serve_hook(self.hook, reader, writer, headers)
             elif method != "GET":
                 await respond(writer, HTTPStatus.METHOD_NOT_ALLOWED, b"")
             elif parsed.path == "/health":

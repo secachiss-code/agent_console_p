@@ -6,6 +6,8 @@ from core.errors.aconsole_error import AconsoleError
 from core.errors.error_category import ErrorCategory
 from core.errors.error_code import ErrorCode
 
+SHUTTING_DOWN = "shutting_down"
+
 
 def invalid(message: str) -> AconsoleError:
     return AconsoleError(ErrorCode.INVALID_PARAMS, ErrorCategory.VALIDATION, message)

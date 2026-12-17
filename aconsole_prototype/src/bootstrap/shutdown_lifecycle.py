@@ -4,7 +4,10 @@ The signal only sets one event; a repeated signal never starts a second
 cleanup. Before any close hook runs, E0 drops readiness and the listener stops
 admitting new connections. E3, E2, E1, and E0 then receive the same absolute
 monotonic deadline. A failing stage is recorded, but every later owner still
-runs. Partial startup passes only the owners that were actually created.
+runs. A stage still running at the deadline is cancelled and the rest share a
+one-second window after it (``bounded_stages``); nothing waits longer. Partial
+startup passes only the owners that were actually created, and a rollback that
+overruns its window also ends with 124.
 
 A timeout is reported separately from an ordinary cleanup failure with exit
 code 124; other shutdown errors return 1. Both keep the diagnostic exception
@@ -17,12 +20,15 @@ import asyncio
 import signal
 import sys
 import traceback
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 
 from bootstrap.app_config import AppConfig
+from bootstrap.bounded_stages import Stage, run_stages
 from bootstrap.e0_start_support import report_started
-from bootstrap.shutdown_protocol import DaemonHost, ShutdownOwner
+from bootstrap.rollback_timeout import RollbackTimeout
+from bootstrap.shutdown_protocol import DaemonHost
 
 DEFAULT_SHUTDOWN_TIMEOUT = 10.0
 EXIT_OK = 0
@@ -53,7 +59,8 @@ async def serve_until_signal(
             started = True
         except Exception as error:
             _report_failure("startup", error)
-            await _close_partial(app, timeout)
+            if await _close_partial(app, timeout) or isinstance(error, RollbackTimeout):
+                return EXIT_SHUTDOWN_TIMEOUT
             return EXIT_SHUTDOWN_ERROR
         report_started(app)
         if not stop.is_set():
@@ -87,66 +94,32 @@ def _container(container: DaemonHost | None, factory: _Factory | None) -> Daemon
 
 
 async def _shutdown(app: DaemonHost, deadline: float) -> None:
-    """Run the readiness stage and every owner, collecting all failures."""
-    errors: list[Exception] = []
-    await _run_step("stop accepting", app.stop_accepting, deadline, errors)
-    for owner in app.shutdown_owners:
-        if owner is None:
-            continue
-        await _close_owner(owner, deadline, errors)
+    """Run the readiness stage and every owner, collecting all failures.
+
+    No stage is awaited past ``deadline + GRACE_S``: a stage still running
+    then is named in a ``TimeoutError`` and left behind for the process exit.
+    """
+    stages: list[Stage] = [("stop accepting", app.stop_accepting)]
+    stages += [(f"{type(owner).__name__}.close_before", partial(owner.close_before, deadline))
+               for owner in app.shutdown_owners if owner is not None]
+    report = await run_stages(stages, deadline)
+    errors = list(report.errors)
+    if report.unfinished:
+        errors.append(TimeoutError("still running after the shutdown deadline: "
+                                   + ", ".join(report.unfinished)))
     if errors:
         raise ExceptionGroup("daemon shutdown", errors)
 
 
-async def _close_partial(app: DaemonHost, timeout: float) -> None:
-    """Close only the owners already created by a failed startup."""
+async def _close_partial(app: DaemonHost, timeout: float) -> bool:
+    """Close only the owners already created by a failed startup; true on timeout."""
     deadline = asyncio.get_running_loop().time() + timeout
     try:
         await _shutdown(app, deadline)
     except ExceptionGroup as error:
         _report_failure("partial shutdown", error)
-
-
-async def _run_step(
-    label: str,
-    step: Callable[[], Awaitable[None]],
-    deadline: float,
-    errors: list[Exception],
-) -> None:
-    try:
-        await _await_before(step(), deadline)
-    except TimeoutError as error:
-        errors.append(TimeoutError(f"{label} exceeded the shutdown deadline: {error}"))
-    except Exception as error:
-        errors.append(error)
-
-
-async def _close_owner(
-    owner: ShutdownOwner,
-    deadline: float,
-    errors: list[Exception],
-) -> None:
-    label = f"{type(owner).__name__}.close_before"
-    try:
-        await _await_before(owner.close_before(deadline), deadline)
-    except TimeoutError as error:
-        errors.append(TimeoutError(f"{label} exceeded the shutdown deadline: {error}"))
-    except Exception as error:
-        errors.append(error)
-
-
-async def _await_before(operation: Awaitable[None], deadline: float) -> None:
-    """Bound an operation unless the shared deadline has already expired.
-
-    An expired deadline still calls the owner, because ``close_before`` is the
-    stage that cancels and reaps its tasks without waiting. The next owner
-    must get that immediate cancellation opportunity too.
-    """
-    if asyncio.get_running_loop().time() >= deadline:
-        await operation
-        return
-    async with asyncio.timeout_at(deadline):
-        await operation
+        return _has_timeout(error)
+    return False
 
 
 def _install_signal_handlers(stop: asyncio.Event) -> _Handlers:

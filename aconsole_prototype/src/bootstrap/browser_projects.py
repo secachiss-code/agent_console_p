@@ -190,10 +190,11 @@ class BrowserProjects:
         """Close every project in parallel; name those that are not closed in time."""
         self.stopping = True
         self.idle.stop()
-        loop = asyncio.get_running_loop()
-        while self.entries and (left := deadline - _REPORT_RESERVE_S - loop.time()) > 0:
+        while self.entries:  # An expired deadline still begins every closing, then stops waiting.
             tasks = {entry.opening if entry.phase is ProjectPhase.OPENING and entry.opening
                      else self.begin_close(entry) for entry in self.entries.values()}
+            if (left := deadline - _REPORT_RESERVE_S - asyncio.get_running_loop().time()) <= 0:
+                break
             _ = await asyncio.wait(tasks, timeout=left, return_when=asyncio.FIRST_COMPLETED)
         if late := [self._closing.describe(entry) for entry in self.entries.values()]:
             raise TimeoutError("not closed in time: " + "; ".join(late))

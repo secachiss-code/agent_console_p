@@ -5,21 +5,25 @@ They keep the target file to the ownership order: settings, bind, ready.
 
 from __future__ import annotations
 
+import asyncio
 import inspect
 import sqlite3
 from collections.abc import Awaitable, Callable
+from functools import partial
 from pathlib import Path
 from typing import TypeGuard
 
 import sqlcipher3
 
 from bootstrap.app_config import AppConfig
+from bootstrap.bounded_stages import Stage, run_stages
 from bootstrap.e0_runtime import E0Runtime
 from bootstrap.free_threading import start_note
 from bootstrap.gateway_port_protocol import GatewayPort, LoopbackEndpoint
 from bootstrap.loopback_gateway import LoopbackGateway
+from bootstrap.rollback_timeout import RollbackTimeout
 from bootstrap.settings_lease import SettingsLease
-from bootstrap.shutdown_protocol import DaemonHost
+from bootstrap.shutdown_protocol import DaemonHost, ShutdownOwner
 from presentation.transport.ws_gateway import WsGateway
 
 
@@ -157,6 +161,25 @@ def _is_address(value: object) -> TypeGuard[tuple[str, int]]:
     )
 
 
+async def roll_back_start(home: ShutdownOwner | None, transport: GatewayPort | None,
+                          settings: SettingsLease, error: BaseException, window: float) -> None:
+    """Release exactly what a failed start created, each once and within ``window``.
+
+    An open project holds a thread that would keep the process alive, so an
+    overrun is raised as ``RollbackTimeout`` for the process entry to exit 124.
+    """
+    loop = asyncio.get_running_loop()
+    stages: list[Stage] = []
+    if home is not None:
+        stages.append(("home.close_before", partial(home.close_before, loop.time() + window)))
+    stages.append(("gateway.aclose", partial(close_gateway_quietly, transport)))
+    report = await run_stages(stages, loop.time() + window)
+    close_settings_quietly(settings)
+    if report.timed_out:
+        late = ", ".join(report.unfinished) or "a stage"
+        raise RollbackTimeout(f"startup rollback overran its window: {late}") from error
+
+
 def report_started(container: DaemonHost) -> None:
     runtime: object = getattr(container, "runtime", None)
     if isinstance(runtime, E0Runtime):
@@ -172,5 +195,6 @@ __all__ = [
     "coerce_config",
     "coerce_gateway",
     "open_settings",
+    "roll_back_start",
     "start_gateway",
 ]

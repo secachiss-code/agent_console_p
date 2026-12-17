@@ -261,6 +261,32 @@ def test_shutdown_names_the_projects_that_did_not_close(tmp_path: Path) -> None:
         _run(desk, scenario)
 
 
+def test_expired_deadline_still_starts_closing_and_keeps_a_busy_writer(tmp_path: Path) -> None:
+    """A1.3: the stop is late, yet every project begins closing; the busy one drains."""
+    with _desk(tmp_path) as desk:
+        async def scenario() -> None:
+            busy, idle = await asyncio.gather(desk.open("busy"), desk.open("idle"))
+            entered, go = threading.Event(), threading.Event()
+            write = _write(busy, entered, go)
+            assert await asyncio.to_thread(entered.wait, 5)
+            loop = asyncio.get_running_loop()
+            with pytest.raises(TimeoutError, match=busy.project_id):
+                await desk.projects.close_before(loop.time() - 1.0)
+            assert busy.closing is not None and idle.closing is not None
+            assert busy.phase is ProjectPhase.CLOSING
+            with pytest.raises(AconsoleError) as refused:
+                _ = await desk.open("busy")
+            assert refused.value.code is ErrorCode.SERVER_BUSY
+            await asyncio.wait_for(idle.closing, 5)
+            assert busy.project_id in desk.projects.entries
+            go.set()
+            await write
+            await asyncio.wait_for(busy.closing, 10)
+            assert desk.projects.entries == {}
+
+        _run(desk, scenario)
+
+
 def test_limit_counts_closing_projects(tmp_path: Path) -> None:
     with _desk(tmp_path, limit=2) as desk:
         async def scenario() -> None:

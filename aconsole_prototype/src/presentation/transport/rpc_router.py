@@ -67,8 +67,11 @@ class _Binding:
 class RpcRouter:
     """Typed method table behind the JSON-RPC transport."""
 
-    def __init__(self, guard: Guard | None = None) -> None:
+    def __init__(self, guard: Guard | None = None,
+                 refuse: Callable[[], AconsoleError | None] | None = None) -> None:
         self._guard: Guard = guard or (lambda _principal, _method: nullcontext())
+        # Asked before every method, control ones included: a stopping daemon takes none.
+        self._refuse: Callable[[], AconsoleError | None] = refuse or (lambda: None)
         self._bindings: dict[str, _Binding] = {}
 
     def register(
@@ -98,6 +101,8 @@ class RpcRouter:
             error = _method_not_found(request.method)
             return None if request.notification else RpcReply(request.request_id, error=error)
         try:
+            if (refusal := self._refuse()) is not None:
+                raise refusal
             params = _decode_params(binding.params_type, request.params)
             if not binding.control:
                 _require_scope(principal, params)

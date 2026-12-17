@@ -9,8 +9,7 @@ them when a project or a feature is requested.
 
 from __future__ import annotations
 
-import asyncio
-from contextlib import AbstractContextManager, suppress
+from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -19,11 +18,10 @@ from bootstrap.app_config import AppConfig
 from bootstrap.e0_runtime import E0Runtime
 from bootstrap.e0_start_support import (
     attach_state,
-    close_gateway_quietly,
-    close_settings_quietly,
     coerce_config,
     coerce_gateway,
     open_settings,
+    roll_back_start,
     start_gateway,
 )
 from bootstrap.gateway_port_protocol import GatewayPort, LoopbackEndpoint
@@ -33,6 +31,7 @@ from bootstrap.wire_core import wire_core
 from presentation.transport.ws_gateway import WsGateway
 
 if TYPE_CHECKING:
+    from bootstrap.browser_home import BrowserHome
     from infrastructure.runtime.execution_services import ExecutionServices
 
 _ABORT_S = 5.0
@@ -46,6 +45,7 @@ class AppContainer:
     e2: ShutdownOwner | None = None
     e1: ShutdownOwner | None = None
     _runtime: E0Runtime | None = field(default=None, init=False, repr=False, compare=False)
+    _home: BrowserHome | None = field(default=None, init=False, repr=False, compare=False)
 
     @staticmethod
     def boot(*, runtime_profile: Path | None = None) -> AppContainer:
@@ -80,7 +80,7 @@ class AppContainer:
         settings = open_settings(config, app_config)
         transport: GatewayPort | None = None
         project_open = None
-        home = None
+        home: BrowserHome | None = None
         try:
             if gateway is None and (
                 app_config.client_dir is not None or app_config.project_root is not None
@@ -88,7 +88,7 @@ class AppContainer:
                 from bootstrap.browser_home import BrowserHome
 
                 home = BrowserHome(app_config, settings, self.execution)
-                self.e1 = home
+                self.e1 = self._home = home
                 gateway = home.gateway
                 project_open = home.is_open
                 await home.open_initial()
@@ -103,14 +103,9 @@ class AppContainer:
                 project_open=project_open,
             )
             attach_state(transport, runtime)
-        except BaseException:
-            if home is not None:
-                # An open project holds a thread that would keep the process alive.
-                with suppress(TimeoutError):
-                    await home.close_before(asyncio.get_running_loop().time() + _ABORT_S)
-                self.e1 = None
-            await close_gateway_quietly(transport)
-            close_settings_quietly(settings)
+        except BaseException as error:
+            self.e1 = self._home = None
+            await roll_back_start(home, transport, settings, error, _ABORT_S)
             raise
         self._runtime = runtime
         return runtime
@@ -121,7 +116,14 @@ class AppContainer:
         return (self.e3, self.e2, self.e1, self._runtime)
 
     async def stop_accepting(self) -> None:
-        """Drop readiness and stop admitting new E0 connections."""
+        """Drop readiness and refuse new work before the first await.
+
+        Readiness falls and the browser services switch to stopping in this
+        step of the loop, so a command that arrives on an already accepted
+        WebSocket while the listener closes gets ``SERVER_BUSY``.
+        """
+        if self._home is not None:
+            self._home.stop_accepting()
         runtime = self._runtime
         if runtime is not None:
             await runtime.stop_accepting()

@@ -7,6 +7,7 @@ import inspect
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import final
+from uuid import UUID
 
 from application.use_cases.read_app_snapshot import Principal
 from bootstrap.app_config import AppConfig
@@ -14,6 +15,7 @@ from bootstrap.browser_access import LOCAL, BrowserAccess
 from bootstrap.browser_analysis_rpc import AnalysisRpc
 from bootstrap.browser_approval_rpc import ApprovalRpc
 from bootstrap.browser_approvals import BrowserApprovals
+from bootstrap.browser_errors import SHUTTING_DOWN, busy
 from bootstrap.browser_extension_rpc import ExtensionRpc
 from bootstrap.browser_gateway import browser_gateway, catchup
 from bootstrap.browser_project_rpc import ProjectRpc
@@ -30,6 +32,7 @@ from bootstrap.web_delivery_coordinator import coordinator
 from contracts import browser_command_dto as browser_dto
 from contracts import command_dto as dto
 from contracts.snapshot_dto import AppSnapshot, SnapshotEnvelope
+from core.errors.aconsole_error import AconsoleError
 from infrastructure.persistence.local_workspace import list_profiles
 from infrastructure.runtime.execution_services import ExecutionServices
 from infrastructure.web.chrome_profile import ChromeProfile
@@ -64,7 +67,7 @@ class BrowserHome:
                 lambda project: self._socket.revoke(project),
                 lambda: self._socket.publish_notice("project.changed", project_id=LOCAL)),
         )
-        router = RpcRouter(self._projects.guard)
+        router = RpcRouter(self._projects.guard, self._refusal)
         ProjectRpc(self._projects, settings, self._access).register(router)
         router.register("app.snapshot", dto.AppSnapshotParams, self.snapshot)
         router.register("events.catchup", dto.CatchupParams, self.events)
@@ -97,7 +100,7 @@ class BrowserHome:
         router.register("workspace.readPanel", browser_dto.WorkspacePanelParams,
                         self._bind(BrowserWorkspace.read_panel))
         self.gateway, self._socket = browser_gateway(
-            config, router, self._access, pty_input=self._terminals.write,
+            config, router, self._access, pty_input=self._pty_input,
         )
         self._terminals.attach(self._socket)
         self.gateway.hook = self._approvals.hook
@@ -150,6 +153,20 @@ class BrowserHome:
     async def _terminal_home(self, principal: Principal, session_id: str) -> SessionHome:
         entry = self._projects.entry(principal)
         return await entry.workspace.terminal_home(principal, session_id, entry.root)
+
+    def stop_accepting(self) -> None:
+        """Refuse every new command, terminal input and hook from now on."""
+        self._projects.stopping = True
+        self.gateway.stopping = True
+
+    def _refusal(self) -> AconsoleError | None:
+        return busy("AConsole is shutting down.", SHUTTING_DOWN) if self._projects.stopping \
+            else None
+
+    def _pty_input(self, principal: Principal, terminal: UUID, payload: bytes) -> None:
+        if self._projects.stopping:
+            raise busy("AConsole is shutting down.", SHUTTING_DOWN)
+        self._terminals.write(principal, terminal, payload)
 
     def is_open(self) -> bool:
         return any(entry.admits for entry in self._projects.entries.values())

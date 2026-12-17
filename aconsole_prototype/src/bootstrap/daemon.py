@@ -15,6 +15,7 @@ from pathlib import Path
 from bootstrap.app_config import AppConfig
 from bootstrap.app_container import AppContainer
 from bootstrap.browser_gateway import event_epoch
+from bootstrap.data_dir_lock import DataDirLock, data_dir
 from bootstrap.shutdown_lifecycle import (
     DEFAULT_SHUTDOWN_TIMEOUT,
     EXIT_OK,
@@ -37,10 +38,17 @@ __all__ = [
 def main() -> int:
     """Build the process configuration and run one daemon event loop."""
     config = _config_from_env()
-    if config is None:
+    if config is None or config.settings_path is None:
         print("aconsoled: set ACONSOLE_SETTINGS_DB to the settings database path", file=sys.stderr)
         return 2
-    return asyncio.run(_serve_process(config))
+    lock = DataDirLock.take(config.settings_path)
+    if lock is None:
+        print(f"aconsoled: the data folder {data_dir(config.settings_path)} is already used "
+              + "by another AConsole daemon; stop it or set another ACONSOLE_SETTINGS_DB",
+              file=sys.stderr)
+        return 1
+    with lock:
+        return asyncio.run(_serve_process(config))
 
 
 async def _serve_process(config: AppConfig) -> int:

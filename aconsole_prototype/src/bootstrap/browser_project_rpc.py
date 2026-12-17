@@ -9,7 +9,7 @@ from typing import final
 
 from application.use_cases.read_app_snapshot import Principal
 from bootstrap.browser_access import LOCAL, BrowserAccess
-from bootstrap.browser_errors import busy, foreign, invalid
+from bootstrap.browser_errors import SHUTTING_DOWN, busy, foreign, invalid
 from bootstrap.browser_paths import existing_path, folder
 from bootstrap.browser_projects import BrowserProjects
 from bootstrap.project_entry_dto import ProjectEntry, ProjectPhase
@@ -54,7 +54,7 @@ class ProjectRpc:
     def list(self, principal: Principal, _raw: object) -> list[dict[str, object]]:
         _control(principal)
         if self._projects.stopping:
-            raise busy("AConsole is shutting down.", "stopping")
+            raise busy("AConsole is shutting down.", SHUTTING_DOWN)
         entries = self._projects.entries
         rows = [(project, name, root, opened, entries.get(project))
                 for project, name, root, opened in list_projects(self._settings.connection)]
