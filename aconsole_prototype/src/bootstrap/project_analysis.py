@@ -29,6 +29,15 @@ _RUNS = 200
 _FILE_FINDINGS = 500  # more than an answer of 32 KiB can hold
 
 
+def skipped_inside(root: Path, folder: Path) -> frozenset[str]:
+    """The installed extensions, when they live strictly inside the project, stay out of it."""
+    try:
+        relative = folder.resolve().relative_to(root.resolve())
+    except ValueError:
+        return frozenset()
+    return frozenset({relative.as_posix()}) if relative.parts else frozenset()
+
+
 @final
 class ProjectAnalysis:
     """Serves ``IProjectStateSource``; ``notify`` tells the browser to read again."""
@@ -46,7 +55,7 @@ class ProjectAnalysis:
             self._changed)
         self.indexer = ProjectIndexer(
             resources.project_id, root, resources.writer, published=self.queue.publish,
-            pool=extensions.parsing)
+            pool=extensions.parsing, skip=skipped_inside(root, extensions.folder))
         self.read = ReadProjectState(self, lambda value: len(msgspec.json.encode(value)))
         self._unlisten = extensions.listen(self._configure)
 

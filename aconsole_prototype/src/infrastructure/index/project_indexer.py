@@ -30,7 +30,7 @@ from infrastructure.index.parse_pool import ParsePool
 from infrastructure.index.project_indexer_dto import IndexState, IndexStatus
 from infrastructure.index.project_root import ProjectRoot
 from infrastructure.index.saved_inventory import paths_in, saved_inventory
-from infrastructure.index.tree_walk import TreeEntry, walk_tree
+from infrastructure.index.tree_walk import NO_SKIP, TreeEntry, walk_tree
 from infrastructure.persistence.sqlite_writer_thread import SqliteWriterThread
 
 POLL_S = 2.0
@@ -48,10 +48,11 @@ class ProjectIndexer:
     """Owns the background index pass of one open project."""
     def __init__(
         self, project_id: str, root: Path, writer: SqliteWriterThread,
-        *, pool: ParsePool, published: Published | None = None,
+        *, pool: ParsePool, published: Published | None = None, skip: frozenset[str] = NO_SKIP,
     ) -> None:
         self._project = project_id
         self._root = root
+        self._skip = skip
         self._writer = writer
         self._pool = pool
         self._published = published
@@ -115,7 +116,7 @@ class ProjectIndexer:
             if first := known is None:
                 saved = await self._writer.submit(saved_inventory)
                 known, unfinished = saved.files, saved.unfinished
-            entries = await asyncio.to_thread(walk_tree, self._root)
+            entries = await asyncio.to_thread(walk_tree, self._root, self._skip)
             self._walk_s = time.monotonic() - started
             paths = self._suspects(entries)
             if paths and not first:
@@ -155,7 +156,7 @@ class ProjectIndexer:
         """Wait until the changed files rest; a file that never does is read anyway."""
         for _ in range(_QUIET_TRIES):
             await asyncio.sleep(_QUIET_S)
-            fresh = await asyncio.to_thread(walk_tree, self._root)
+            fresh = await asyncio.to_thread(walk_tree, self._root, self._skip)
             rested = all(fresh.get(path) == entries.get(path) for path in paths)
             entries, paths = fresh, self._suspects(fresh)
             if rested:

@@ -1,0 +1,16 @@
+{
+  "pythonVersion": "3.15",
+  "include": [
+    "aconsole_prototype/src",
+    "aconsole_prototype/tests",
+    "aconsole_prototype/scripts",
+    "aconsole_prototype/main.py"
+  ],
+  "exclude": [
+    "aconsole_prototype/src/presentation/client",
+    "**/node_modules",
+    "**/__pycache__"
+  ],
+  "extraPaths": ["aconsole_prototype/src", "aconsole_prototype/scripts"],
+  "stubPath": "aconsole_prototype/typings"
+}

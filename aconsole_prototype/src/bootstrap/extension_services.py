@@ -63,6 +63,11 @@ class ExtensionServices:
         self._listeners: list[Callable[[], None]] = []
         self.manage.changed = self._tell
 
+    @property
+    def folder(self) -> Path:
+        """Where the installed packages, their worker and the catalog cache live."""
+        return self._folder
+
     def listen(self, listener: Callable[[], None]) -> Callable[[], None]:
         """Call ``listener`` after every change; the result ends the subscription."""
         self._listeners.append(listener)

@@ -26,6 +26,7 @@ _EXCLUDED = EXCLUDED_DIRECTORIES | {
     ".next", ".nuxt", ".idea", ".vs", ".ruff_cache", ".pytest_cache", ".mypy_cache", ".hypothesis",
     ".import_linter_cache", ".vite", ".cache", "coverage", "test-results"}
 MAX_TEXT = 1 << 20
+NO_SKIP: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,7 +40,8 @@ class TreeEntry:
     problem: FileState | None = None
 
 
-def walk_tree(root: Path) -> dict[str, TreeEntry]:
+def walk_tree(root: Path, skip: frozenset[str] = NO_SKIP) -> dict[str, TreeEntry]:
+    """``skip`` holds folders, relative to ``root``, that belong to AConsole itself."""
     base = root.resolve(strict=True)
     if not base.is_dir():
         raise NotADirectoryError(f"The project folder {root} is not a directory")
@@ -57,7 +59,8 @@ def walk_tree(root: Path) -> dict[str, TreeEntry]:
     for directory, folders, names in os.walk(base, onerror=unlisted, followlinks=False):
         here = Path(directory)
         folders[:] = sorted(name for name in folders
-                            if name not in _EXCLUDED and not (here / name).is_symlink())
+                            if name not in _EXCLUDED and not (here / name).is_symlink()
+                            and not (skip and (here / name).relative_to(base).as_posix() in skip))
         for name in names:
             suffix = Path(name).suffix
             if suffix not in SUPPORTED_SUFFIXES and suffix.lower() not in TEXT_LANGUAGES:

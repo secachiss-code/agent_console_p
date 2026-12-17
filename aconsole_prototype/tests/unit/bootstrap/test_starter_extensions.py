@@ -6,6 +6,7 @@ import asyncio
 import os
 import shutil
 from pathlib import Path
+from typing import cast
 
 import pytest
 from workspace_rig import WorkspaceRig  # pyright: ignore[reportImplicitRelativeImport]
@@ -163,3 +164,139 @@ def test_vulture_reads_the_newest_syntax_and_names_what_it_cannot(tmp_path: Path
             assert "def broken(:" in status.checks[0].reason
 
     asyncio.run(scenario())
+
+
+type _Json = dict[str, object]
+
+_PYRIGHT_CONFIG = """{
+  "pythonVersion": "3.15",
+  "include": ["app/src"],
+  "extraPaths": ["app/src"]
+}
+"""
+_MODULE = ("from pkg.core import value\n\n\ndef run() -> {kind}:\n    try:\n        pass\n"
+           "    except OSError, ValueError:\n        pass\n    return value()\n")
+
+
+def test_root_pyright_config_resolves_nested_imports_and_new_syntax(tmp_path: Path) -> None:
+    """B1: the layout of AConsole itself, checked by the real isolated runner."""
+    async def scenario() -> None:
+        async with WorkspaceRig(tmp_path, bundled_extensions_dir=_PACKAGES) as rig:
+            package = rig.root / "app" / "src" / "pkg"
+            package.mkdir(parents=True)
+            _ = (package / "__init__.py").write_text("", encoding="utf-8")
+            _ = (package / "core.py").write_text("def value() -> int:\n    return 1\n",
+                                                  encoding="utf-8")
+            target = rig.root / "app" / "src" / "main_mod.py"
+            _ = target.write_text(_MODULE.format(kind="str"), encoding="utf-8")
+            _ = (rig.root / "pyrightconfig.json").write_text(_PYRIGHT_CONFIG, encoding="utf-8")
+            manage = rig.extensions.manage
+            manage.install("pyright")
+            await manage.wait("pyright")
+            manage.configure(ProjectCheck(rig.project, "pyright", "types", True, {}))
+            analysis = rig.space.services.analysis(await rig.resources())
+            analysis.start()
+
+            async def settled() -> ProjectStatus:
+                _ = await analysis.indexer.refresh(full=False)
+                async with asyncio.timeout(120):
+                    while (status := await analysis.read.status(None)
+                           ).freshness.health == "updating":
+                        await asyncio.sleep(0.05)
+                return status
+
+            status = await settled()
+            assert status.failed_checks == 0, status
+            found = await analysis.read.findings(None, FindingsQuery(path="app/src/main_mod.py"))
+            assert {item.rule for item in found.items} == {"reportReturnType"}, found.items
+            first = status.freshness.revision
+
+            _ = target.write_text(_MODULE.format(kind="int"), encoding="utf-8")
+            status = await settled()
+            assert status.freshness.revision > first
+            assert (status.failed_checks, status.totals.errors) == (0, 0), status
+
+    asyncio.run(scenario())
+
+
+def _old_vulture(folder: Path) -> None:
+    """A catalog that offers Vulture 1.0.0: the real package under an older version."""
+    import hashlib
+    import json
+    import zipfile
+
+    folder.mkdir()
+    index = cast(_Json, json.loads((_PACKAGES / "bundle.json").read_text(encoding="utf-8")))
+    target = f"vulture-{current_platform()}.zip"
+    releases = cast(list[_Json], cast(_Json, index["catalog"])["releases"])
+    release = next(item for item in releases if item["target"] == target)
+    cast(_Json, release["manifest"])["version"] = "1.0.0"
+    with zipfile.ZipFile(_PACKAGES / target) as source, \
+            zipfile.ZipFile(folder / target, "w", zipfile.ZIP_DEFLATED) as copy:
+        for item in source.infolist():
+            data = source.read(item)
+            if item.filename == "extension.toml":
+                data = data.replace(b'version = "1.1.0"', b'version = "1.0.0"')
+            copy.writestr(item, data)
+    digest = hashlib.sha256((folder / target).read_bytes()).hexdigest()
+    bundle = {"catalog": {"format": 1, "releases": [release]}, "sha256": {target: digest}}
+    _ = (folder / "bundle.json").write_text(json.dumps(bundle), encoding="utf-8")
+
+
+def test_vulture_update_keeps_the_choice_and_reruns_on_the_new_package(tmp_path: Path) -> None:
+    """B2: 1.0.0 → 1.1.0 from the catalog keeps the ids, the switch and min_confidence."""
+    old = tmp_path / "old-catalog"
+    _old_vulture(old)
+    choice: dict[str, str | int | bool] = {"min_confidence": 60}
+
+    async def settled(rig: WorkspaceRig) -> tuple[ProjectStatus, set[str]]:
+        analysis = rig.space.services.analysis(await rig.resources())
+        analysis.start()
+        _ = await analysis.indexer.refresh(full=False)
+        async with asyncio.timeout(60):
+            while (status := await analysis.read.status(None)).freshness.health == "updating":
+                await asyncio.sleep(0.05)
+        runs = await analysis.read.runs(None, RunsQuery())
+        return status, {run.run_id for run in runs.items
+                        if run.extension_id == "vulture" and run.state == "succeeded"
+                        and run.current}
+
+    async def before() -> tuple[str, set[str]]:
+        async with WorkspaceRig(tmp_path, bundled_extensions_dir=old) as rig:
+            _ = (rig.root / "app.py").write_text(
+                "import os\n\n\ndef used() -> int:\n    return 1\n\n\nprint(used())\n",
+                encoding="utf-8")
+            manage = rig.extensions.manage
+            manage.install("vulture")
+            await manage.wait("vulture")
+            installed = rig.extensions.registry.installed()["vulture"]
+            assert installed.manifest.version == "1.0.0"
+            manage.configure(ProjectCheck(rig.project, "vulture", "dead-code", True, choice))
+            status, runs = await settled(rig)
+            assert status.failed_checks == 0 and runs, status
+            return installed.package_sha256, runs
+
+    old_sha, old_runs = asyncio.run(before())
+
+    async def after() -> None:
+        async with WorkspaceRig(tmp_path, bundled_extensions_dir=_PACKAGES) as rig:
+            manage = rig.extensions.manage
+            await manage.refresh()
+            newest = manage.newest("vulture")
+            assert newest is not None and newest.manifest.version == "1.1.0"
+            manage.install("vulture")
+            await manage.wait("vulture")
+            installed = rig.extensions.registry.installed()["vulture"]
+            assert rig.extensions.registry.operations()["vulture"].kind == "update"
+            assert installed.manifest.version == "1.1.0"
+            assert installed.package_sha256 != old_sha
+            kept = [item for item in rig.extensions.registry.checks(rig.project)
+                    if item.extension_id == "vulture"]
+            assert [(item.check_id, item.enabled, dict(item.settings)) for item in kept] == [
+                ("dead-code", True, choice)]
+            status, runs = await settled(rig)
+            assert status.failed_checks == 0, status
+            assert runs - old_runs, "the new package must run the check again"
+            assert status.freshness.health in ("findings", "clean"), status
+
+    asyncio.run(after())
