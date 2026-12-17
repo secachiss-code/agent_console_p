@@ -11,7 +11,7 @@ import { IndexView, type CodeSearchHit } from "./index_view";
 import { PlanView, type PlanSnapshot } from "./plan_view";
 import type { ShellViewOptions, WorkspaceKey, WorkspacePanelId } from "./shell_view";
 import { WebPanel } from "./web_panel";
-import { UsageReportView, type UsageReport } from "./usage_report_view";
+import { UsagePanel } from "./usage_panel";
 
 interface Choice { readonly id: string; readonly title: string }
 interface IndexStatus {
@@ -32,7 +32,6 @@ interface PanelResult {
   readonly notice?: string;
   readonly status?: IndexStatus;
   readonly overview?: IndexOverview;
-  readonly report?: UsageReport;
   readonly data: unknown;
 }
 
@@ -44,7 +43,6 @@ type ProjectHit = CodeSearchHit & {
 
 const INDEX_POLL_MS = 1000;
 const INDEX_IDLE_MS = 10_000;
-const USAGE_POLL_MS = 15_000;
 
 /** One line about the project index: progress, counters, or the failure. */
 export function describeIndex(status: IndexStatus): string {
@@ -58,12 +56,11 @@ export function describeIndex(status: IndexStatus): string {
   return `Файлов: ${status.files.toLocaleString("ru")} · символов: ${status.symbols.toLocaleString("ru")}${when}${skipped}${now}`;
 }
 
-const labels = { plan: "Plan", diff: "Comparison", concepts: "Concept", tokens: "Scope" } as const;
+const labels = { plan: "Plan", diff: "Comparison", concepts: "Concept" } as const;
 const empty = {
   plan: "No plans have been saved for this project.",
   diff: "No tracked changes in this comparison.",
   concepts: "No concepts have been saved for this project.",
-  tokens: "No token usage has been recorded for this session.",
   index: "No matching code found.",
 } as const;
 
@@ -76,7 +73,7 @@ export function liveWorkspacePanels(
     plan: (host, scope) => new LivePanel(host, client(), scope, "plan"),
     diff: (host, scope) => new LivePanel(host, client(), scope, "diff"),
     concepts: (host) => new ConceptPanel(host, client(), openPlan),
-    tokens: (host, scope) => new LivePanel(host, client(), scope, "tokens"),
+    tokens: (host, scope) => new UsagePanel(host, client(), scope),
     index: (host, scope) => new IndexPanel(host, client(), scope.sessionId, link, openExtensions,
       (code) => new LivePanel(code, client(), scope, "index")),
     web: (host, scope) => new WebPanel(host, client(), scope, companion()),
@@ -98,14 +95,13 @@ class LivePanel {
   private readonly searchScope: HTMLSelectElement | null = null;
   private disposed = false;
   private searched = false;
-  private usage: UsageReportView | null = null;
   private poll: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
     host: HTMLElement,
     private readonly client: WsClient,
     private readonly scope: WorkspaceKey,
-    private readonly panel: Exclude<WorkspacePanelId, "web">,
+    private readonly panel: Exclude<WorkspacePanelId, "web" | "tokens">,
   ) {
     const doc = host.ownerDocument;
     const toolbar = doc.createElement("form");
@@ -171,7 +167,7 @@ class LivePanel {
     });
     host.append(toolbar, ...(this.indexLine ? [this.indexLine] : []), this.status, this.content);
     if (panel === "index") void this.readStatus(false);
-    else void this.load(panel === "tokens" ? "project" : null);
+    else void this.load(null);
   }
 
   /** Agents, the Web panel and other windows save plans and concepts meanwhile. */
@@ -198,10 +194,8 @@ class LivePanel {
       if (result.status) this.showIndex(result.status);
       this.selection = result.selected ?? selection;
       this.updateChoices(result.choices ?? []);
-      this.usage = null;
       this.content.replaceChildren();
-      if (this.panel === "tokens") this.followUsage();
-      this.status.textContent = this.render(result.data, result.report) ? result.notice ?? ""
+      this.status.textContent = this.render(result.data) ? result.notice ?? ""
         : [result.empty ?? empty[this.panel], this.panel === "index" ? result.notice : ""]
           .filter(Boolean).join(" ");
     } catch (error) {
@@ -228,23 +222,6 @@ class LivePanel {
     if (this.disposed || !status) return;
     this.showIndex(status);
     if (overview && !this.searched) renderIndexOverview(this.content, overview, status.skipped);
-  }
-
-  /** Agents keep working while the panel is open: replace the figures, keep the view. */
-  private followUsage(): void {
-    if (this.poll !== null) clearTimeout(this.poll);
-    const revision = this.revision;
-    this.poll = setTimeout(() => {
-      void this.client.request("workspace.readPanel", {
-        session_id: this.scope.sessionId, panel: this.panel, selection: this.selection,
-      }).then((raw) => {
-        const { data, report } = raw as PanelResult;
-        if (revision !== this.revision) return;
-        if (this.usage && report && data) this.usage.render(report, this.selection ?? "project");
-        else if (data) { void this.load(this.selection); return; }
-        this.followUsage();
-      }, () => { if (revision === this.revision) this.followUsage(); });
-    }, USAGE_POLL_MS);
   }
 
   private showIndex(status: IndexStatus): void {
@@ -284,7 +261,7 @@ class LivePanel {
     }
   }
 
-  private render(data: unknown, report?: UsageReport): boolean {
+  private render(data: unknown): boolean {
     if (data === null || data === undefined) return false;
     switch (this.panel) {
       case "plan": {
@@ -307,12 +284,6 @@ class LivePanel {
         return true;
       }
       case "concepts": new ConceptView(this.content).showConcept(data as ConceptRevisionView); return true;
-      case "tokens": {
-        if (!report) return false;
-        this.usage = new UsageReportView(this.content);
-        this.usage.render(report, this.selection ?? "project");
-        return true;
-      }
       case "diff": {
         const diff = data as CheckpointDiff;
         if (!diff.checkpoint_id || !diff.diff) return false;

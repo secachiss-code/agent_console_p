@@ -1,105 +1,64 @@
 /**
  * The Tokens panel: how much work was bought, when, and by whom.
  *
- * The server sends one row per local day, owner, agent and model. Every figure
- * here is a sum of those rows. Re-reading the cache is counted apart: each
+ * Two charts show the whole period; one interval can be selected on both. The
+ * summary, breakdowns and table describe the current slice: the selected
+ * interval (or the period) under the active filters. Every figure is a sum the
+ * server built from the same rows. Re-reading the cache is counted apart: each
  * request sends the whole conversation again, so it is 10–50 times larger than
  * the new text and would hide it in a common total.
  */
 
-export interface UsageRow {
-  readonly day: string;
-  readonly owner: string;
-  readonly agent: string;
-  readonly model: string;
-  readonly requests: number;
-  readonly fresh: number;
-  readonly cache_write: number;
-  readonly output: number;
-  readonly cache_read: number;
-}
-export interface UsageReport {
-  readonly rows: readonly UsageRow[];
-  readonly names: Readonly<Record<string, string>>;
-  readonly owner: "session" | "project";
-  readonly today: string;
-}
-export type UsageStep = "day" | "month" | "year";
-export interface UsageBucket {
-  readonly key: string;
-  readonly requests: number;
-  readonly fresh: number;
-  readonly cache_write: number;
-  readonly output: number;
-  readonly cache_read: number;
-}
-type Counter = "requests" | "fresh" | "cache_write" | "output" | "cache_read";
+import {
+  activeFilters, compact, full, groupName, periodName, requests, sortRows, sourceCounts,
+  stateName, tokens, type GroupKind, type SortColumn, type UsageCounters, type UsageEvent,
+  type UsageFilters, type UsageInterval, type UsageReport, type UsageSort, type UsageStep,
+} from "./usage_report_model";
 
-const COUNTERS: readonly Counter[] = ["requests", "fresh", "cache_write", "output", "cache_read"];
-const STEPS: readonly (readonly [UsageStep, string, string])[] = [
-  ["day", "Дни", "последние 30 дней"],
-  ["month", "Месяцы", "последние 12 месяцев"],
-  ["year", "Годы", "последние 5 лет"],
-];
-const SERIES = [
-  ["fresh", "Новый ввод", "var(--usage-fresh)"],
+export { compact } from "./usage_report_model";
+
+export interface UsageEventsState {
+  readonly key: string;
+  readonly title: string;
+  readonly rows: readonly UsageEvent[];
+  readonly next: string;
+  readonly loading: boolean;
+  readonly error: string;
+}
+export interface UsageViewState {
+  readonly base: UsageReport;
+  readonly slice: UsageReport;
+  readonly selected: string | null;
+  readonly filters: UsageFilters;
+  readonly sort: UsageSort;
+  readonly events: UsageEventsState | null;
+  readonly unavailable: boolean;
+}
+export interface UsageActions {
+  select(key: string | null): void;
+  filter(kind: GroupKind, id: string): void;
+  sort(column: SortColumn): void;
+  openEvents(row: UsageInterval): void;
+  moreEvents(): void;
+  closeEvents(): void;
+}
+
+type Series = readonly (readonly [Exclude<keyof UsageCounters, "known" | "requests_incomplete"
+  | "cache_read_pct">, string, string])[];
+
+const NEW_SERIES: Series = [
+  ["fresh", "Свежий ввод", "var(--usage-fresh)"],
   ["cache_write", "Запись в кэш", "var(--usage-write)"],
-  ["output", "Ответ модели", "var(--usage-output)"],
-] as const;
-const AGENTS: Readonly<Record<string, string>> = {
-  claude: "Claude Code", codex: "Codex", opencode: "OpenCode",
-};
-const MONTHS = ["янв", "фев", "мар", "апр", "май", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"];
+  ["output", "Вывод модели", "var(--usage-output)"],
+];
+const READ_SERIES: Series = [["cache_read", "Чтение кэша", "var(--usage-read)"]];
+const COLUMNS: readonly (readonly [SortColumn, string])[] = [
+  ["key", "Период"], ["requests", "Запросы"], ["fresh", "Свежий ввод"], ["cache_write", "Запись в кэш"],
+  ["cache_read", "Чтение кэша"], ["output", "Вывод"], ["new", "Новые токены"], ["full", "Полный объём"],
+];
 const SVG = "http://www.w3.org/2000/svg";
 const WIDTH = 760;
 const LEFT = 62;
-
-/** New tokens: what was not in the conversation before. Cache reads are not part of it. */
-export const worked = (row: Pick<UsageBucket, "fresh" | "cache_write" | "output">): number =>
-  row.fresh + row.cache_write + row.output;
-
-export function compact(value: number): string {
-  for (const [size, unit] of [[1e9, "млрд"], [1e6, "млн"], [1e3, "тыс"]] as const) {
-    if (value >= size) {
-      const scaled = value / size;
-      return `${scaled.toLocaleString("ru", { maximumFractionDigits: scaled < 100 ? 1 : 0 })} ${unit}`;
-    }
-  }
-  return value.toLocaleString("ru");
-}
-
-const full = (value: number): string => value.toLocaleString("ru");
-
-export function sumUsage(key: string, rows: readonly UsageRow[]): UsageBucket {
-  const total = { key, requests: 0, fresh: 0, cache_write: 0, output: 0, cache_read: 0 };
-  for (const row of rows) for (const name of COUNTERS) total[name] += row[name];
-  return total;
-}
-
-/** ``count`` calendar days ending with ``today``, oldest first. */
-function days(today: string, count: number): string[] {
-  const end = Date.parse(`${today}T00:00:00Z`);
-  return Array.from({ length: count }, (_, index) =>
-    new Date(end - (count - 1 - index) * 86_400_000).toISOString().slice(0, 10));
-}
-
-/** The periods of one chart, oldest first; a period without usage stays as zero. */
-export function usageBuckets(report: UsageReport, step: UsageStep): UsageBucket[] {
-  const year = Number(report.today.slice(0, 4));
-  const month = Number(report.today.slice(5, 7)) - 1;
-  const keys = step === "day" ? days(report.today, 30)
-    : step === "year" ? Array.from({ length: 5 }, (_, index) => String(year - 4 + index))
-      : Array.from({ length: 12 }, (_, index) =>
-        new Date(Date.UTC(year, month - 11 + index, 1)).toISOString().slice(0, 7));
-  return keys.map((key) => sumUsage(key, report.rows.filter((row) => row.day.startsWith(key))));
-}
-
-function periodName(key: string): string {
-  const [year, month, day] = key.split("-");
-  if (month === undefined) return key;
-  const name = MONTHS[Number(month) - 1] ?? month;
-  return day === undefined ? `${name} ${year}` : `${Number(day)} ${name}`;
-}
 
 /** A round axis maximum: 1, 2 or 5 times a power of ten. */
 function ceiling(value: number): number {
@@ -108,96 +67,106 @@ function ceiling(value: number): number {
   return [1, 2, 5, 10].map((factor) => factor * power).find((limit) => limit >= value) ?? value;
 }
 
+/** New tokens: what was not in the conversation before. Cache reads are not part of it. */
+export const worked = (row: Pick<UsageCounters, "fresh" | "cache_write" | "output">): number =>
+  row.fresh + row.cache_write + row.output;
+
 export class UsageReportView {
-  private step: UsageStep = "day";
-  private report: UsageReport | null = null;
   private readonly root: HTMLElement;
 
-  constructor(host: HTMLElement) {
+  constructor(host: HTMLElement, private readonly actions: UsageActions) {
     this.root = host.ownerDocument.createElement("div");
     this.root.className = "usage-view";
     host.append(this.root);
   }
 
-  render(report: UsageReport, scope: string): void {
-    this.report = report;
-    this.root.dataset.dimension = scope;
-    this.draw();
+  /** Replace every figure at once; focus and open sections stay where they were. */
+  render(state: UsageViewState): void {
+    const focused = this.root.ownerDocument.activeElement;
+    const focusKey = focused !== null && this.root.contains(focused)
+      ? focused.getAttribute("data-focus-key") ?? undefined : undefined;
+    const open = new Set(Array.from(this.root.querySelectorAll("details[open]"),
+      (box) => box.className));
+    this.root.dataset.dimension = state.base.scope;
+    if (state.unavailable) {
+      this.root.replaceChildren(this.el("p", "usage-unavailable",
+        "Данные недоступны: последний ответ не подтвердил расход, который был показан раньше."),
+        this.coverage(state.slice));
+    } else {
+      const slice = state.slice;
+      const groups: GroupKind[] = state.base.scope === "all" ? ["agent", "model", "project"]
+        : state.base.scope === "session" ? ["agent", "model"] : ["agent", "model", "session"];
+      this.root.replaceChildren(
+        this.filters(state), this.tiles(slice, state.selected),
+        this.chart("Новые токены", state, NEW_SERIES, 190),
+        this.chart("Повторное чтение кэша", state, READ_SERIES, 110),
+        ...groups.map((kind) => this.breakdown(kind, slice, state.filters)),
+        this.table(state), ...(state.events ? [this.eventList(state.events)] : []),
+        this.coverage(slice), this.explanation(),
+      );
+    }
+    this.root.querySelectorAll("details").forEach((box) => {
+      if (open.has(box.className)) box.open = true;
+    });
+    if (focusKey !== undefined) {
+      this.root.querySelector<HTMLElement | SVGElement>(
+        `[data-focus-key="${CSS.escape(focusKey)}"]`)?.focus();
+    }
   }
 
-  private draw(): void {
-    const report = this.report;
-    if (report === null) return;
-    const buckets = usageBuckets(report, this.step);
-    const first = buckets[0]?.key ?? "";
-    const visible = report.rows.filter((row) => row.day.slice(0, first.length) >= first);
-    const open = new Set(Array.from(this.root.querySelectorAll("details[open]"), (box) => box.className));
-    this.root.replaceChildren(
-      this.el("p", "usage-purpose",
-        "Сколько новой работы выполнили агенты, когда и на что она ушла. "
-        + "Остаток лимитов подписки — внизу левой панели."),
-      this.tiles(report), this.steps(),
-      this.chart("Новые токены", buckets, SERIES, 190),
-      this.chart("Повторное чтение кэша",
-        buckets, [["cache_read", "Чтение кэша", "var(--usage-read)"]], 110),
-      this.breakdown("По агентам и моделям", visible,
-        (row) => `${AGENTS[row.agent] ?? row.agent} · ${row.model}`),
-      ...(this.root.dataset.dimension === "session" ? [] : [this.breakdown(
-        report.owner === "project" ? "По проектам" : "По сессиям", visible,
-        (row) => report.names[row.owner] ?? `Удалённая сессия ${row.owner.slice(-6)}`)]),
-      this.table(buckets), this.explanation(),
-    );
-    this.root.querySelectorAll("details").forEach((box) => { box.open = open.has(box.className); });
-  }
-
-  private tiles(report: UsageReport): HTMLElement {
-    const box = this.el("div", "usage-tiles");
-    const since = (count: number) => {
-      const from = days(report.today, count)[0] ?? report.today;
-      return sumUsage("", report.rows.filter((row) => row.day >= from));
+  private filters(state: UsageViewState): HTMLElement {
+    const box = this.el("div", "usage-filters");
+    const active = activeFilters(state.filters);
+    if (state.selected === null && active.length === 0) {
+      box.append(this.el("span", "", "Срез: весь период, без фильтров."));
+      return box;
+    }
+    box.append(this.el("span", "", "Срез:"));
+    const chip = (text: string, key: string, drop: () => void) => {
+      const button = this.el("button", "usage-chip", `${text} ×`);
+      button.type = "button";
+      button.dataset.focusKey = key;
+      button.setAttribute("aria-label", `Убрать: ${text}`);
+      button.addEventListener("click", drop);
+      box.append(button);
     };
-    const today = since(1);
-    const average = (worked(since(8)) - worked(today)) / 7;
-    // A week with gaps before the first launch would make any day look like a jump.
-    const known = report.rows.some((row) => row.day <= (days(report.today, 8)[0] ?? ""));
-    const share = known && average > 0 ? Math.round((worked(today) / average - 1) * 100) : null;
-    const trend = share === null ? "" : share === 0 ? "как в среднем за неделю"
-      : `${share > 0 ? "▲" : "▼"} ${Math.abs(share)}% к среднему за 7 дней`;
-    for (const [title, total, note] of [
-      ["Сегодня", today, trend], ["7 дней", since(7), ""], ["30 дней", since(30), ""],
-      ["Всё время", sumUsage("", report.rows), ""],
+    if (state.selected !== null) {
+      chip(periodName(state.selected), "chip:period", () => { this.actions.select(null); });
+    }
+    for (const [kind, id] of active) {
+      chip(groupName(kind, id, state.base.names), `chip:${kind}:${id}`,
+        () => { this.actions.filter(kind, id); });
+    }
+    return box;
+  }
+
+  private tiles(slice: UsageReport, selected: string | null): HTMLElement {
+    const box = this.el("div", "usage-tiles");
+    const summary = slice.summary;
+    const coverage = slice.coverage;
+    const share = summary.cache_read_pct;
+    const title = selected === null ? "за период" : periodName(selected);
+    for (const [name, value, note] of [
+      ["Новые токены", tokens(summary.new, summary, coverage), `${title} · запросов: ${requests(summary)}`],
+      ["Свежий ввод", tokens(summary.fresh, summary, coverage), ""],
+      ["Запись в кэш", tokens(summary.cache_write, summary, coverage), ""],
+      ["Вывод модели", tokens(summary.output, summary, coverage), ""],
+      ["Чтение кэша", tokens(summary.cache_read, summary, coverage), ""],
+      ["Полный объём", tokens(summary.full, summary, coverage),
+        share === null || !summary.known ? "" : `чтение кэша — ${share.toLocaleString("ru")}%`],
     ] as const) {
       const tile = this.el("div", "usage-tile");
-      tile.append(this.el("span", "usage-tile-name", title),
-        this.el("strong", "", compact(worked(total))),
-        this.el("span", "", `${full(total.requests)} запр. · кэш ${compact(total.cache_read)}`));
+      tile.append(this.el("span", "usage-tile-name", name), this.el("strong", "", value));
       if (note) tile.append(this.el("span", "", note));
       box.append(tile);
     }
     return box;
   }
 
-  private steps(): HTMLElement {
-    const box = this.el("div", "usage-steps");
-    box.setAttribute("role", "group");
-    box.setAttribute("aria-label", "Шаг графика");
-    for (const [step, title] of STEPS) {
-      const button = this.el("button", "", title);
-      button.type = "button";
-      button.setAttribute("aria-pressed", String(step === this.step));
-      button.addEventListener("click", () => { this.step = step; this.draw(); });
-      box.append(button);
-    }
-    return box;
-  }
-
-  private chart(
-    title: string, buckets: readonly UsageBucket[],
-    series: readonly (readonly [Exclude<Counter, "requests">, string, string])[], height: number,
-  ): HTMLElement {
+  private chart(title: string, state: UsageViewState, series: Series, height: number): HTMLElement {
+    const buckets = state.base.series;
     const figure = this.el("figure", "usage-chart");
-    const range = STEPS.find(([step]) => step === this.step)?.[2] ?? "";
-    const caption = this.el("figcaption", "", `${title}, ${range}`);
+    const caption = this.el("figcaption", "", title);
     if (series.length > 1) {
       const legend = this.el("span", "usage-legend");
       for (const [, name, color] of series) {
@@ -207,12 +176,12 @@ export class UsageReportView {
       }
       caption.append(legend);
     }
-    const total = (bucket: UsageBucket) => series.reduce((sum, [key]) => sum + bucket[key], 0);
+    const total = (bucket: UsageInterval) => series.reduce((sum, [key]) => sum + bucket[key], 0);
     const top = ceiling(Math.max(0, ...buckets.map(total)));
     const base = height - 22;
     const scale = (base - 10) / top;
-    const svg = this.svg("svg", { viewBox: `0 0 ${WIDTH} ${height}`, role: "img",
-      "aria-label": `${title}, ${range}. Числа — в таблице ниже.` });
+    const svg = this.svg("svg", { viewBox: `0 0 ${WIDTH} ${height}`, role: "group",
+      "aria-label": `${title}. Стрелками выбирается период, Enter выделяет его.` });
     for (const part of [0, 0.5, 1]) {
       const y = base - part * top * scale;
       svg.append(this.svg("line", { x1: LEFT, x2: WIDTH, y1: y, y2: y, class: "usage-grid" }),
@@ -220,11 +189,14 @@ export class UsageReportView {
     }
     const tip = this.el("div", "usage-tip");
     tip.hidden = true;
-    const band = (WIDTH - LEFT) / buckets.length;
+    const band = (WIDTH - LEFT) / Math.max(1, buckets.length);
     const bar = Math.min(24, band * 0.7);
     const every = Math.ceil(buckets.length / 10);
+    const chartId = series[0]?.[0] ?? "chart";
     buckets.forEach((bucket, index) => {
       const x = LEFT + band * index + (band - bar) / 2;
+      const picked = state.selected === bucket.key;
+      const dim = state.selected !== null && !picked;
       let y = base;
       const shown = series.filter(([key]) => bucket[key] * scale >= 0.5);
       shown.forEach(([key, , color], position) => {
@@ -234,27 +206,45 @@ export class UsageReportView {
         const gap = position === 0 || size <= 3 ? 0 : 2;
         const tall = size - gap;
         const round = last ? Math.min(4, tall, bar / 2) : 0;
-        svg.append(this.svg("path", { fill: color, d: `M${x} ${y - gap}v${-(tall - round)}`
-          + `q0 ${-round} ${round} ${-round}h${bar - 2 * round}q${round} 0 ${round} ${round}`
-          + `v${tall - round}z` }));
+        svg.append(this.svg("path", { fill: color, class: dim ? "usage-dim" : "",
+          d: `M${x} ${y - gap}v${-(tall - round)}`
+            + `q0 ${-round} ${round} ${-round}h${bar - 2 * round}q${round} 0 ${round} ${round}`
+            + `v${tall - round}z` }));
         y -= size;
       });
       if ((buckets.length - 1 - index) % every === 0) {
         const last = index === buckets.length - 1;
         svg.append(this.svg("text", { x: last ? WIDTH : x + bar / 2, y: height - 5,
-          "text-anchor": last ? "end" : "middle" },
-          periodName(bucket.key)));
+          "text-anchor": last ? "end" : "middle" }, periodName(bucket.key).replace(/ \d{4}$/, "")));
       }
+      const values = [...series.map(([key, name]) => `${name}: ${full(bucket[key])}`),
+        `Запросов: ${requests(bucket)}`];
       const hit = this.svg("rect", { x: LEFT + band * index, y: 0, width: band, height: base,
-        class: "usage-hit" });
-      hit.addEventListener("pointerenter", () => {
+        class: picked ? "usage-hit usage-picked" : "usage-hit", tabindex: 0, role: "button",
+        "aria-pressed": String(picked), "data-focus-key": `bar:${chartId}:${bucket.key}`,
+        "aria-label": `${periodName(bucket.key)}. ${values.join(". ")}` });
+      const show = () => {
         tip.replaceChildren(this.el("strong", "", periodName(bucket.key)),
-          ...series.map(([key, name]) => this.el("span", "", `${name}: ${full(bucket[key])}`)),
-          this.el("span", "", `Запросов: ${full(bucket.requests)}`));
+          ...values.map((text) => this.el("span", "", text)));
         tip.style.left = `${Math.min(78, (LEFT + band * index) / WIDTH * 100)}%`;
         tip.hidden = false;
-      });
+      };
+      const pick = () => { this.actions.select(picked ? null : bucket.key); };
+      hit.addEventListener("pointerenter", show);
+      hit.addEventListener("focus", show);
       hit.addEventListener("pointerleave", () => { tip.hidden = true; });
+      hit.addEventListener("blur", () => { tip.hidden = true; });
+      hit.addEventListener("click", pick);
+      hit.addEventListener("keydown", (event) => {
+        const key = (event as KeyboardEvent).key;
+        if (key === "Enter" || key === " ") { event.preventDefault(); pick(); }
+        if (key === "ArrowRight" || key === "ArrowLeft") {
+          event.preventDefault();
+          const next = buckets[index + (key === "ArrowRight" ? 1 : -1)];
+          if (next) svg.querySelector<SVGElement>(
+            `[data-focus-key="${CSS.escape(`bar:${chartId}:${next.key}`)}"]`)?.focus();
+        }
+      });
       svg.append(hit);
     });
     const plot = this.el("div", "usage-plot");
@@ -263,49 +253,135 @@ export class UsageReportView {
     return figure;
   }
 
-  private breakdown(
-    title: string, rows: readonly UsageRow[], name: (row: UsageRow) => string,
-  ): HTMLElement {
-    const groups = new Map<string, UsageRow[]>();
-    for (const row of rows) groups.set(name(row), [...groups.get(name(row)) ?? [], row]);
-    const items = [...groups].map(([key, own]) => sumUsage(key, own))
-      .sort((left, right) => worked(right) - worked(left));
-    const whole = items.reduce((sum, item) => sum + worked(item), 0);
+  private breakdown(kind: GroupKind, slice: UsageReport, filters: UsageFilters): HTMLElement {
+    const items = slice.breakdown[kind] ?? [];
+    const whole = items.reduce((sum, item) => sum + item.new, 0);
     const section = this.el("section", "usage-breakdown");
-    const range = STEPS.find(([step]) => step === this.step)?.[2] ?? "";
-    section.append(this.el("h3", "", `${title}, ${range}`));
+    section.dataset.kind = kind;
+    section.append(this.el("h3", "", {
+      agent: "По агентам", model: "По моделям", session: "По сессиям", project: "По проектам",
+    }[kind]));
+    const chosen = new Set(activeFilters(filters).filter(([own]) => own === kind).map(([, id]) => id));
     for (const item of items) {
-      const part = whole > 0 ? worked(item) / whole * 100 : 0;
-      const line = this.el("div", "usage-part");
+      const part = whole > 0 ? item.new / whole * 100 : 0;
+      const name = groupName(kind, item.id, slice.names);
+      const line = this.el("button", "usage-part");
+      line.type = "button";
+      line.dataset.focusKey = `group:${kind}:${item.id}`;
+      line.setAttribute("aria-pressed", String(chosen.has(item.id)));
+      line.title = `Запросов: ${requests(item)}. Чтение кэша: ${full(item.cache_read)}. `
+        + (chosen.has(item.id) ? "Нажмите, чтобы убрать фильтр." : "Нажмите, чтобы оставить только это.");
       const track = this.el("span", "usage-track");
       const fill = this.el("span", "");
       fill.style.width = `${part}%`;
       track.append(fill);
-      line.title = `${full(item.requests)} запросов, чтение кэша ${full(item.cache_read)}`;
-      line.append(this.el("span", "usage-part-name", item.key), track,
+      line.append(this.el("span", "usage-part-name", name), track,
         this.el("span", "usage-part-value",
-          `${compact(worked(item))} · ${part.toLocaleString("ru", { maximumFractionDigits: 1 })}%`));
+          `${compact(item.new)} · ${part.toLocaleString("ru", { maximumFractionDigits: 1 })}%`));
+      line.addEventListener("click", () => { this.actions.filter(kind, item.id); });
       section.append(line);
     }
-    if (items.length === 0) section.append(this.el("p", "", "За этот период расхода нет."));
+    if (items.length === 0) section.append(this.el("p", "", "В этом срезе расхода нет."));
     return section;
   }
 
-  private table(buckets: readonly UsageBucket[]): HTMLElement {
+  private table(state: UsageViewState): HTMLElement {
     const box = this.el("details", "usage-table");
+    const table = this.el("table", "");
+    const head = this.el("tr", "");
+    for (const [column, title] of COLUMNS) {
+      const cell = this.el("th", "");
+      const sorted = state.sort.column === column;
+      cell.setAttribute("aria-sort", sorted ? (state.sort.descending ? "descending" : "ascending") : "none");
+      const button = this.el("button", "usage-sort", title + (sorted ? (state.sort.descending ? " ↓" : " ↑") : ""));
+      button.type = "button";
+      button.dataset.focusKey = `sort:${column}`;
+      button.addEventListener("click", () => { this.actions.sort(column); });
+      cell.append(button);
+      head.append(cell);
+    }
+    table.append(head);
+    const rows = sortRows(state.slice.series.filter((row) => row.events > 0), state.sort);
+    for (const row of rows) {
+      const line = this.el("tr", "");
+      const name = this.el("button", "usage-row-open", periodName(row.key));
+      name.type = "button";
+      name.dataset.focusKey = `row:${row.key}`;
+      name.setAttribute("aria-label", `События за ${periodName(row.key)}`);
+      name.addEventListener("click", () => { this.actions.openEvents(row); });
+      const first = this.el("td", "");
+      first.append(name);
+      line.append(first, ...[requests(row), ...[row.fresh, row.cache_write, row.cache_read, row.output,
+        row.new, row.full].map(full)].map((text) => this.el("td", "", text)));
+      table.append(line);
+    }
+    box.append(this.el("summary", "", "Таблица с точными числами"), table);
+    if (rows.length === 0) box.append(this.el("p", "", "В этом срезе расхода нет."));
+    return box;
+  }
+
+  private eventList(events: UsageEventsState): HTMLElement {
+    const section = this.el("section", "usage-events");
+    const head = this.el("h3", "", `События: ${events.title}`);
+    const close = this.el("button", "", "Закрыть");
+    close.type = "button";
+    close.dataset.focusKey = "events:close";
+    close.addEventListener("click", () => { this.actions.closeEvents(); });
+    head.append(" ", close);
+    section.append(head);
     const table = this.el("table", "");
     const line = (tag: "th" | "td", cells: readonly string[]) => {
       const row = this.el("tr", "");
       row.append(...cells.map((text) => this.el(tag, "", text)));
       return row;
     };
-    table.append(line("th", ["Период", "Запросы", "Новый ввод", "Запись в кэш", "Ответ модели",
-      "Новые токены", "Чтение кэша"]));
-    for (const item of [...buckets].reverse().filter((bucket) => bucket.requests > 0)) {
-      table.append(line("td", [periodName(item.key), ...[item.requests, item.fresh,
-        item.cache_write, item.output, worked(item), item.cache_read].map(full)]));
+    table.append(line("th", ["Время", "Сессия", "Модель", "Свежий ввод", "Запись в кэш",
+      "Чтение кэша", "Вывод", "Привязка"]));
+    for (const event of events.rows) {
+      const session = event.attribution === "unattributed" ? "Без привязки к сессии"
+        : event.session_title ?? `Удалённая сессия ${(event.session_id ?? "").slice(-6)}`;
+      table.append(line("td", [new Date(event.at_ms).toLocaleString("ru"), session,
+        event.model, ...[event.fresh, event.cache_write, event.cache_read, event.output].map(full),
+        event.plan === "bound" ? "узел плана" : "Без привязки к плану"]));
     }
-    box.append(this.el("summary", "", "Таблица с точными числами"), table);
+    section.append(table);
+    if (events.error) section.append(this.el("p", "workspace-status", events.error));
+    if (events.loading) section.append(this.el("p", "workspace-status", "Загрузка…"));
+    else if (events.rows.length === 0 && !events.error) section.append(this.el("p", "", "Событий нет."));
+    if (events.next && !events.loading) {
+      const more = this.el("button", "", "Показать ещё");
+      more.type = "button";
+      more.dataset.focusKey = "events:more";
+      more.addEventListener("click", () => { this.actions.moreEvents(); });
+      section.append(more);
+    }
+    return section;
+  }
+
+  private coverage(slice: UsageReport): HTMLElement {
+    const coverage = slice.coverage;
+    const box = this.el("details", "usage-coverage");
+    box.dataset.state = coverage.state;
+    const word = { complete: "полные", partial: "неполные", unknown: "неизвестны" }[coverage.state];
+    box.append(this.el("summary", "", `Полнота данных: ${word}`));
+    const list = this.el("dl", "");
+    const add = (term: string, text: string) => list.append(this.el("dt", "", term), this.el("dd", "", text));
+    add("Отчёт построен", new Date(coverage.as_of_ms).toLocaleString("ru"));
+    add("Зона времени", slice.tz);
+    add("Источники", sourceCounts(coverage));
+    for (const source of coverage.sources.filter((item) => item.detail
+      || ["rotated", "unavailable", "unlinked"].includes(item.state))) {
+      add(`${groupName("agent", source.agent, {})} · ${stateName(source.state)}`,
+        source.detail || source.provider_session_id);
+    }
+    for (const lost of coverage.missing_projects) {
+      add(`Не прочитан проект ${slice.names[lost.project_id] ?? lost.project_id}`, lost.reason);
+    }
+    for (const note of coverage.notes) add("Примечание", note);
+    if (coverage.requests_incomplete) {
+      add("Запросы", "Для части расхода известны токены, но не число запросов: оно показано как неполное.");
+    }
+    box.append(list);
     return box;
   }
 
@@ -313,11 +389,12 @@ export class UsageReportView {
     const box = this.el("details", "usage-help");
     const list = this.el("dl", "");
     for (const [term, text] of [
-      ["Новые токены", "Новый ввод + запись в кэш + ответ модели. Это главный показатель работы."],
-      ["Новый ввод", "Текст запроса, который не попал в кэш."],
+      ["Новые токены", "Свежий ввод + запись в кэш + вывод модели. Это главный показатель работы."],
+      ["Свежий ввод", "Текст запроса, который не попал в кэш."],
       ["Запись в кэш", "Новый текст разговора: ваши сообщения, файлы и вывод команд. Он сохранён для следующих запросов."],
-      ["Ответ модели", "Всё, что модель написала, включая размышления и вызовы инструментов."],
+      ["Вывод модели", "Всё, что модель написала, включая размышления и вызовы инструментов."],
       ["Чтение кэша", "Каждый запрос заново отправляет весь разговор. Он стоит намного дешевле нового ввода, поэтому показан отдельно. Быстрый рост значит, что разговор стал длинным: помогут /compact или новая сессия."],
+      ["Полный объём", "Новые токены вместе с чтением кэша."],
       ["Откуда числа", "Из журналов агентов, запущенных в AConsole, вместе с субагентами Claude Code. Запуски вне AConsole и субагенты Codex не входят."],
     ] as const) list.append(this.el("dt", "", term), this.el("dd", "", text));
     box.append(this.el("summary", "", "Что значат эти числа"), list);
@@ -335,8 +412,10 @@ export class UsageReportView {
 
   private svg(tag: string, attributes: Readonly<Record<string, string | number>>, text = ""): Element {
     const node = this.root.ownerDocument.createElementNS(SVG, tag);
-    for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, String(value));
+    for (const [name, value] of Object.entries(attributes)) if (value !== "") node.setAttribute(name, String(value));
     if (text) node.textContent = text;
     return node;
   }
 }
+
+export type { UsageStep };
