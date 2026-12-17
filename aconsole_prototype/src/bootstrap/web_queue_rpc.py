@@ -66,6 +66,8 @@ class WebQueueRpc:
             return queue_dto.WebClaim(reason="protocol_outdated")
         if self.prepare is not None:
             await self.prepare(principal)
+        # Leases and unconfirmed clicks that ran out change what the pages show: say so.
+        await self.recover(principal)
         resources = await self._open(principal)
         found = await claim(resources, self._coordinator, raw.instance, self.compose)
         if found is not None:

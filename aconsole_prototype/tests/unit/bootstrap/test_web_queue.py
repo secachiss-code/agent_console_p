@@ -9,9 +9,12 @@ import pytest
 from tests.unit.bootstrap.web_rig import answer, claim, event, head, send, web_rpc
 from tests.unit.bootstrap.workspace_rig import WorkspaceRig
 
+from application.use_cases.read_app_snapshot import Principal
+from application.use_cases.web_delivery_rules import SUBMIT_MS
 from contracts import web_dto as dto
 from contracts import web_queue_dto as queue_dto
 from core.errors.aconsole_error import AconsoleError
+from infrastructure.persistence import web_attempt_store, web_sql
 
 pytestmark = pytest.mark.thread_unsafe
 
@@ -179,5 +182,32 @@ def test_an_outdated_extension_gets_no_work_and_a_manual_answer_works(tmp_path: 
                 task_id=task, text="Ответ вручную"))
             assert head(done, task).head_state == ""
             assert done.messages[-1].question_id == state.receipt
+
+    asyncio.run(scenario())
+
+
+def test_a_click_that_ran_out_is_announced_by_the_next_claim(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """D4: the browser that clicked is gone; the next claim tells the pages it is uncertain."""
+    async def scenario() -> None:
+        async with WorkspaceRig(tmp_path) as rig:
+            rpc, who = await web_rpc(rig, tmp_path)
+            task = (await rpc.ask(who, _ask("Ушёл ли?"))).selected
+            assert task is not None
+            job = await claim(rpc, who, "old-browser")
+            assert job is not None
+            assert (await event(rpc, who, job, "begin_send")).granted
+            told: list[str] = []
+
+            def notice(principal: Principal) -> None:
+                told.append(principal.project_id)
+
+            monkeypatch.setattr(rpc.queue, "_notice", notice)
+            later = web_sql.now_ms() + SUBMIT_MS + 1
+            monkeypatch.setattr(web_attempt_store, "now_ms", lambda: later)
+            assert await claim(rpc, who, "new-browser") is None
+            assert told == [rig.project]
+            state = await rpc.read(who, dto.WebTaskParams(task_id=task))
+            assert head(state, task).head_state == "uncertain"
 
     asyncio.run(scenario())
