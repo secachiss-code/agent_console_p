@@ -1,7 +1,7 @@
 """Project telemetry port used by ``RecordTokenUsage``.
 
 ``insert_if_absent`` runs inside the project writer transaction and uses
-``ON CONFLICT(event_fingerprint) DO NOTHING``. ``True`` means this call
+``ON CONFLICT DO NOTHING``. ``True`` means this call
 committed a new row; ``False`` means the fingerprint is already committed.
 ``find_by_fingerprint`` reads the committed row and ``usage_totals`` projects
 committed rows for one project.

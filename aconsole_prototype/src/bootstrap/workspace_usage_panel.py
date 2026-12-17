@@ -1,63 +1,114 @@
-"""Token totals of the session, the project, or all visible projects."""
+"""``workspace.readPanel`` for tokens: the answer of earlier clients over the report builder.
+
+Totals, daily rows and notes come from one snapshot per database, the same one
+``usage.read`` uses; nothing is summed by a second query.
+"""
 
 from __future__ import annotations
 
 import asyncio
+import os
 from collections.abc import Iterable
-from dataclasses import asdict
-from datetime import date
+from datetime import date, timedelta
+from pathlib import Path
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from application.use_cases.usage_totals import UsageTotals
+from application.use_cases.usage_report_builder import build_report, day_rows
+from application.use_cases.usage_report_dto import UsageQuery
 from bootstrap.browser_errors import invalid
 from bootstrap.workspace_services import WorkspaceServices
 from infrastructure.persistence.project_db_registry import ProjectResources
-from infrastructure.persistence.token_usage_reads import (
-    read_totals,
-    source_states,
-    unlinked_sessions,
-)
-from infrastructure.persistence.usage_report_reads import session_titles, usage_rows
+from infrastructure.persistence.usage_report_reads import read_project_usage
 from infrastructure.persistence.visible_projects_dto import MissingProject
-from infrastructure.persistence.visible_projects_reads import all_totals, all_usage_rows
+from infrastructure.persistence.visible_projects_reads import all_usage
 
 _CHOICES = ({"id": "session", "title": "Эта сессия"},
             {"id": "project", "title": "Весь проект"},
             {"id": "all", "title": "Все проекты"})
+_EPOCH = date(1900, 1, 1)
+"""Everything saved: the old answer had no period."""
 
 
 async def usage_panel(
     resources: ProjectResources, services: WorkspaceServices, session_id: str, scope: str,
 ) -> dict[str, object]:
-    if scope == "all":
-        answer = await _all(services)
-    elif scope in ("session", "project"):
-        session = session_id if scope == "session" else None
-        answer = await asyncio.to_thread(_one, resources, session)
-    else:
+    if scope not in ("session", "project", "all"):
         raise invalid("Unknown token usage scope.")
+    zone = local_zone()
+    query = UsageQuery(tz=zone, start=_EPOCH, end=date.today() + timedelta(days=2),
+                       bucket="year", session_id=session_id if scope == "session" else None)
+    if scope == "all":
+        answer = await _all(services, query)
+    else:
+        answer = await asyncio.to_thread(_one, resources, query, scope)
     return {"choices": _CHOICES, "selected": scope, **answer}
 
 
-def _one(resources: ProjectResources, session: str | None) -> dict[str, object]:
-    project = resources.project_id
+def local_zone() -> ZoneInfo:
+    """The zone of the daemon, which earlier answers used for their days."""
+    named = os.environ.get("TZ", "").removeprefix(":")
+    candidates = [named] if named else []
+    try:
+        link = str(Path("/etc/localtime").resolve())
+        candidates.append(link.split("zoneinfo/", 1)[1] if "zoneinfo/" in link else "")
+    except OSError:
+        pass
+    for name in candidates:
+        try:
+            return ZoneInfo(name)
+        except (ZoneInfoNotFoundError, ValueError):
+            continue
+    return ZoneInfo("UTC")
+
+
+def _one(resources: ProjectResources, query: UsageQuery, scope: str) -> dict[str, object]:
     with resources.reads.connection() as connection:
-        totals = read_totals(connection, project, session)
-        states = source_states(connection, session)
-        rows = usage_rows(connection, project, session)
-        names = session_titles(connection, project)
-        orphans = () if session else unlinked_sessions(connection, project)
-    notes = [f"{agent}: {detail or 'usage is unavailable'}"
-             for agent, state, detail in states if state in ("unavailable", "unlinked")]
-    if totals.event_count == 0 and any(state == "linked" for _, state, _ in states):
+        part = read_project_usage(connection, resources.project_id, query)
+    built = build_report((part,), query, scope=scope)
+    summary, coverage = _dict(built["summary"]), _dict(built["coverage"])
+    notes = [f"{source['agent']}: {source['detail'] or 'usage is unavailable'}"
+             for source in _sources(coverage)
+             if source["state"] in ("unavailable", "unlinked", "rotated")]
+    waiting = any(source["state"] == "waiting" for source in _sources(coverage))
+    if summary["events"] == 0 and waiting:
         notes.append("A linked CLI has not written any usage yet.")
-    if orphans:
-        notes.append(f"No CLI log is linked to: {', '.join(orphans)}.")
+    if part.orphans:
+        notes.append(f"No CLI log is linked to: {', '.join(part.orphans)}.")
     # Zero is a fact only when a source was read; otherwise usage is unknown.
-    known = totals.event_count > 0 or any(state == "read" for _, state, _ in states)
+    known = summary["events"] != 0 or any(
+        source["state"] in ("read", "reading", "rotated") for source in _sources(coverage))
     empty = " ".join(notes) or "No CLI log is linked to this session, so its usage is unknown."
-    return {"data": {**_counters(totals), "session_id": session} if known else None,
-            "report": _report(rows, names, "session"),
+    data = {**_counters(summary, resources.project_id), "session_id": query.session_id}
+    return {"data": data if known else None,
+            "report": _report(day_rows((part,), query, owner_is_project=False),
+                              dict(part.names), "session"),
             "notice": " ".join(notes), "empty": empty}
+
+
+async def _all(services: WorkspaceServices, query: UsageQuery) -> dict[str, object]:
+    """The sum of saved events; a project without any is named, not shown as zero."""
+    projects = services.visible_projects()
+    found, missing = await asyncio.to_thread(all_usage, projects, query)
+    by_id = {project.project_id: project for project in projects}
+    totals = [(part, _dict(build_report((part,), query, scope="all")["summary"]))
+              for part in found]
+    spent = [(part, summary) for part, summary in totals if summary["events"] != 0]
+    silent = ", ".join(by_id[part.project_id].name for part, summary in totals
+                       if summary["events"] == 0)
+    notes = [f"Partial total. Not included: {describe_missing(missing)}."] if missing else []
+    if silent:
+        notes.append(f"No usage has been saved for: {silent}.")
+    title = "All projects (partial)" if missing else "All projects"
+    whole = _dict(build_report(found, query, scope="all")["summary"])
+    rows = ({**_counters(whole, "all"), "label": title}, *(
+        {**_counters(summary, part.project_id),
+         "label": f"{by_id[part.project_id].name} · {by_id[part.project_id].root}"}
+        for part, summary in spent))
+    names = {project.project_id: project.name for project in projects}
+    return {"data": rows if spent else None,
+            "report": _report(day_rows(found, query, owner_is_project=True), names, "project"),
+            "notice": " ".join(notes),
+            "empty": " ".join(notes) or "There are no projects in the list."}
 
 
 def _report(rows: tuple[dict[str, object], ...], names: dict[str, str],
@@ -66,37 +117,25 @@ def _report(rows: tuple[dict[str, object], ...], names: dict[str, str],
     return {"rows": rows, "names": names, "owner": owner, "today": date.today().isoformat()}
 
 
-async def _all(services: WorkspaceServices) -> dict[str, object]:
-    """The sum of saved events; a project without any is named, not shown as zero."""
-    projects = services.visible_projects()
-    found, missing = await asyncio.to_thread(all_totals, projects)
-    report = await asyncio.to_thread(all_usage_rows, projects)
-    spent = [(project, totals) for project, totals in found if totals.event_count]
-    silent = ", ".join(project.name for project, totals in found if not totals.event_count)
-    notes = [f"Partial total. Not included: {describe_missing(missing)}."] if missing else []
-    if silent:
-        notes.append(f"No usage has been saved for: {silent}.")
-    title = "All projects (partial)" if missing else "All projects"
-    rows = ({**_counters(_sum(totals for _, totals in spent)), "label": title}, *(
-        {**_counters(totals), "label": f"{project.name} · {project.root}"}
-        for project, totals in spent))
-    names = {project.project_id: project.name for project in projects}
-    return {"data": rows if spent else None, "report": _report(report, names, "project"),
-            "notice": " ".join(notes),
-            "empty": " ".join(notes) or "There are no projects in the list."}
-
-
-def _sum(parts: Iterable[UsageTotals]) -> UsageTotals:
-    columns = zip(*((item.event_count, item.fresh_input_tokens, item.cache_read_tokens,
-                     item.cache_write_tokens, item.output_tokens, item.mcp_calls, item.mcp_bytes)
-                    for item in parts), strict=True)
-    return UsageTotals("all", *(sum(column) for column in columns))
-
-
 def describe_missing(missing: Iterable[MissingProject]) -> str:
     return ", ".join(f"{item.name} ({item.root}): {item.reason}" for item in missing)
 
 
-def _counters(totals: UsageTotals) -> dict[str, object]:
-    return {**asdict(totals), "cost_usd_est": totals.cost_usd_est or None,
-            "cache_read_pct": totals.cache_read_pct, "confirmed": True}
+def _counters(summary: dict[str, object], project_id: str) -> dict[str, object]:
+    return {"project_id": project_id, "event_count": summary["events"],
+            "fresh_input_tokens": summary["fresh"], "cache_read_tokens": summary["cache_read"],
+            "cache_write_tokens": summary["cache_write"], "output_tokens": summary["output"],
+            "mcp_calls": 0, "mcp_bytes": 0, "cost_usd_est": None,
+            "cache_read_pct": summary["cache_read_pct"], "confirmed": True}
+
+
+def _dict(value: object) -> dict[str, object]:
+    return value if isinstance(value, dict) else {}  # pyright: ignore[reportUnknownVariableType]
+
+
+def _sources(coverage: dict[str, object]) -> list[dict[str, object]]:
+    found = coverage.get("sources")
+    return [item for item in found if isinstance(item, dict)] if isinstance(found, list) else []  # pyright: ignore[reportUnknownVariableType]
+
+
+__all__ = ["describe_missing", "local_zone", "usage_panel"]

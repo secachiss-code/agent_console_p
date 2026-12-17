@@ -1,4 +1,4 @@
-"""Read committed token totals and the state of the sources behind them."""
+"""Read committed token totals; reports and source states are read by ``usage_report_reads``."""
 
 from __future__ import annotations
 
@@ -27,29 +27,3 @@ def read_totals(
         mcp_calls=calls, mcp_bytes=size,
         cost_usd_est=float(cost) if events and isinstance(cost, (int, float)) else None,
     )
-
-
-def source_states(
-    connection: sqlite3.Connection, session_id: str | None,
-) -> tuple[tuple[str, str, str], ...]:
-    """``(agent, state, detail)`` of every bound provider session."""
-    with closing(connection.execute(
-        """SELECT agent_kind, state, detail FROM usage_sources
-        WHERE ? IS NULL OR work_session_id = ? ORDER BY updated_at_epoch_ms""",
-        (session_id, session_id),
-    )) as cursor:
-        rows: list[tuple[object, ...]] = cursor.fetchall()
-    return tuple((str(agent), str(state), str(detail)) for agent, state, detail in rows)
-
-
-def unlinked_sessions(connection: sqlite3.Connection, project_id: str) -> tuple[str, ...]:
-    """Titles of sessions with neither saved usage nor a provider session."""
-    with closing(connection.execute(
-        """SELECT title FROM work_sessions WHERE project_id = ?
-        AND session_id NOT IN (SELECT work_session_id FROM usage_sources)
-        AND session_id NOT IN (SELECT work_session_id FROM token_usage_events
-                               WHERE work_session_id IS NOT NULL)
-        ORDER BY created_at_epoch_ms""", (project_id,),
-    )) as cursor:
-        rows: list[tuple[object, ...]] = cursor.fetchall()
-    return tuple(str(title) for title, in rows)

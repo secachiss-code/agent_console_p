@@ -22,6 +22,7 @@ from bootstrap.browser_project_rpc import ProjectRpc
 from bootstrap.browser_projects import BrowserProjects
 from bootstrap.browser_terminal import BrowserTerminals
 from bootstrap.browser_terminal_profile import SessionHome
+from bootstrap.browser_usage_rpc import UsageRpc
 from bootstrap.browser_web_rpc import WebRpc
 from bootstrap.browser_workspace import BrowserWorkspace
 from bootstrap.concept_rpc import ConceptRpc
@@ -99,6 +100,7 @@ class BrowserHome:
         web.register(router)
         router.register("workspace.readPanel", browser_dto.WorkspacePanelParams,
                         self._bind(BrowserWorkspace.read_panel))
+        UsageRpc(self._projects).register(router)
         self.gateway, self._socket = browser_gateway(
             config, router, self._access, pty_input=self._pty_input,
         )

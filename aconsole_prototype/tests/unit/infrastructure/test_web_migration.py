@@ -87,5 +87,5 @@ def test_every_earlier_revision_reaches_the_head(tmp_path: Path, start: str) -> 
         names: list[tuple[object, ...]] = connection.execute(
             "SELECT name FROM sqlite_master WHERE type = 'table'").fetchall()
     tables = {str(row[0]) for row in names}
-    assert version == ("0020",)
+    assert version == ("0021",)
     assert {"web_questions", "web_attempts", "web_messages", "web_tasks"} <= tables

@@ -102,7 +102,8 @@ class UsageCollector:
                     await self._fail(known, error)
                     return False
                 done = final_read and not batch.more and (abandoned or not batch.unfinished)
-                if batch.cursor != known.cursor or batch.events or known.state != "read" \
+                state = "rotated" if batch.cursor.gap else "read"
+                if batch.cursor != known.cursor or batch.events or known.state != state \
                         or done != known.complete:
                     _ = await self._resources.writer.submit(
                         lambda connection, owner=known.source, read=batch, end=done:

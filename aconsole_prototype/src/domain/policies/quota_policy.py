@@ -13,6 +13,13 @@ class QuotaPolicy:
         self._critical_pct: float = critical_pct
 
     def evaluate(self, state: QuotaWindowState, is_leaf_l2_task: bool) -> PaceVerdict:
+        if state.utilization_pct is None:
+            return PaceVerdict(
+                severity=QuotaSeverity.UNKNOWN,
+                should_reroute=False,
+                fallback_provider=None,
+                reason=f"{state.provider_id} {state.window_kind}: no confirmed window",
+            )
         if state.utilization_pct >= self._critical_pct:
             fallback = _fallback(state.provider_id, is_leaf_l2_task)
             reached = f"{state.provider_id} {state.window_kind} at {state.utilization_pct:.1f}%"

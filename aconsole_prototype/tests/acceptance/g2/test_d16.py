@@ -132,13 +132,15 @@ async def _replay_is_one_row(tmp_path: Path) -> None:
         assert replay.event_id == _EVENT.event_id
         assert _count(rig.reads) == 1
 
+        # The cache read share is not the use of a subscription window (0.2.24).
         expected = QuotaPolicy().evaluate(
-            QuotaWindowState("codex", "5h", 20.0),
+            QuotaWindowState("codex", "5h", None),
             is_leaf_l2_task=False,
         )
         assert first.verdict == expected
-        assert first.verdict.severity == QuotaSeverity.OK
-        assert first.window == QuotaWindowState("codex", "5h", 20.0)
+        assert first.verdict.severity == QuotaSeverity.UNKNOWN
+        assert not first.verdict.should_reroute
+        assert first.window == QuotaWindowState("codex", "5h", None)
 
         # An independent provider event is a second contribution, not a replay.
         independent = await rig.use_case.execute(_PROJECT, _INDEPENDENT)
@@ -280,8 +282,8 @@ async def _zero_denominator(tmp_path: Path) -> None:
 
         assert result.inserted
         assert result.cache_read_pct is None
-        assert result.verdict.severity == QuotaSeverity.OK
-        assert result.window.utilization_pct == 0.0
+        assert result.verdict.severity == QuotaSeverity.UNKNOWN
+        assert result.window.utilization_pct is None
     finally:
         await _close(rig)
 

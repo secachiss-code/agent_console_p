@@ -2,7 +2,7 @@
 
 D10 reserves one unique ``event_fingerprint`` per observed provider event.
 D16 writes through that key: the telemetry port performs
-``INSERT ... ON CONFLICT(event_fingerprint) DO NOTHING`` in the project's
+``INSERT ... ON CONFLICT DO NOTHING`` in the project's
 own writer transaction and reports whether a row was inserted. A repeated
 delivery therefore cannot add its counters twice. The aggregate is a
 projection over committed rows, so a rolled-back insert leaves no trace and
@@ -14,8 +14,12 @@ row. For an existing fingerprint the persisted payload is compared with the
 incoming one; the repeat is idempotent only when every stored field matches.
 ``fresh_input_tokens`` and ``cache_read_tokens`` stay separate. The cache
 read share uses the whole input as its denominator; a zero denominator has no
-defined share and is returned as ``None``. ``QuotaPolicy`` is evaluated on
-the committed totals, after deduplication.
+defined share and is returned as ``None``. The cache read share is not the
+use of a subscription: without a confirmed quota window the state carries no
+utilization and ``QuotaPolicy`` answers ``UNKNOWN`` without rerouting.
+
+Hook and tab events keep this contract and carry no provider request key; the
+key of revision 0021 is written only by confirmed log and API sources.
 """
 
 from __future__ import annotations
@@ -87,11 +91,11 @@ class RecordTokenUsage:
         event: TokenUsageEvent,
         totals: UsageTotals,
     ) -> tuple[QuotaWindowState, PaceVerdict]:
-        utilization = totals.cache_read_pct
+        del totals  # a confirmed window is not wired yet; see the plan of 0.2.24, § 2.3
         state = QuotaWindowState(
             provider_id=event.provider or event.agent_kind,
             window_kind=event.window_kind,
-            utilization_pct=0.0 if utilization is None else utilization,
+            utilization_pct=None,
             resets_at_epoch_s=event.resets_at_epoch_s,
         )
         return state, self._quota.evaluate(state, event.is_leaf_l2_task)

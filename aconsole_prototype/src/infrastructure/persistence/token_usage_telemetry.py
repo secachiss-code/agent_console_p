@@ -136,6 +136,9 @@ def _values(fingerprint: str, event: TokenUsageEvent) -> tuple[object, ...]:
         event.mcp_bytes,
         event.cost_usd_est,
         event.recorded_at_epoch_ms,
+        event.provider_session_id,
+        event.provider_request_key,
+        None if event.requests_known is None else int(event.requests_known),
     )
 
 

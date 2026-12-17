@@ -68,6 +68,8 @@ _PTY_METHODS = (
     "concept.configure",
     "concept.ask",
     "concept.decide",
+    "usage.read",
+    "usage.events",
 )
 
 _SNAPSHOTS: tuple[tuple[str, dict[str, object]], ...] = (

@@ -39,9 +39,24 @@ class UsageCursor(msgspec.Struct, frozen=True, kw_only=True, omit_defaults=True)
 
     offset: int = 0
     ordinal: int = 0
+    """Before 0.2.24: the count of Codex records; kept only to read old positions."""
     last_total: dict[str, int | None] | None = None
     model: str = ""
     last_message: str = ""
+    generation: int = 0
+    """How many times the log was found rotated, truncated or rewritten."""
+    device: int = 0
+    inode: int = 0
+    tail: str = ""
+    """A digest of the bytes just before ``offset``: the history this position continues."""
+    keyed: bool = False
+    """Every event taken from this source carries its provider request key."""
+    gap: str = ""
+    """Why some usage of this source is not counted; empty when nothing is missing."""
+    last_usage: dict[str, int | None] | None = None
+    """Codex: the last ``last_token_usage`` that came without a cumulative total."""
+    active: bool = False
+    """Codex: the log moved on since the last token record."""
 
 
 @dataclass(frozen=True, slots=True)

@@ -49,6 +49,12 @@ class TokenUsageEvent:
     session_id: str | None = None
     provider_session: str | None = None
     input_tokens: int | None = None
+    provider_request_key: str | None = None
+    """The provider's own name of one request in the project and agent (logs and APIs only).
+
+    It is not part of the fingerprint: the work session is attribution, not identity."""
+    requests_known: bool | None = None
+    """``True``: exactly one request. ``False``: confirmed tokens of an unknown number."""
 
     def __post_init__(self) -> None:
         provider = self.provider_id or self.provider or self.agent_kind

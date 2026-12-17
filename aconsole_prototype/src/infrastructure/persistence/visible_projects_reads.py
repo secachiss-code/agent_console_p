@@ -11,30 +11,41 @@ import sqlite3
 from collections.abc import Callable, Iterable
 from contextlib import closing
 
-from application.use_cases.usage_totals import UsageTotals
+from application.use_cases.usage_report_dto import ProjectUsage, UsageQuery
 from core.errors.aconsole_error import AconsoleError
 from infrastructure.persistence.code_index_reads import index_counts, line_hits
 from infrastructure.persistence.project_connection import open_project_reader
-from infrastructure.persistence.token_usage_reads import read_totals
-from infrastructure.persistence.usage_report_reads import usage_rows
+from infrastructure.persistence.usage_report_reads import read_project_usage, read_usage_events
 from infrastructure.persistence.visible_projects_dto import MissingProject, VisibleProject
 
 _HITS = 100
 
 
-def all_totals(
-    projects: Iterable[VisibleProject],
-) -> tuple[tuple[tuple[VisibleProject, UsageTotals], ...], tuple[MissingProject, ...]]:
-    """Saved usage per project, sessions that are closed or deleted included."""
-    return _collect(projects, lambda connection, project:
-                    read_totals(connection, project.project_id))
+def all_usage(
+    projects: Iterable[VisibleProject], query: UsageQuery,
+) -> tuple[tuple[ProjectUsage, ...], tuple[MissingProject, ...]]:
+    """One snapshot of every readable project; a database that fails is named in ``missing``."""
+    found, missing = _collect(projects, lambda connection, project:
+                              read_project_usage(connection, project.project_id, query))
+    return tuple(usage for _, usage in found), missing
 
 
-def all_usage_rows(projects: Iterable[VisibleProject]) -> tuple[dict[str, object], ...]:
-    """Daily usage of every readable project; a row's owner is its project."""
-    found, _ = _collect(projects, lambda connection, project:
-                        usage_rows(connection, project.project_id))
-    return tuple({**row, "owner": project.project_id} for project, rows in found for row in rows)
+def all_usage_events(
+    projects: Iterable[VisibleProject], query: UsageQuery, *,
+    before: tuple[int, str] | None, limit: int,
+) -> tuple[list[dict[str, object]], tuple[MissingProject, ...]]:
+    """The newest events of every readable project, merged by time."""
+
+    def read(connection: sqlite3.Connection, project: VisibleProject) -> list[dict[str, object]]:
+        rows, names = read_usage_events(connection, project.project_id, query,
+                                        before=before, limit=limit)
+        return [{**row, "project_id": project.project_id,
+                 "session_title": names.get(str(row["session_id"]))} for row in rows]
+
+    found, missing = _collect(projects, read)
+    merged = sorted((row for _, rows in found for row in rows),
+                    key=lambda row: (int(str(row["at_ms"])), str(row["event_id"])), reverse=True)
+    return merged[:limit], missing
 
 
 def all_hits(

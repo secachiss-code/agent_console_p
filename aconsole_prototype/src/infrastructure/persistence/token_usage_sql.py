@@ -1,7 +1,8 @@
 """SQL used by the D16 token usage adapter.
 
-The insert is explicitly ``ON CONFLICT(event_fingerprint) DO NOTHING`` so a
-repeat delivery cannot add a second row. Reads are scoped to committed rows
+The insert is ``ON CONFLICT DO NOTHING``: a repeat delivery cannot add a
+second row, neither under the same ``event_fingerprint`` nor under the same
+provider request key (revision 0021). Reads are scoped to committed rows
 through the project read pool.
 """
 
@@ -14,9 +15,9 @@ INSERT_EVENT = " ".join(
         "plan_node_id, attempt_no, tab_id, agent_kind, model_name, source,",
         "fresh_input_tokens, cache_read_tokens, cache_write_tokens,",
         "output_tokens, mcp_calls, mcp_bytes, cost_usd_est,",
-        "recorded_at_epoch_ms)",
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        "ON CONFLICT(event_fingerprint) DO NOTHING",
+        "recorded_at_epoch_ms, provider_session_id, provider_request_key, requests_known)",
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "ON CONFLICT DO NOTHING",
     )
 )
 SELECT_BY_FINGERPRINT = " ".join(

@@ -79,6 +79,9 @@ def test_quota_reroutes_critical_leaf() -> None:
     assert not warn.should_reroute
     idle = policy.evaluate(QuotaWindowState("claude", "5h", 10.0), is_leaf_l2_task=False)
     assert idle.severity == QuotaSeverity.OK
+    unknown = policy.evaluate(QuotaWindowState("claude", "5h", None), is_leaf_l2_task=True)
+    assert unknown.severity == QuotaSeverity.UNKNOWN
+    assert not unknown.should_reroute
 
 
 @settings(max_examples=30, deadline=None)

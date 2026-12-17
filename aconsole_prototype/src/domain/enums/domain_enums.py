@@ -143,6 +143,8 @@ class QuotaSeverity(StrEnum):
     OK = "ok"
     WARN = "warn"
     CRITICAL = "critical"
+    UNKNOWN = "unknown"
+    """No confirmed subscription window: nothing to compare, nothing to reroute."""
 
 
 class JobKind(StrEnum):

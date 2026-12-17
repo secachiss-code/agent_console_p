@@ -14,6 +14,7 @@ from time import time_ns
 
 import msgspec
 
+from application.use_cases.token_usage_event import TokenUsageEvent
 from application.use_cases.token_usage_validation import validated
 from infrastructure.agents.usage_log_dto import (
     StoredUsageSource,
@@ -65,16 +66,40 @@ def save_batch(
     connection: sqlite3.Connection, project: str, source: UsageSource, batch: UsageBatch,
     *, complete: bool,
 ) -> int:
-    """Store the events and the position behind them; return how many events were new."""
-    inserted = sum(insert_event(connection, validated(project, event)) for event in batch.events)
+    """Store the events and the position behind them; return how many events were new.
+
+    A repeat of a known provider request keeps the first row and its session;
+    a repeat with other counters is counted as a conflict of the source. A gap
+    kept in the position marks the source ``rotated``.
+    """
+    inserted = conflicts = 0
+    for event in batch.events:
+        stored = validated(project, event)
+        if insert_event(connection, stored):
+            inserted += 1
+        elif stored.provider_request_key and _differs(connection, project, stored):
+            conflicts += 1
     connection.execute(
-        """UPDATE usage_sources SET cursor_json = ?, state = 'read', detail = '',
-        is_complete = ?, updated_at_epoch_ms = ?
+        """UPDATE usage_sources SET cursor_json = ?, state = ?, detail = ?,
+        is_complete = ?, conflicts = conflicts + ?, updated_at_epoch_ms = ?
         WHERE agent_kind = ? AND provider_session_id = ?""",
-        (msgspec.json.encode(batch.cursor).decode(), int(complete), _now(),
+        (msgspec.json.encode(batch.cursor).decode(), "rotated" if batch.cursor.gap else "read",
+         batch.cursor.gap, int(complete), conflicts, _now(),
          source.kind.value, source.provider_session_id),
     ).close()
     return inserted
+
+
+def _differs(connection: sqlite3.Connection, project: str, event: TokenUsageEvent) -> bool:
+    with closing(connection.execute(
+        """SELECT fresh_input_tokens, cache_read_tokens, cache_write_tokens, output_tokens
+        FROM token_usage_events
+        WHERE project_id = ? AND agent_kind = ? AND provider_request_key = ?""",
+        (project, event.agent_kind, event.provider_request_key),
+    )) as cursor:
+        row: tuple[object, ...] | None = cursor.fetchone()  # pyright: ignore[reportAny]
+    return row is not None and row != (event.fresh_input_tokens, event.cache_read_tokens,
+                                       event.cache_write_tokens, event.output_tokens)
 
 
 def save_failure(

@@ -15,8 +15,8 @@ import msgspec
 from application.use_cases.token_usage_event import TokenUsageEvent
 from core.tools.json_text_parser import JsonValue
 from infrastructure.agents.opencode_permission_client import OpenCodePermissions
+from infrastructure.agents.usage_fact import count, text, usage_event
 from infrastructure.agents.usage_log_dto import UsageBatch, UsageCursor, UsageSource
-from infrastructure.agents.usage_log_reader import count, text, usage_event
 from infrastructure.agents.usage_source_error import UsageSourceError
 
 _PAGE = 50
@@ -111,6 +111,7 @@ def _event(
         cache_write=count(cached.get("write")),
         output=count(tokens.get("output")) + count(tokens.get("reasoning")),
         at_ms=int(at) if isinstance(at, (int, float)) else None,
+        request_key=f"{source.provider_session_id}:{ident}",
     )
 
 

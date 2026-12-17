@@ -2,26 +2,36 @@
 
 Claude Code writes one JSONL line per content block of an assistant message;
 every line of a finished message (``stop_reason`` set) repeats the final
-``usage`` of that API request, so the message id identifies the fact. Codex
-writes ``event_msg/token_count`` with ``last_token_usage`` for each request;
-the rollout id plus the ordinal of a changed ``total_token_usage`` identifies
-it. The rollout of a Codex subagent also repeats the metadata of its parent,
-so the id comes from the binding, not from the file. Codex ``input_tokens``
-includes cached input, so fresh input is the difference. Files are
-append-only: a read starts at the confirmed byte offset, consumes only complete
-lines and returns the next position, which the caller saves with the events.
+``usage`` of that API request, so the message id in its provider session is
+the provider request key. Codex writes ``event_msg/token_count`` records; the
+rules for their counters live in ``codex_usage_series``. The rollout of a Codex
+subagent also repeats the metadata of its parent, so the id comes from the
+binding, not from the file.
+
+Files are append-only as long as they stay the same: a read starts at the
+confirmed byte offset, consumes only complete lines and returns the next
+position, which the caller saves with the events. The position also keeps the
+identity of the file and a digest of the bytes before it. A file that shrank,
+or whose bytes before the position changed, was rotated or rewritten. A Claude
+transcript whose every event carries its key is then read again from the start
+(the keys drop what is known); otherwise the boundary of new usage is unknown,
+the read skips to the end and the gap is kept in the position.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
-from datetime import datetime
+import os
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import TypeGuard
+from typing import BinaryIO
 
 import msgspec
 
 from application.use_cases.token_usage_event import TokenUsageEvent
+from infrastructure.agents.codex_usage_series import codex_events
+from infrastructure.agents.usage_fact import count, epoch_ms, is_object, text, usage_event
 from infrastructure.agents.usage_log_dto import (
     UsageBatch,
     UsageCursor,
@@ -31,43 +41,92 @@ from infrastructure.agents.usage_log_dto import (
 from infrastructure.agents.usage_source_error import UsageSourceError
 
 _MAX_READ = 64 << 20
+_TAIL = 4096
+_BACK = 64 << 10
 
 
 def read_log(
     source: UsageSource, path: Path, project_id: str, cursor: UsageCursor,
 ) -> UsageBatch:
-    """Read the complete lines after ``cursor``; a file that shrank is read from the start."""
+    """Read the complete lines after ``cursor`` of the same, continued file."""
     try:
         with path.open("rb") as stream:
-            if path.stat().st_size < cursor.offset:
-                cursor = UsageCursor()
+            cursor = _resume(stream, os.fstat(stream.fileno()), cursor, source)
             _ = stream.seek(cursor.offset)
             chunk = stream.read(_MAX_READ)
+            end = chunk.rfind(b"\n") + 1
+            offset = cursor.offset + end
+            tail = _digest(stream, offset)
     except FileNotFoundError as error:
         raise UsageSourceError(f"The log {path} does not exist", missing=True) from error
     except OSError as error:
         raise UsageSourceError(f"Could not read {path}: {error.strerror}") from error
-    end = chunk.rfind(b"\n") + 1
-    rows = [row for line in chunk[:end].splitlines() if (row := _json(line)) is not None]
-    moved = msgspec.structs.replace(cursor, offset=cursor.offset + end)
+    rows = list(_rows(chunk[:end], cursor.offset))
+    moved = msgspec.structs.replace(cursor, offset=offset, tail=tail)
     more = len(chunk) == _MAX_READ and end > 0
     if source.kind is UsageLogKind.CLAUDE_TRANSCRIPT:
-        return UsageBatch(_claude(rows, source, project_id), moved, more)
-    events, moved = _codex(rows, moved, source, project_id)
+        return UsageBatch(_claude([row for _, row in rows], source, project_id), moved, more)
+    events, moved = codex_events(rows, moved, source, project_id)
     return UsageBatch(events, moved, more)
 
 
-def usage_event(
-    source: UsageSource, project: str, model: str, *, upstream: str, provider_session: str,
-    fresh: int, cache_read: int, cache_write: int, output: int, at_ms: int | None,
-) -> TokenUsageEvent:
-    return TokenUsageEvent(
-        project_id=project, tab_id=source.session_id, work_session_id=source.session_id,
-        agent_kind=source.kind.value, model_name=model or "unknown", source="usage_log",
-        upstream_event_id=upstream, provider_session_id=provider_session or None,
-        fresh_input_tokens=fresh, cache_read_tokens=cache_read, cache_write_tokens=cache_write,
-        output_tokens=output, recorded_at_epoch_ms=at_ms,
+def _resume(
+    stream: BinaryIO, info: os.stat_result, cursor: UsageCursor, source: UsageSource,
+) -> UsageCursor:
+    """The position to read from: the saved one, the start again, or the end after a gap."""
+    device, inode = info.st_dev, info.st_ino
+    if cursor.offset == 0:
+        # Nothing was taken from this source yet: every event it gives will carry its key.
+        return msgspec.structs.replace(cursor, keyed=True, device=device, inode=inode)
+    same = cursor.inode == 0 or (cursor.device, cursor.inode) == (device, inode)
+    if info.st_size < cursor.offset:
+        reason = "truncated"
+    elif cursor.tail and _digest(stream, cursor.offset) != cursor.tail:
+        reason = "rewritten" if same else "replaced"
+    else:
+        return msgspec.structs.replace(cursor, device=device, inode=inode)
+    generation = cursor.generation + 1
+    if source.kind is UsageLogKind.CLAUDE_TRANSCRIPT and cursor.keyed:
+        return UsageCursor(generation=generation, keyed=True, gap=cursor.gap, device=device,
+                           inode=inode)
+    boundary = _line_end(stream, info.st_size)
+    when = datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")
+    return UsageCursor(
+        offset=boundary, generation=generation, model=cursor.model, device=device, inode=inode,
+        gap=f"The log was {reason} ({when}); usage written before that moment is not counted",
     )
+
+
+def _digest(stream: BinaryIO, offset: int) -> str:
+    """A digest of at most 4 KiB before ``offset``: the history the position continues."""
+    start = max(0, offset - _TAIL)
+    _ = stream.seek(start)
+    return hashlib.sha256(stream.read(offset - start)).hexdigest()[:32] if offset else ""
+
+
+def _line_end(stream: BinaryIO, size: int) -> int:
+    """The end of the last complete line of the file."""
+    end = size
+    while end > 0:
+        start = max(0, end - _BACK)
+        _ = stream.seek(start)
+        found = stream.read(end - start).rfind(b"\n")
+        if found >= 0:
+            return start + found + 1
+        end = start
+    return 0
+
+
+def _rows(chunk: bytes, base: int) -> list[tuple[int, dict[str, object]]]:
+    """Every JSON object with the byte offset where its line starts in the file."""
+    found: list[tuple[int, dict[str, object]]] = []
+    position = 0
+    for line in chunk.split(b"\n")[:-1]:
+        row = _json(line)
+        if row is not None:
+            found.append((base + position, row))
+        position += len(line) + 1
+    return found
 
 
 def _claude(
@@ -83,48 +142,18 @@ def _claude(
             continue
         if not message.get("stop_reason"):
             continue
+        # A resumed transcript copies the history with its first session id.
+        session = text(row.get("sessionId")) or source.provider_session_id
         events[message_id] = usage_event(
             source, project, text(message.get("model")), upstream=message_id,
             provider_session=text(row.get("sessionId")),
             fresh=count(usage.get("input_tokens")),
             cache_read=count(usage.get("cache_read_input_tokens")),
             cache_write=count(usage.get("cache_creation_input_tokens")),
-            output=count(usage.get("output_tokens")), at_ms=_epoch_ms(row.get("timestamp")),
+            output=count(usage.get("output_tokens")), at_ms=epoch_ms(row.get("timestamp")),
+            request_key=f"{session}:{message_id}",
         )
     return tuple(events.values())
-
-
-def _codex(
-    rows: list[dict[str, object]], cursor: UsageCursor, source: UsageSource, project: str,
-) -> tuple[tuple[TokenUsageEvent, ...], UsageCursor]:
-    events: list[TokenUsageEvent] = []
-    model, ordinal, last_total = cursor.model, cursor.ordinal, cursor.last_total
-    for row in rows:
-        payload = row.get("payload")
-        if not is_object(payload):
-            continue
-        if row.get("type") == "turn_context":
-            model = text(payload.get("model")) or model
-        elif row.get("type") == "event_msg" and payload.get("type") == "token_count":
-            info = payload.get("info")
-            if not is_object(info) or not is_object(last := info.get("last_token_usage")):
-                continue
-            raw_total = info.get("total_token_usage")
-            total = ({key: value if isinstance(value, int) else None
-                      for key, value in raw_total.items()} if is_object(raw_total) else None)
-            if total == last_total:
-                continue
-            last_total, ordinal = total, ordinal + 1
-            cached = count(last.get("cached_input_tokens"))
-            events.append(usage_event(
-                source, project, model, upstream=f"{source.provider_session_id}:{ordinal}",
-                provider_session=source.provider_session_id,
-                fresh=max(count(last.get("input_tokens")) - cached, 0), cache_read=cached,
-                cache_write=count(last.get("cache_write_input_tokens")),
-                output=count(last.get("output_tokens")), at_ms=_epoch_ms(row.get("timestamp")),
-            ))
-    return tuple(events), msgspec.structs.replace(
-        cursor, model=model, ordinal=ordinal, last_total=last_total)
 
 
 def _json(line: bytes) -> dict[str, object] | None:
@@ -133,24 +162,3 @@ def _json(line: bytes) -> dict[str, object] | None:
     except ValueError:
         return None
     return value if is_object(value) else None
-
-
-def is_object(value: object) -> TypeGuard[dict[str, object]]:
-    return isinstance(value, dict)
-
-
-def count(value: object) -> int:
-    return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else 0
-
-
-def text(value: object) -> str:
-    return value if isinstance(value, str) else ""
-
-
-def _epoch_ms(value: object) -> int | None:
-    if not isinstance(value, str):
-        return None
-    try:
-        return int(datetime.fromisoformat(value).timestamp() * 1000)
-    except ValueError:
-        return None

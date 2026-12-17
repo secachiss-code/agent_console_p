@@ -81,6 +81,8 @@ export const liveRpcMethods = [
   "concept.configure",
   "concept.ask",
   "concept.decide",
+  "usage.read",
+  "usage.events",
 ] as const;
 
 export type LiveRpcMethod = (typeof liveRpcMethods)[number];
