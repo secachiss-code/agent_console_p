@@ -61,22 +61,22 @@ const card = (page: Page, id: string) => page.locator(`.extension-card[data-exte
 
 async function openPage(page: Page): Promise<void> {
   await page.goto(url);
-  await expect(page.getByText("Ready", { exact: true })).toBeVisible();
+  await expect(page.getByText("Готово", { exact: true })).toBeVisible();
 }
 
 async function openExtensions(page: Page): Promise<void> {
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
-  await page.getByRole("button", { name: "Extensions" }).click();
+  await page.getByRole("button", { name: "Настройки", exact: true }).click();
+  await page.getByRole("button", { name: "Расширения" }).click();
 }
 
 async function startSession(page: Page, title: string): Promise<void> {
   await page.evaluate(() => { (document.activeElement as HTMLElement | null)?.blur(); });
-  await page.getByRole("button", { name: /New session/ }).first().click();
-  await page.getByRole("textbox", { name: /title/i }).fill(title);
-  await page.getByRole("button", { name: /Create/ }).click();
+  await page.getByRole("button", { name: /Новая сессия/ }).first().click();
+  await page.getByRole("textbox", { name: /Название сессии/ }).fill(title);
+  await page.getByRole("button", { name: /Создать сессию/ }).click();
   await page.locator(".client-session-button", { hasText: title }).click();
-  const stop = page.getByRole("button", { name: "Stop agent" });
-  if (!(await stop.isVisible())) await page.getByRole("button", { name: "Start agent" }).click();
+  const stop = page.getByRole("button", { name: "Остановить агента" });
+  if (!(await stop.isVisible())) await page.getByRole("button", { name: "Запустить агента" }).click();
   await expect(stop).toBeEnabled({ timeout: 15_000 });
 }
 
@@ -99,7 +99,7 @@ test("catalog, installation, changed file, beacon, finding", async ({ page }) =>
   const enable = card(page, "marks").getByRole("checkbox", { name: /для текущего проекта/ });
   await enable.check();
   await expect(card(page, "marks").locator("dd", { hasText: "project" })).toHaveCount(1);
-  await page.getByRole("button", { name: "Close settings" }).click();
+  await page.getByRole("button", { name: "Закрыть настройки" }).click();
   await expect(page.locator(".diagnostics-list > li")).toHaveCount(1, { timeout: 15_000 });
   await expect(page.locator(".diagnostics-list")).toContainText("app.py:1");
   await page.getByRole("button", { name: "Сбросить точку сравнения" }).click();
@@ -122,8 +122,8 @@ test("catalog, installation, changed file, beacon, finding", async ({ page }) =>
   await expect(beacon(page, "problems")).toHaveAttribute("title", /Проблемы · 1/);
 
   // The beacon works from the keyboard and leads to the new finding only.
-  await page.getByRole("button", { name: "Stop agent" }).click();
-  await expect(page.getByRole("button", { name: "Start agent" })).toBeEnabled();
+  await page.getByRole("button", { name: "Остановить агента" }).click();
+  await expect(page.getByRole("button", { name: "Запустить агента" })).toBeEnabled();
   await expect(beacon(page, "problems")).toBeVisible();
   await beacon(page, "problems").focus();
   await page.keyboard.press("Enter");
@@ -155,16 +155,16 @@ test("the terminal fills the workspace; the agent is run from the session row an
   const menu = page.getByRole("menu");
   await expect(menu).toBeVisible();
   await page.screenshot({ path: "test-results/session-menu.png" });
-  await menu.getByRole("menuitem", { name: /^Start / }).first().click();
-  await expect(row("First").getByRole("button", { name: "Stop agent" })).toBeEnabled({ timeout: 15_000 });
+  await menu.getByRole("menuitem", { name: /^Запустить / }).first().click();
+  await expect(row("First").getByRole("button", { name: "Остановить агента" })).toBeEnabled({ timeout: 15_000 });
   await expect(row("Second").locator(".terminal-toolbar")).toHaveCount(0);
   // The open row stays in the page while the list is drawn again.
-  await row("First").getByRole("button", { name: "Stop agent" }).focus();
+  await row("First").getByRole("button", { name: "Остановить агента" }).focus();
   await expect(row("First")).toHaveAttribute("data-running", "true", { timeout: 10_000 });
-  await expect(row("First").getByRole("button", { name: "Stop agent" })).toBeFocused();
+  await expect(row("First").getByRole("button", { name: "Остановить агента" })).toBeFocused();
   await row("First").click({ button: "right" });
-  await menu.getByRole("menuitem", { name: "Stop agent" }).click();
-  await expect(row("First").getByRole("button", { name: "Start agent" })).toBeEnabled({ timeout: 15_000 });
+  await menu.getByRole("menuitem", { name: "Остановить агента" }).click();
+  await expect(row("First").getByRole("button", { name: "Запустить агента" })).toBeEnabled({ timeout: 15_000 });
   // An agent stopped on request is not a failure.
   await expect(row("First").locator('[data-mark="agent"]')).toBeHidden();
 });
@@ -176,7 +176,7 @@ test("a broken analyzer has its own beacon and a retry", async ({ page }) => {
   await card(page, "broken").getByRole("button", { name: /Установить/ }).click();
   await card(page, "broken").getByRole("checkbox", { name: /для текущего проекта/ }).check();
   await page.screenshot({ path: "test-results/extensions.png" });
-  await page.getByRole("button", { name: "Close settings" }).click();
+  await page.getByRole("button", { name: "Закрыть настройки" }).click();
   await page.locator(".client-session-button", { hasText: "Second" }).click();
   await expect(beacon(page, "failures")).toHaveAttribute("title", /Сбой проверки · 1/, { timeout: 15_000 });
   await expect(beacon(page, "problems")).toBeHidden();
@@ -187,6 +187,113 @@ test("a broken analyzer has its own beacon and a retry", async ({ page }) => {
   await expect(page.locator('[data-tab="diagnostics"]')).toContainText("Часть файлов не проверена");
   await list.getByRole("button", { name: /Повторить/ }).first().click();
   await expect(list).toContainText("no licence");
+});
+
+test("a check opens the card of its extension; closing returns to the check", async ({ page }) => {
+  test.setTimeout(60_000);
+  await openPage(page);
+  await page.locator(".client-session-button", { hasText: "Second" }).click();
+  await beacon(page, "failures").click();
+  const diagnostics = page.locator(".diagnostics");
+  await diagnostics.getByLabel("Показать").selectOption("all");
+  await diagnostics.getByLabel("Важность").selectOption("error");
+  await diagnostics.getByLabel("Файл или папка").fill("src");
+  const source = diagnostics.getByRole("button", { name: "Расширение broken в настройках" });
+  await source.click();
+  const dialog = page.getByRole("dialog", { name: "Настройки" });
+  await expect(dialog.getByRole("button", { name: "Расширения" })).toHaveAttribute("aria-current", "true");
+  await expect(card(page, "broken")).toBeInViewport();
+  await expect(card(page, "broken").locator(":focus")).toHaveCount(1);
+  await expect(card(page, "broken").locator(".extension-head")).toContainText("установлена");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(source).toBeFocused();
+  // The view kept what the person had chosen; a retry is still at hand.
+  await expect(diagnostics.getByLabel("Показать")).toHaveValue("all");
+  await expect(diagnostics.getByLabel("Важность")).toHaveValue("error");
+  await expect(diagnostics.getByLabel("Файл или папка")).toHaveValue("src");
+  await expect(diagnostics.getByRole("button", { name: /Повторить: broken/ }).first()).toBeVisible();
+  await diagnostics.getByLabel("Файл или папка").fill("");
+  await diagnostics.getByLabel("Важность").selectOption("");
+});
+
+test("the session menu runs every command from the keyboard", async ({ page }) => {
+  test.setTimeout(90_000);
+  await openPage(page);
+  await page.evaluate(() => { (document.activeElement as HTMLElement | null)?.blur(); });
+  await page.getByRole("button", { name: /Новая сессия/ }).first().click();
+  await page.getByRole("textbox", { name: /Название сессии/ }).fill("Keys");
+  await page.getByRole("button", { name: /Создать сессию/ }).click();
+  const more = (title: string) => page.getByRole("button", { name: `Управление сессией ${title}` });
+  const menu = page.getByRole("menu");
+  const items = menu.getByRole("menuitem");
+  const choose = async (title: string, item: string | RegExp): Promise<void> => {
+    await more(title).focus();
+    await page.keyboard.press("Enter");
+    await expect(items.first()).toBeFocused();
+    for (let step = 0; step < 8; step += 1) {
+      const text = await page.evaluate(() => document.activeElement?.textContent ?? "");
+      if (typeof item === "string" ? text === item : item.test(text)) break;
+      await page.keyboard.press("ArrowDown");
+    }
+    await page.keyboard.press("Enter");
+  };
+
+  // Moving inside the menu, then leaving it by Escape and by Tab.
+  await more("Keys").focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(items.first()).toBeFocused();
+  await page.keyboard.press("End");
+  await expect(items.last()).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(items.first()).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(items.last()).toBeFocused();
+  await page.keyboard.press("Home");
+  await expect(items.first()).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await expect(more("Keys")).toBeFocused();
+  await page.keyboard.press(" ");
+  await expect(items.first()).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(menu).toBeHidden();
+
+  await choose("Keys", /^Запустить /);
+  const row = (title: string) => page.locator(".client-session", { hasText: title });
+  await expect(row("Keys")).toHaveAttribute("data-running", "true", { timeout: 15_000 });
+  // A started agent takes the keyboard in its terminal.
+  await expect(page.locator(".xterm-helper-textarea:focus")).toHaveCount(1);
+  await choose("Keys", "Остановить агента");
+  await expect(row("Keys")).toHaveAttribute("data-running", "false", { timeout: 15_000 });
+
+  await choose("Keys", "Переименовать");
+  await expect(page.getByRole("textbox", { name: "Название сессии" })).toBeFocused();
+  await page.keyboard.press("Control+A");
+  await page.keyboard.type("Keyboard");
+  await page.keyboard.press("Enter");
+  await expect(more("Keyboard")).toBeVisible();
+
+  await choose("Keyboard", "В архив");
+  await expect(row("Keyboard")).toHaveAttribute("data-status", "archived");
+  await expect(page.locator(".client-sidebar :focus, aside :focus")).toHaveCount(1);
+  await page.locator(".client-archived summary").click();
+  await choose("Keyboard", "Восстановить");
+  await expect(row("Keyboard")).not.toHaveAttribute("data-status", "archived");
+
+  await choose("Keyboard", "Удалить…");
+  await expect(items.last()).toHaveText("Удалить навсегда?");
+  await expect(items.last()).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(row("Keyboard")).toHaveCount(0);
+  // The focus moves to the nearest session or to "+", never to the page itself.
+  expect(await page.evaluate(() => document.activeElement !== document.body)).toBe(true);
+  await expect(page.locator("aside :focus")).toHaveCount(1);
+
+  // The right click still opens the same menu.
+  await row("Second").click({ button: "right" });
+  await expect(menu).toBeVisible();
+  await page.keyboard.press("Escape");
 });
 
 test("without the catalog the installed tools work; without the daemon the last state stays", async ({ page }) => {
@@ -202,7 +309,7 @@ test("without the catalog the installed tools work; without the daemon the last 
   await expect(card(page, "broken").locator(".extension-confirm")).toContainText("включены в проектах");
   await page.getByRole("button", { name: "Удалить пакет" }).click();
   await expect(page.locator(".extension-card")).toHaveCount(1);
-  await page.getByRole("button", { name: "Close settings" }).click();
+  await page.getByRole("button", { name: "Закрыть настройки" }).click();
 
   await page.locator(".client-session-button", { hasText: "Second" }).click();
   writeFileSync(join(root, "offline.py"), "z = 1  # FIXME\n");

@@ -120,7 +120,7 @@ _APP = Path(__file__).resolve().parents[2]
 _REPO = _APP.parent
 _PACK = _APP / "pack"
 _CLIENT = _APP / "src" / "presentation" / "client"
-_VERSION = "0.2.22"
+_VERSION = "0.2.23"
 _WHEEL = f"aconsole-{_VERSION}-py3-none-any.whl"
 _PACKAGES = (
     "application",
@@ -674,7 +674,7 @@ while IFS= read -r line; do printf "PTY reply: %s\\n" "$line"; done
         )
         assert completed.returncode == 0, (completed.stdout, completed.stderr)
         result = msgspec.json.decode(completed.stdout.encode(), type=_BrowserResult)
-        assert result.connection == "Ready", result
+        assert result.connection == "Готово", result
         assert result.sessions == 1, result
         assert result.panels == ["terminal", "plan", "diff", "concepts", "tokens", "index", "web"]
         assert result.errors == [], result
@@ -741,9 +741,9 @@ const { chromium } = require(process.env.PLAYWRIGHT_PATH);
   await page.goto(process.env.SMOKE_URL);
   await page.waitForSelector('[data-role="connection"][data-state="ready"]', { timeout: 10000 });
   const screenshots = process.env.SMOKE_SCREENSHOTS;
-  const folder = page.getByLabel("Project folder");
+  const folder = page.getByRole("textbox", { name: "Папка проекта" });
   await folder.fill("not-an-absolute-path");
-  await page.getByRole("button", { name: "Open project", exact: true }).click();
+  await page.getByRole("button", { name: "Открыть проект", exact: true }).click();
   await page.getByRole("alert").filter({ hasText: "existing absolute path" }).waitFor();
   await folder.fill(process.env.SMOKE_PROJECT);
   if (screenshots) {
@@ -752,14 +752,14 @@ const { chromium } = require(process.env.PLAYWRIGHT_PATH);
     await page.screenshot({ path: screenshots + "/setup-project-narrow.png" });
     await page.setViewportSize({ width: 1280, height: 800 });
   }
-  await page.getByRole("button", { name: "Open project", exact: true }).click();
+  await page.getByRole("button", { name: "Открыть проект", exact: true }).click();
   const installed = page.getByRole("button", { name: "Codex", exact: true });
   await page.getByRole("button", { name: "Gemini CLI", exact: true }).waitFor();
   await page.waitForSelector('[data-role="connection"][data-state="ready"]');
   if (screenshots) await page.screenshot({ path: screenshots + "/setup-profile.png" });
   // Choosing the profile reloads the page; the old one must not answer the next steps.
   await Promise.all([page.waitForEvent("load"), installed.click()]);
-  await page.getByRole("button", { name: "New session", exact: true }).first().waitFor();
+  await page.getByRole("button", { name: "Новая сессия", exact: true }).first().waitFor();
   await page.waitForSelector('[data-role="connection"][data-state="ready"]');
   const project = await page.evaluate(async () => {
     const response = await fetch("/bootstrap");
@@ -782,11 +782,11 @@ const { chromium } = require(process.env.PLAYWRIGHT_PATH);
     throw new Error("authenticated connection to a different project was not refused");
   }
   const connectionText = await page.locator('[data-role="connection"]').textContent();
-  const connection = connectionText.replace("Connection: ", "");
+  const connection = connectionText.replace("Связь: ", "");
   await page.locator(".project-add").click();
-  await page.getByLabel("Session title").fill("Smoke session");
+  await page.getByLabel("Название сессии").fill("Smoke session");
   if (screenshots) await page.screenshot({ path: screenshots + "/new-session.png" });
-  await page.getByRole("button", { name: "Create session", exact: true }).click();
+  await page.getByRole("button", { name: "Создать сессию", exact: true }).click();
   await page.getByRole("button", { name: "Smoke session", exact: true }).waitFor();
   await page.reload();
   await page.getByRole("button", { name: "Smoke session", exact: true }).waitFor();
@@ -799,8 +799,8 @@ const { chromium } = require(process.env.PLAYWRIGHT_PATH);
   if (initialTerminalHidden) {
     throw new Error("terminal panel stayed hidden after opening the workspace");
   }
-  const start = page.getByRole("button", { name: "Start agent", exact: true });
-  const stop = page.getByRole("button", { name: "Stop agent", exact: true });
+  const start = page.getByRole("button", { name: "Запустить агента", exact: true });
+  const stop = page.getByRole("button", { name: "Остановить агента", exact: true });
   const limits = page.getByRole("region", { name: "CLI limits" });
   await limits.getByText("No running CLI agents").waitFor();
   const output = (text) => page.locator(".xterm-rows").getByText(text, { exact: false });
@@ -813,7 +813,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_PATH);
   await output("PTY reply: hello agent").waitFor();
   await limits.getByText("76.5% left").waitFor();
   await limits.getByText("60% left").waitFor();
-  const sidebar = page.getByRole("complementary", { name: "Sessions" });
+  const sidebar = page.getByRole("complementary", { name: "Сессии" });
   const card = await sidebar.boundingBox();
   const footer = await limits.boundingBox();
   if (!card || !footer || Math.abs(card.y + card.height - footer.y - footer.height) > 2) {
@@ -1851,7 +1851,7 @@ def _assert_evidence(evidence: Mapping[str, object]) -> None:
     assert installed["version"] == _VERSION
     assert daemon["ready"] is True
     assert daemon["exit_code"] == 0
-    assert browser["connection"] == "Ready"
+    assert browser["connection"] == "Готово"
     assert browser["errors"] == []
     assert _mapping(journey["approval"])["status"] == "approved"
     assert _mapping(journey["gate_blast"])["status"] == "passed"

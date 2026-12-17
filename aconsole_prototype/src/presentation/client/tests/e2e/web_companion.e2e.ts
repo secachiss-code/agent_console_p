@@ -101,7 +101,7 @@ function imitate(folder: string): Server {
 }
 
 async function openPanel(page: Page): Promise<void> {
-  await expect(page.getByText("Ready", { exact: true })).toBeVisible();
+  await expect(page.getByText("Готово", { exact: true })).toBeVisible();
   await page.locator(".client-session-button", { hasText: "Web work" }).click();
   const panel = page.locator(".web-panel");
   if (!await panel.isVisible()) await page.locator('.shell-tab[data-panel="web"]').click();
@@ -122,10 +122,10 @@ test("the companion puts the text into the site and brings the answer back", asy
     // Without the companion the panel says where to take it; this also prepares the folder.
     const first = await plain.newPage();
     await first.goto(daemon.url);
-    await expect(first.getByText("Ready", { exact: true })).toBeVisible();
-    await first.getByRole("button", { name: /New session/ }).first().click();
-    await first.getByRole("textbox", { name: /title/i }).fill("Web work");
-    await first.getByRole("button", { name: /Create/ }).click();
+    await expect(first.getByText("Готово", { exact: true })).toBeVisible();
+    await first.getByRole("button", { name: /Новая сессия/ }).first().click();
+    await first.getByRole("textbox", { name: /Название сессии/ }).fill("Web work");
+    await first.getByRole("button", { name: /Создать сессию/ }).click();
     await openPanel(first);
     await first.getByText("Расширение для вставки и возврата ответа: не подключено").click();
     const companion = await first.getByLabel("Папка расширения").inputValue();
@@ -336,10 +336,10 @@ test("hard sites: a late button, spoilt digits, a lost question and an answer to
   try {
     const first = await plain.newPage();
     await first.goto(daemon.url);
-    await expect(first.getByText("Ready", { exact: true })).toBeVisible();
-    await first.getByRole("button", { name: /New session/ }).first().click();
-    await first.getByRole("textbox", { name: /title/i }).fill("Web work");
-    await first.getByRole("button", { name: /Create/ }).click();
+    await expect(first.getByText("Готово", { exact: true })).toBeVisible();
+    await first.getByRole("button", { name: /Новая сессия/ }).first().click();
+    await first.getByRole("textbox", { name: /Название сессии/ }).fill("Web work");
+    await first.getByRole("button", { name: /Создать сессию/ }).click();
     await openPanel(first);
     await first.getByText("Расширение для вставки и возврата ответа: не подключено").click();
     const companion = await first.getByLabel("Папка расширения").inputValue();

@@ -72,10 +72,10 @@ async function openFolder(page: Page, path: string): Promise<void> {
 }
 
 async function startAgent(page: Page, scope: Locator, title: string): Promise<void> {
-  await scope.getByRole("button", { name: "New session" }).first().click();
-  await scope.getByRole("textbox", { name: /title/i }).fill(title);
-  await scope.getByRole("button", { name: /Create/ }).click();
-  await scope.getByRole("button", { name: "Start agent" }).click();
+  await scope.getByRole("button", { name: "Новая сессия" }).first().click();
+  await scope.getByRole("textbox", { name: /Название сессии/ }).fill(title);
+  await scope.getByRole("button", { name: /Создать сессию/ }).click();
+  await scope.getByRole("button", { name: "Запустить агента" }).click();
   await expect(scope.locator(".xterm-rows")).toContainText("agent ready", { timeout: 15_000 });
 }
 
@@ -111,10 +111,10 @@ test("two projects work side by side and survive a reload", async ({ page }) => 
 
   // One installed tool, two choices.
   for (const name of ["project", "second"]) {
-    await pane(page, name).getByRole("button", { name: "Settings", exact: true }).click();
-    const dialog = page.getByRole("dialog", { name: "Settings" });
+    await pane(page, name).getByRole("button", { name: "Настройки", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Настройки" });
     await expect(dialog.getByRole("heading")).toContainText(name);
-    await dialog.getByRole("button", { name: "Extensions" }).click();
+    await dialog.getByRole("button", { name: "Расширения" }).click();
     const card = dialog.locator('.extension-card[data-extension="marks"]');
     if (name === "project") {
       await card.getByRole("button", { name: /Установить/ }).click();
@@ -127,7 +127,7 @@ test("two projects work side by side and survive a reload", async ({ page }) => 
       await page.screenshot({ path: "test-results/shared-tool.png" });
       await card.getByRole("button", { name: "Отмена" }).click();
     }
-    await dialog.getByRole("button", { name: "Close settings" }).click();
+    await dialog.getByRole("button", { name: "Закрыть настройки" }).click();
   }
   await expect(pane(page, "project").locator('[data-tab="diagnostics"]'))
     .toContainText("Диагностика · 1", { timeout: 15_000 });
@@ -138,11 +138,18 @@ test("two projects work side by side and survive a reload", async ({ page }) => 
     .toHaveAttribute("aria-pressed", "true");
   await expect(pane(page, "second").locator(".xterm-rows")).toContainText("agent ready");
 
-  await page.setViewportSize({ width: 800, height: 850 });
-  await expect(page.locator(".project-pane:visible")).toHaveCount(1);
-  await page.screenshot({ path: "test-results/narrow.png" });
-  await page.setViewportSize({ width: 1500, height: 850 });
-  await expect(page.locator(".project-pane:visible")).toHaveCount(2);
+  // The pair needs 2 × 561 px and the divider of the pane area; narrower, one pane stays.
+  const kept = await page.evaluate(() => document.querySelectorAll(".xterm").length);
+  for (const [width, count] of [[1122, 1], [1123, 2], [800, 1], [1500, 2]] as const) {
+    await page.setViewportSize({ width, height: 850 });
+    await expect(page.locator(".project-pane:visible")).toHaveCount(count);
+    if (width === 800) await page.screenshot({ path: "test-results/narrow.png" });
+  }
+  // Hiding a pane keeps its client: no terminal was built again.
+  expect(await page.evaluate(() => document.querySelectorAll(".xterm").length)).toBe(kept);
+  await expect(pane(page, "second").locator(".xterm-rows")).toContainText("agent ready");
+  await expect(pane(page, "project").locator('.shell-tab[data-panel="index"]'))
+    .toHaveAttribute("aria-pressed", "true");
   expect(errors).toEqual([]);
 });
 

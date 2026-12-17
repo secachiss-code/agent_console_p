@@ -112,7 +112,7 @@ test("installed-shape client loads a snapshot and every work panel", async ({
 
   await page.goto("/");
   await expect(page.locator('[data-role="connection"]')).toHaveText(
-    "Connection: Ready",
+    "Связь: Готово",
   );
   const sessionButtons = page.locator('[data-role="session-list"] button');
   await expect(sessionButtons).toHaveCount(2);

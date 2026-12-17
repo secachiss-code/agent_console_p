@@ -26,13 +26,13 @@ test("starter tools from the release wheel install without a catalog server", as
       daemon.once("exit", (code) => { fail(new Error(`Daemon exited with ${code}: ${output}`)); });
     });
     await page.goto(url);
-    await expect(page.getByText("Ready", { exact: true })).toBeVisible();
-    await page.getByRole("button", { name: /New session/ }).first().click();
-    await page.getByRole("textbox", { name: /title/i }).fill("Analyzer reports");
-    await page.getByRole("button", { name: /Create/ }).click();
+    await expect(page.getByText("Готово", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: /Новая сессия/ }).first().click();
+    await page.getByRole("textbox", { name: /Название сессии/ }).fill("Analyzer reports");
+    await page.getByRole("button", { name: /Создать сессию/ }).click();
     await page.locator(".client-session-button", { hasText: "Analyzer reports" }).click();
-    await page.getByRole("button", { name: "Settings", exact: true }).click();
-    await page.getByRole("button", { name: "Extensions" }).click();
+    await page.getByRole("button", { name: "Настройки", exact: true }).click();
+    await page.getByRole("button", { name: "Расширения" }).click();
     await expect(page.getByText(/доступны для установки без сети/)).toBeVisible();
     const cards = page.locator(".extension-card");
     await expect(cards).toHaveCount(5);
@@ -50,7 +50,7 @@ test("starter tools from the release wheel install without a catalog server", as
     const profile = page.getByRole("group", { name: "Профилирование сценария", exact: true });
     await profile.getByRole("textbox", { name: /Файл сценария/ }).fill("bench.py");
     await profile.getByRole("checkbox").check();
-    await page.getByRole("button", { name: "Close settings" }).click();
+    await page.getByRole("button", { name: "Закрыть настройки" }).click();
     await page.locator('.shell-tab[data-panel="index"]').click();
     await page.locator('[data-tab="diagnostics"]').click();
     const output = page.locator(".diagnostics-list");

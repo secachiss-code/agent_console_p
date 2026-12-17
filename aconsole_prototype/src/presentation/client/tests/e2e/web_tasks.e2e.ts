@@ -17,10 +17,10 @@ test("without the companion a conversation works through the clipboard", async (
     const { url } = daemon;
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     await page.goto(url);
-    await expect(page.getByText("Ready", { exact: true })).toBeVisible();
-    await page.getByRole("button", { name: /New session/ }).first().click();
-    await page.getByRole("textbox", { name: /title/i }).fill("Web work");
-    await page.getByRole("button", { name: /Create/ }).click();
+    await expect(page.getByText("Готово", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: /Новая сессия/ }).first().click();
+    await page.getByRole("textbox", { name: /Название сессии/ }).fill("Web work");
+    await page.getByRole("button", { name: /Создать сессию/ }).click();
     await page.locator(".client-session-button", { hasText: "Web work" }).click();
     const tab = page.locator('.shell-tab[data-panel="web"]');
     await tab.click();
@@ -37,7 +37,7 @@ test("without the companion a conversation works through the clipboard", async (
 
     // What was typed survives a reload before it is sent.
     await page.reload();
-    await expect(page.getByText("Ready", { exact: true })).toBeVisible();
+    await expect(page.getByText("Готово", { exact: true })).toBeVisible();
     if (!await panel.isVisible()) await tab.click();
     await expect(question).toHaveValue("Сравнить очереди");
     await expect(panel.getByLabel("Сайт", { exact: true })).toHaveValue("perplexity");

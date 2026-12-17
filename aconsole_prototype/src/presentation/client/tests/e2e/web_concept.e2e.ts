@@ -1,6 +1,6 @@
 /** A web model works on a concept through the real companion; a person applies its change. */
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:https";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -30,7 +30,9 @@ const MODEL = `<!doctype html><main><rich-textarea>
     history.pushState({}, "", "/app/dialog" + sent);
     const answer = document.createElement("message-content");
     answer.style.display = "block";
-    answer.innerHTML = asked.includes("работа над концепцией")
+    answer.innerHTML = asked.includes("Составь план") && asked.includes("работа над концепцией")
+      ? '<p>План готов.</p><pre><code class="language-aconsole">{"tool": "plan_draft", "title": "Кэш", "nodes": [{"key": "a", "title": "Слой кэша", "paths": ["app.py"]}]}</code></pre>'
+      : asked.includes("работа над концепцией")
       ? '<p>Добавлю раздел.</p><pre><code class="language-aconsole">{"tool": "concept_section", "heading": "Риски", "markdown": "Устаревание кэша."}</code></pre>'
       : asked.includes("Результаты инструментов") ? "<p>Готово: раздел добавлен.</p>" : "<p>?</p>";
     log.append(answer);
@@ -48,11 +50,11 @@ function imitate(folder: string): Server {
 }
 
 async function session(page: Page, create: boolean): Promise<void> {
-  await expect(page.getByText("Ready", { exact: true })).toBeVisible();
+  await expect(page.getByText("Готово", { exact: true })).toBeVisible();
   if (create) {
-    await page.getByRole("button", { name: /New session/ }).first().click();
-    await page.getByRole("textbox", { name: /title/i }).fill("Concept work");
-    await page.getByRole("button", { name: /Create/ }).click();
+    await page.getByRole("button", { name: /Новая сессия/ }).first().click();
+    await page.getByRole("textbox", { name: /Название сессии/ }).fill("Concept work");
+    await page.getByRole("button", { name: /Создать сессию/ }).click();
   }
   await page.locator(".client-session-button", { hasText: "Concept work" }).click();
 }
@@ -147,6 +149,81 @@ test("a web model reads the concept, a person applies its change, the model hear
     await expect(panel.getByLabel("Ревизия")).toHaveValue("5");
     await expect(panel.locator(".concept-doc")).toContainText("Устаревание кэша.");
     if (process.env["ACONSOLE_SHOTS"]) await page.screenshot({ path: `${process.env["ACONSOLE_SHOTS"]}/concept.png` });
+  } finally {
+    await context?.close();
+    await plain.close();
+    sites.closeAllConnections();
+    sites.close();
+    await daemon.stop();
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+test("a plan draft of a concept opens the plan of its own project when two are side by side", async () => {
+  test.setTimeout(180_000);
+  const folder = mkdtempSync(join(tmpdir(), "aconsole-concept-plan-"));
+  const second = join(folder, "second");
+  mkdirSync(second);
+  writeFileSync(join(second, "app.py"), "y = 2\n");
+  const sites = imitate(folder);
+  const port = await new Promise<number>((ready) => {
+    sites.listen(0, "127.0.0.1", () => { ready((sites.address() as AddressInfo).port); });
+  });
+  const daemon = await startDaemon(folder, "/bin/true");
+  const plain = await chromium.launch();
+  let context;
+  try {
+    const first = await plain.newPage();
+    await first.goto(daemon.url);
+    await session(first, true);
+    await first.locator('.shell-tab[data-panel="web"]').click();
+    await first.getByText("Расширение для вставки и возврата ответа: не подключено").click();
+    const companion = await first.getByLabel("Папка расширения").inputValue();
+    await plain.close();
+
+    context = await chromium.launchPersistentContext(join(folder, "profile"), {
+      channel: "chromium", viewport: { width: 1500, height: 850 },
+      args: [`--disable-extensions-except=${companion}`, `--load-extension=${companion}`,
+        `--host-resolver-rules=MAP * 127.0.0.1:${port}, EXCLUDE 127.0.0.1`, "--ignore-certificate-errors"],
+    });
+    const page = await context.newPage();
+    await page.goto(daemon.url);
+    await session(page, false);
+    await page.locator(".project-open:visible").first().click();
+    const menu = page.locator(".project-menu:visible");
+    await menu.getByRole("textbox", { name: "Папка проекта" }).fill(second);
+    await menu.getByRole("button", { name: "Открыть", exact: true }).click();
+    const left = page.getByRole("region", { name: "Проект project" });
+    const right = page.getByRole("region", { name: "Проект second" });
+    await expect(right).toBeVisible();
+    await right.getByRole("button", { name: "Новая сессия" }).first().click();
+    await right.getByRole("textbox", { name: /Название сессии/ }).fill("Other work");
+    await right.getByRole("button", { name: /Создать сессию/ }).click();
+    await right.locator('.shell-tab[data-panel="index"]').click();
+    await page.locator(".project-pane:visible .project-other")
+      .getByRole("button", { name: /Перейти/ }).click();
+    await expect(left).toBeVisible();
+    await page.locator(".project-side:visible").click();
+    for (const pane of [left, right]) await expect(pane).toBeVisible();
+    const rightTab = await right.locator('.shell-tab[aria-pressed="true"]').getAttribute("data-panel");
+
+    await left.locator('.shell-tab[data-panel="concepts"]').click();
+    const panel = left.locator(".concept-work");
+    await panel.getByRole("button", { name: "+ Новая концепция" }).click();
+    await panel.getByLabel("Название").fill("Кэш ответов");
+    await panel.getByLabel("Текст концепции").fill("## Цель\n\nОтвечать быстрее.");
+    await panel.getByRole("button", { name: "Сохранить" }).click();
+    await panel.getByLabel("Сайт", { exact: true }).selectOption("gemini");
+    await panel.getByLabel("Задача для модели").fill("Составь план");
+    await panel.getByLabel("Задача для модели").press("Enter");
+    const call = panel.locator(".concept-call");
+    await expect(call).toContainText("ждёт решения", { timeout: 40_000 });
+    await call.getByRole("button", { name: "Применить" }).click();
+    await call.getByRole("button", { name: "Открыть черновик" }).click();
+
+    await expect(left.locator('.shell-tab[data-panel="plan"]')).toHaveAttribute("aria-pressed", "true");
+    await expect(right.locator(`.shell-tab[data-panel="${rightTab}"]`)).toHaveAttribute("aria-pressed", "true");
+    await expect(right.locator('.shell-tab[data-panel="plan"]')).not.toHaveAttribute("aria-pressed", "true");
   } finally {
     await context?.close();
     await plain.close();
