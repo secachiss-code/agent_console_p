@@ -8,7 +8,7 @@ class ICommandHandler(Protocol):
 
 
 class IQueryHandler(Protocol):
-    def query(self, query_name: str, payload: str) -> str: ...
+    def query(self, _query_name: str, payload: str) -> str: ...
 
 
 class IExecutionOrchestrator(Protocol):

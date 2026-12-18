@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import final
 
 import pytest
-from extension_rig import (  # pyright: ignore[reportImplicitRelativeImport]
+from tests.unit.infrastructure.extension_rig import (
     CatalogRig,
     accepts,
     encode,

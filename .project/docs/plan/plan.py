@@ -8,7 +8,7 @@ from graphlib import TopologicalSorter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-FIELDS = "id gate depends path title code complexity minutes fixture action expected".split()
+FIELDS = ["id", "gate", "depends", "path", "title", "code", "complexity", "minutes", "fixture", "action", "expected"]
 STATES = {
     "implementing": ("pending", "failed"),
     "implemented": ("implementing",),
@@ -120,7 +120,7 @@ def render(cards, graph, order, states, records):
     references = json.loads((ROOT / "reference-map.json").read_text(encoding="utf-8"))
     anchors = {
         heading.lower().replace(" ", "-")
-        for heading in re.findall(r"^## (.+)$", reference_path.read_text(encoding="utf-8"), re.M)
+        for heading in re.findall(r"^## (.+)$", reference_path.read_text(encoding="utf-8"), re.MULTILINE)
     }
     require(all(key.upper() in cards and anchor in anchors for key, anchor in references.items()),
             "Invalid implementation reference")

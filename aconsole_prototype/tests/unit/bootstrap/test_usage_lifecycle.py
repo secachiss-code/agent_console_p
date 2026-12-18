@@ -9,7 +9,7 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 
 import pytest
-from workspace_rig import WorkspaceRig  # pyright: ignore[reportImplicitRelativeImport]
+from tests.unit.bootstrap.workspace_rig import WorkspaceRig
 
 from core.tools.json_text_parser import JsonValue
 from infrastructure.agents.usage_log_dto import UsageLogKind, UsageSource

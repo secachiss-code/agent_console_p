@@ -9,7 +9,7 @@ from contextlib import closing
 from pathlib import Path
 
 import pytest
-from workspace_rig import (  # pyright: ignore[reportImplicitRelativeImport]
+from tests.unit.bootstrap.workspace_rig import (
     WorkspaceRig,
     rows_of,
     tokens,

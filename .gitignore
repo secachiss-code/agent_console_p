@@ -55,6 +55,7 @@ yarn-debug.log*
 pnpm-debug.log*
 *.tmp
 *.temp
+.project/_temp/
 .DS_Store
 Thumbs.db
 
@@ -70,6 +71,7 @@ Thumbs.db
 !data/projects/
 !data/projects/.gitkeep
 data/settings.db*
+data/.aconsole-daemon.lock
 data/projects/*/
 # Installed analyzer packages, the external TUF catalog cache and the worker.
 data/extensions/

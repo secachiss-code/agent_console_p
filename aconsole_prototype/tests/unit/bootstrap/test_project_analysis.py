@@ -11,7 +11,7 @@ from typing import final
 
 import msgspec
 import pytest
-from workspace_rig import WorkspaceRig  # pyright: ignore[reportImplicitRelativeImport]
+from tests.unit.bootstrap.workspace_rig import WorkspaceRig
 
 from application.interfaces.outbound.extension_store_protocol import ProjectCheck
 from application.use_cases.read_project_state import ReadProjectState

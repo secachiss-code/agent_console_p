@@ -6,7 +6,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from extension_rig import MARKS, package  # pyright: ignore[reportImplicitRelativeImport]
+from tests.unit.infrastructure.extension_rig import MARKS, package
 
 from application.interfaces.outbound.extension_runner_protocol import RunJob, RunOutcome
 from domain.analysis.analysis_dto import CheckSpec, EnabledCheck, FileRecord

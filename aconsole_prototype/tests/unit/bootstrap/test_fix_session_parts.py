@@ -62,8 +62,8 @@ def test_opencode_models_are_read_from_its_listing() -> None:
 
 
 def test_opencode_config_keeps_every_model_and_the_permissions() -> None:
-    cache = {"provider": {"p": {"models": {"a": {"options": {"ttl": "1h"}}}}}}
-    other = {"provider": {"p": {"models": {"b": {"options": {"ttl": "5m"}}}}}}
+    cache: dict[str, object] = {"provider": {"p": {"models": {"a": {"options": {"ttl": "1h"}}}}}}
+    other: dict[str, object] = {"provider": {"p": {"models": {"b": {"options": {"ttl": "5m"}}}}}}
     merged = merge(cache, other)
     assert merged == {"provider": {"p": {"models": {"a": {"options": {"ttl": "1h"}},
                                                      "b": {"options": {"ttl": "5m"}}}}}}

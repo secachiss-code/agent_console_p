@@ -11,6 +11,6 @@
     "**/node_modules",
     "**/__pycache__"
   ],
-  "extraPaths": ["aconsole_prototype/src", "aconsole_prototype/scripts"],
+  "extraPaths": ["aconsole_prototype", "aconsole_prototype/src", "aconsole_prototype/scripts"],
   "stubPath": "aconsole_prototype/typings"
 }

@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import cast
 
 import pytest
-from workspace_rig import WorkspaceRig  # pyright: ignore[reportImplicitRelativeImport]
+from tests.unit.bootstrap.workspace_rig import WorkspaceRig
 
 from bootstrap.project_access import ProjectAccess
 from core.tools.json_text_parser import JsonValue

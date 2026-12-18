@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import cast
 
 import pytest
-from workspace_rig import WorkspaceRig  # pyright: ignore[reportImplicitRelativeImport]
+from tests.unit.bootstrap.workspace_rig import WorkspaceRig
 
 from application.interfaces.outbound.extension_store_protocol import ProjectCheck
 from contracts.project_state_dto import FindingsQuery, ProjectStatus, RunsQuery

@@ -9,7 +9,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
-from index_rig import IndexRig  # pyright: ignore[reportImplicitRelativeImport]
+from tests.acceptance.g7.index_rig import IndexRig
 
 from domain.analysis.analysis_enums import FileState
 from infrastructure.index import index_publication, parse_pool

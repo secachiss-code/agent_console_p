@@ -11,7 +11,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TypeGuard
@@ -59,7 +59,7 @@ def opencode_config(extra: dict[str, object]) -> str:
     return json.dumps(merge(extra, _PERMISSION))
 
 
-def merge(base: dict[str, object], extra: dict[str, object]) -> dict[str, object]:
+def merge(base: Mapping[str, object], extra: Mapping[str, object]) -> dict[str, object]:
     """``extra`` over ``base``; nested objects are merged, not replaced."""
     found = dict(base)
     for key, value in extra.items():
