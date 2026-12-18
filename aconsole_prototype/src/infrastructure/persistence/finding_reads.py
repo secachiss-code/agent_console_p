@@ -53,7 +53,9 @@ def read_findings(
     if not chosen.appeared:
         items = _part(connection, condition, values, after, limit)
         return FindingsList(version, total, _marked(connection, base, items))
-    found = [] if base is None else appeared(connection, base, condition, values)
+    # The marked list carries the check of a finding in its own row.
+    own = condition.replace("target.extension_id", "f.extension_id")
+    found = [] if base is None else appeared(connection, base, own, values)
     start = 0 if after is None else next(
         (index for index, (ident, _) in enumerate(found, 1) if ident == after), len(found))
     marks = dict(found[start:start + limit])
@@ -82,6 +84,9 @@ def _condition(chosen: FindingsFilter) -> tuple[str, dict[str, object]]:
         if value:
             parts.append(f"f.{name} = :{name}")
             values[name] = value
+    if chosen.extension:
+        parts.append("target.extension_id = :extension")
+        values["extension"] = chosen.extension
     return " AND ".join(parts), values
 
 

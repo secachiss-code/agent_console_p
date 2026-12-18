@@ -64,6 +64,7 @@ class FindingsFilter:
     rule: str = ""
     severity: str = ""
     appeared: bool = False
+    extension: str = ""
     """Only findings that are new or worse for the asking session."""
 
 

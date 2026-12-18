@@ -54,9 +54,9 @@ class ReadProjectState:
         known, after = _position(query.cursor)
         part = await self._source.findings(session_id, FindingsFilter(
             query.path.removeprefix("./").rstrip("/"), query.rule, query.severity,
-            query.since_start), after=after, limit=query.limit + 1)
-        mark = _mark(part.facts.revision, part.version, repr((
-            session_id, query.path, query.rule, query.severity, query.since_start)))
+            query.since_start, query.extension), after=after, limit=query.limit + 1)
+        mark = _mark(part.facts.revision, part.version, repr((session_id, query.path, query.rule,
+                     query.severity, query.since_start, query.extension)))
         if query.cursor and known != mark:
             raise _stale()
         items = tuple(_item(found, detail) for found in part.items[:query.limit])

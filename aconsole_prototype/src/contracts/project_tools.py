@@ -42,7 +42,8 @@ TOOLS: tuple[ProjectTool, ...] = (
         StatusQuery),
     ProjectTool("project_findings", (
         "Current findings of the enabled analyzers. Filter by path (file or folder), rule, "
-        + "severity (error, warning, info) or since_start. At most 100 per page; pass "
+        + "severity (error, warning, info), extension (such as ruff) or since_start. At most "
+        + "100 per page; pass "
         + "next_cursor as cursor to continue. detail: compact (8 KiB, short messages) or full "
         + "(32 KiB); a truncated answer has more with detail full." + _ETAG), FindingsQuery),
     ProjectTool("project_check_runs", (

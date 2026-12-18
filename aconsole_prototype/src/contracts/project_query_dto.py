@@ -14,6 +14,8 @@ class FindingsQuery(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fi
     """A file, or a folder with everything below it."""
     rule: str = ""
     severity: str = ""
+    extension: str = ""
+    """Only findings of this extension, such as ``ruff``."""
     since_start: bool = False
     limit: int = 20
     cursor: str = ""

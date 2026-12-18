@@ -9,6 +9,7 @@ export interface AnalysisFindingsParams {
   readonly path?: string;
   readonly rule?: string;
   readonly severity?: string;
+  readonly extension?: string;
   readonly since_start?: boolean;
   readonly limit?: number;
   readonly cursor?: string;

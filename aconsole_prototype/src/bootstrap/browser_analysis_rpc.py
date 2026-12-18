@@ -37,7 +37,8 @@ class AnalysisRpc:
             raise _invalid("Invalid findings request.")
         analysis = await self._open(principal, raw.session_id)
         return await analysis.read.findings(raw.session_id, state.FindingsQuery(
-            path=raw.path, rule=raw.rule, severity=raw.severity, since_start=raw.since_start,
+            path=raw.path, rule=raw.rule, severity=raw.severity, extension=raw.extension,
+            since_start=raw.since_start,
             limit=raw.limit, cursor=raw.cursor))
 
     async def runs(self, principal: Principal, raw: object) -> state.RunsPage:

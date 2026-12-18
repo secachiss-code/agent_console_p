@@ -16,6 +16,7 @@ class AnalysisFindingsParams(
     path: str = ""
     rule: str = ""
     severity: str = ""
+    extension: str = ""
     since_start: bool = False
     limit: int = 20
     cursor: str = ""
