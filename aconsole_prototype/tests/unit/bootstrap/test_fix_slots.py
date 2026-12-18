@@ -11,11 +11,11 @@ import pytest
 from bootstrap import fix_checks
 from bootstrap.extension_services import ExtensionServices
 from bootstrap.finding_fixes import FindingFixes
+from bootstrap.fix_model_slots import FixModelSlots
 from bootstrap.fix_slots import FixSlots
 from bootstrap.fix_steps import FixSteps
 from bootstrap.project_analysis import ProjectAnalysis
 from contracts.finding_fix_dto import FixItem, FixTarget
-from contracts.fix_batch_dto import FixBatch
 from infrastructure.persistence.fix_event_log import FixEventLog
 
 pytestmark = pytest.mark.thread_unsafe
@@ -28,16 +28,12 @@ def _item(name: str, path: str, batch: str = "b") -> FixItem:
                    attempt_id=f"{name}_1")
 
 
-def _batch(parallel: int, name: str = "b") -> FixBatch:
-    return FixBatch(batch_id=name, title="t", created_at_ms=1, method="model", parallel=parallel)
-
-
-def test_a_batch_runs_as_many_as_it_asks_and_never_one_file_twice() -> None:
+def test_more_fixes_run_than_agents_but_never_one_file_twice() -> None:
     async def body() -> None:
         slots = FixSlots()
         queued = [_item("a", "x.py"), _item("b", "x.py"), _item("c", "y.py"), _item("d", "z.py"),
                   _item("e", "w.py")]
-        picked = slots.pick(queued, {"b": _batch(3)})
+        picked = slots.pick(queued, 3)
         assert [(item.fix_id, slot) for item, slot in picked] == [("a", 0), ("c", 1), ("d", 2)]
         done = asyncio.Event()
 
@@ -47,22 +43,41 @@ def test_a_batch_runs_as_many_as_it_asks_and_never_one_file_twice() -> None:
 
         for item, slot in picked:
             slots.hold(item, slot, asyncio.create_task(wait(item)))
-        assert slots.pick(queued[1:], {"b": _batch(3)}) == []
+        assert slots.pick(queued[1:], 3) == []
         slots.free("a")
-        again = slots.pick([queued[1], queued[4]], {"b": _batch(3)})
+        again = slots.pick([queued[1], queued[4]], 3)
         assert [(item.fix_id, slot) for item, slot in again] == [("b", 0)]
         assert len(slots.of_batch("b")) == 2 and slots.of_batch("other") == []
         done.set()
-        await asyncio.gather(*slots.tasks.values())
+        _ = await asyncio.gather(*slots.tasks.values())
 
     asyncio.run(body())
 
 
-def test_one_at_a_time_when_the_batch_is_old_or_says_so() -> None:
-    slots = FixSlots()
-    queued = [_item("a", "x.py", "old"), _item("b", "y.py", "old")]
-    assert len(slots.pick(queued, {})) == 1
-    assert len(slots.pick(queued, {"old": _batch(1, "old")})) == 1
+def test_agents_wait_for_a_slot_and_a_grown_limit_applies() -> None:
+    async def body() -> None:
+        limit = [1]
+        models = FixModelSlots(lambda: limit[0])
+        seen: list[int] = []
+        most = [0]
+
+        async def agent() -> None:
+            async with models.slot() as number:
+                seen.append(number)
+                most[0] = max(most[0], models.busy)
+                await asyncio.sleep(0.05)
+
+        first = asyncio.gather(agent(), agent())
+        await asyncio.sleep(0.01)
+        assert models.busy == 1
+        await first
+        assert most[0] == 1 and seen == [0, 0]
+        limit[0] = 3
+        most[0] = 0
+        await asyncio.gather(agent(), agent(), agent())
+        assert most[0] == 3
+
+    asyncio.run(body())
 
 
 def test_the_activity_of_each_attempt_is_its_own(tmp_path: Path) -> None:
@@ -107,16 +122,16 @@ def test_the_queue_runs_a_batch_in_parallel(tmp_path: Path,
     async def body() -> None:
         fixes = FindingFixes(tmp_path, cast(ProjectAnalysis, object()),
                              cast(ExtensionServices, object()), tmp_path / "fixes",
-                             lambda: None, lambda _: None)
+                             lambda: None, lambda _: None, model_limit=lambda: 3)
         worker = _Worker(fixes.steps)
         fixes._worker = worker  # pyright: ignore[reportAttributeAccessIssue, reportPrivateUsage]
         targets = tuple(_item(f"f{index}", f"m{index}.py").target for index in range(6))
-        batch, added, _ = fixes.add(targets, "model", "", "", parallel=3)
+        batch, added, _ = fixes.add(targets, "model", "", "")
         assert added == 6
         async with asyncio.timeout(10):
             while any(item.state in ("queued", "running") for item in fixes.batch_items(batch)):
                 await asyncio.sleep(0.01)
-        assert worker.most == 3 and worker.slots == {0, 1, 2}
+        assert worker.most == 6 and worker.slots == set(range(6))  # 3 agents + 4 beside
         await fixes.close()
 
     asyncio.run(body())

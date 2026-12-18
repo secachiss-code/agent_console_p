@@ -20,6 +20,7 @@ from bootstrap.usage_collector import UsageCollector
 from infrastructure.agents.approval_hook_launch import agent_kind
 from infrastructure.index.project_indexer import ProjectIndexer
 from infrastructure.persistence.browser_setup_store import list_projects
+from infrastructure.persistence.fix_settings_store import model_parallel
 from infrastructure.persistence.project_db_registry import ProjectResources
 from infrastructure.persistence.project_registry_store import ProjectRegistryStore
 from infrastructure.persistence.project_state_location import saved_state_path
@@ -80,7 +81,8 @@ class WorkspaceServices:
 
             self._fixes = analysis, FindingFixes(
                 self.root(), analysis, self._extensions, folder, self._fix_notify, self._agent,
-                FixLaunches(economy), lambda: FixUsage(self.usage(resources), resources))
+                FixLaunches(economy), lambda: FixUsage(self.usage(resources), resources),
+                lambda: model_parallel(self._settings.connection))
         return self._fixes[1]
 
     def _agent(self, profile: str) -> Agent | None:

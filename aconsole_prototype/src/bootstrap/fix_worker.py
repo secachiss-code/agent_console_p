@@ -22,6 +22,7 @@ from bootstrap.extension_services import ExtensionServices
 from bootstrap.fix_agent_dto import Agent
 from bootstrap.fix_apply import FixApply
 from bootstrap.fix_launch import FixLaunches, usage_session
+from bootstrap.fix_model_slots import FixModelSlots
 from bootstrap.fix_prompt import build_prompt, module_section, project_section
 from bootstrap.fix_steps import FixSteps
 from bootstrap.fix_usage import FixUsage, collect
@@ -42,8 +43,10 @@ class FixWorker:
         self, root: Path, analysis: ProjectAnalysis, extensions: ExtensionServices,
         steps: FixSteps, apply: FixApply, launches: FixLaunches,
         usage: Callable[[], FixUsage | None], settled: Callable[[], Awaitable[None]],
+        models: FixModelSlots | None = None,
     ) -> None:
-        """``settled`` runs each time the checks caught up with the files."""
+        """``settled`` runs each time the checks caught up with the files; ``models`` hands
+        out the agents that may work at once."""
         self._root = root
         self._analysis = analysis
         self._extensions = extensions
@@ -52,9 +55,10 @@ class FixWorker:
         self._launches = launches
         self._usage = usage
         self._settled = settled
+        self._models = models or FixModelSlots(lambda: 1)
 
     async def run(self, item: FixItem, agent: Agent | None, slot: int = 0) -> FixItem:
-        """``slot`` names the batch's copy folder this run may use alone."""
+        """``slot`` names the copy folder of the safe fix; the agent gets a slot of its own."""
         steps = self.steps
         steps.begin(item.attempt_id)
         item = steps.step(item, "check", "Жду свежую проверку")
@@ -77,7 +81,10 @@ class FixWorker:
             return steps.end(item, "failed", "Анализатор не исправляет сам; выберите агента")
         if agent is None:
             return steps.end(item, "failed", "Безопасного исправления нет; выберите CLI")
-        return await self._model(item, check, agent, line, slot)
+        if self._models.busy >= self._models.limit:
+            item = steps.step(item, "wait", f"Ждёт свободного агента: заняты {self._models.busy}")
+        async with self._models.slot() as agent_slot:
+            return await self._model(item, check, agent, line, agent_slot)
 
     async def _safe(self, item: FixItem, check: EnabledCheck, slot: int) -> FixItem:
         """The ended item, or the running one when a model should try."""
@@ -85,7 +92,7 @@ class FixWorker:
         inputs = [path for path in self._analysis.queue.files
                   if matches(path, check.spec.inputs)]
         copy = await asyncio.to_thread(WorkCopy, self._root, [item.target.path, *inputs],
-                                       self._folder(item, slot))
+                                       self._folder(item, f"a{slot}"))
         try:
             outcome = await checks.safe_fix(self._extensions, self._root, copy, check,
                                             item.target.rule, item.target.path)
@@ -107,7 +114,7 @@ class FixWorker:
         steps = self.steps
         item = steps.step(msgspec.structs.replace(item, tried=(*item.tried, "model")), "copy")
         files = list(self._analysis.queue.files)
-        copy = await asyncio.to_thread(WorkCopy, self._root, files, self._folder(item, slot))
+        copy = await asyncio.to_thread(WorkCopy, self._root, files, self._folder(item, f"m{slot}"))
         launch, policy, token = await self._launches.prepare(
             item.batch_id, item.profile_id, agent.executable, item.model)
         try:
@@ -164,7 +171,7 @@ class FixWorker:
         return item
 
     @staticmethod
-    def _folder(item: FixItem, slot: int) -> Path:
+    def _folder(item: FixItem, slot: str) -> Path:
         """One stable copy folder per slot of a batch; each attempt empties it first."""
         return Path(tempfile.gettempdir()) / f"aconsole-fix-{item.batch_id or item.fix_id}-{slot}"
 

@@ -23,8 +23,9 @@ from bootstrap.fix_agent_dto import Agent
 from bootstrap.fix_apply import FixApply
 from bootstrap.fix_batch_views import OPEN, batch_view
 from bootstrap.fix_launch import FixLaunches
+from bootstrap.fix_model_slots import FixModelSlots
 from bootstrap.fix_queue_commands import FixQueueCommands, ended
-from bootstrap.fix_slots import FixSlots
+from bootstrap.fix_slots import AUTO_EXTRA, FixSlots
 from bootstrap.fix_steps import FixSteps, now_ms
 from bootstrap.fix_usage import FixUsage
 from bootstrap.fix_worker import FixWorker
@@ -44,8 +45,10 @@ class FindingFixes(FixQueueCommands):
         notify: Callable[[], object], agent: Callable[[str], Agent | None],
         launches: FixLaunches | None = None,
         usage: Callable[[], FixUsage | None] = lambda: None,
+        model_limit: Callable[[], int] = lambda: 2,
     ) -> None:
-        """``agent`` finds the CLI of a registered profile."""
+        """``agent`` finds the CLI of a registered profile; ``model_limit`` says how many
+        agents may work at once."""
         super().__init__(FixHistory(folder), FixEventLog(folder))
         self._notify = notify
         self._notice: asyncio.TimerHandle | None = None
@@ -53,9 +56,10 @@ class FindingFixes(FixQueueCommands):
         self._analysis = analysis
         self.steps = FixSteps(self.events, self._show)
         self._apply = FixApply(root, analysis, extensions, self.history, self.steps)
+        self.models = FixModelSlots(model_limit)
         self._worker = FixWorker(root, analysis, extensions, self.steps, self._apply,
                                  launches or FixLaunches(lambda _: None),
-                                 usage, self._settled)
+                                 usage, self._settled, self.models)
         self.paused = False
         self._wake = asyncio.Event()
         self._task: asyncio.Task[None] | None = None
@@ -119,7 +123,7 @@ class FindingFixes(FixQueueCommands):
             self._wake.clear()
             queued = [item for item in self.history.items.values()
                       if item.state == "queued" and self._runnable(item)]
-            for item, slot in self._slots.pick(queued, self.history.batches):
+            for item, slot in self._slots.pick(queued, self.models.limit + AUTO_EXTRA):
                 task = asyncio.create_task(self._run_one(item, slot), name=f"fix-{item.fix_id}")
                 self._slots.hold(item, slot, task)
             if not self._slots:

@@ -89,7 +89,6 @@ export class FixSessionView {
       el(doc, "p", "diag-muted", [BATCH_STATES[view.state] ?? view.state,
         METHOD_WORDS[batch.method] ?? batch.method,
         batch.profile_id ? `${batch.profile_id}${batch.model ? ` · ${batch.model}` : ""}` : "",
-        (batch.parallel ?? 1) > 1 ? `параллельно до ${batch.parallel}` : "",
         POLICY_WORDS[batch.apply ?? ""] ?? "", `начато ${clock(batch.created_at_ms)}`,
         batch.finished_at_ms ? `длилось ${seconds(batch.finished_at_ms - batch.created_at_ms)}` : "",
       ].filter(Boolean).join(" · ")));

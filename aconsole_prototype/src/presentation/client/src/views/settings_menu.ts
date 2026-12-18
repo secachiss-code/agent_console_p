@@ -7,6 +7,7 @@ import { LEVEL_NAMES } from "./approval_panel";
 import { appearanceView } from "./appearance_settings";
 import { CacheSettingsView } from "./cache_settings_view";
 import { ExtensionsView } from "./extensions_view";
+import { fixParallelSetting } from "./fix_parallel_setting";
 
 interface ApprovalSettings {
   enabled: boolean;
@@ -302,7 +303,7 @@ export class SettingsMenu {
     return [this.text("p", "Профиль — CLI-агент, которого AConsole запускает в сессии. " +
       "Профиль выбирается при создании сессии и в её карточке.", "settings-hint"), list,
     ...(free.length > 0 ? [this.text("p", `Найдены на этом компьютере: ${free.join(", ")}.`, "settings-hint")] : []),
-    add];
+    add, fixParallelSetting(this.doc, this.client)];
   }
 
   /** Whether the web model of each concept may read project files. */

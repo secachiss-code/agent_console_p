@@ -14,7 +14,6 @@ from bootstrap.browser_sessions import require_session
 from bootstrap.finding_fixes import FindingFixes
 from bootstrap.fix_apply import POLICIES
 from bootstrap.fix_catalog import FixCatalog
-from bootstrap.fix_slots import MAX_PARALLEL
 from bootstrap.project_analysis import ProjectAnalysis
 from bootstrap.settings_lease import SettingsLease
 from contracts import finding_fix_dto as dto
@@ -51,8 +50,8 @@ class FixRpc:
             raise _invalid("Choose how to fix: auto, model or smart, and how changes apply.")
         if raw.method == "model" and not raw.profile_id:
             raise _invalid("Choose the CLI that makes the fix.")
-        if not (1 <= raw.parallel <= MAX_PARALLEL and 1 <= raw.limit <= MAX_QUEUE):
-            raise _invalid(f"Run 1–{MAX_PARALLEL} fixes at once, at most {MAX_QUEUE} in a batch.")
+        if not 1 <= raw.limit <= MAX_QUEUE:
+            raise _invalid(f"At most {MAX_QUEUE} findings can be queued at once.")
         if raw.profile_id and raw.profile_id not in {
                 item.profile_id for item in self._catalog.profiles().items}:
             raise _invalid("This CLI profile is not registered.")
@@ -72,7 +71,7 @@ class FixRpc:
         batch_id, added, duplicates = fixes.add(
             targets, raw.method, raw.profile_id, raw.model, apply=raw.apply,
             request_id=raw.request_id, title=raw.title, session_id=raw.session_id or "",
-            scope=_scope(raw.choice), parallel=raw.parallel)
+            scope=_scope(raw.choice))
         return msgspec.structs.replace(fixes.view(200), added=added, batch_id=batch_id,
                                        duplicates=duplicates)
 

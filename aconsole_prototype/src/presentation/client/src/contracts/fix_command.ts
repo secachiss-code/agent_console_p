@@ -36,3 +36,7 @@ export interface FixPreviewParams {
   readonly findings?: readonly FixTarget[];
   readonly choice?: FixChoice | null;
 }
+
+export interface FixSettingsParams {
+  readonly model_parallel?: number | null;
+}

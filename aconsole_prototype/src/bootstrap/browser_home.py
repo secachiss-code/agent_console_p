@@ -19,6 +19,7 @@ from bootstrap.browser_cache_rpc import CacheRpc
 from bootstrap.browser_errors import SHUTTING_DOWN, busy
 from bootstrap.browser_extension_rpc import ExtensionRpc
 from bootstrap.browser_fix_rpc import FixRpc
+from bootstrap.browser_fix_settings import FixSettingsRpc
 from bootstrap.browser_gateway import browser_gateway, catchup
 from bootstrap.browser_project_rpc import ProjectRpc
 from bootstrap.browser_projects import BrowserProjects
@@ -94,6 +95,7 @@ class BrowserHome:
         ApprovalRpc(self._approvals).register(router)
         AnalysisRpc(self._projects).register(router)
         FixRpc(self._projects, settings).register(router)
+        FixSettingsRpc(settings).register(router)
         ExtensionRpc(self._extensions, self._projects, settings).register(router)
         concepts = ConceptRpc(self._projects, settings)
         concepts.register(router)

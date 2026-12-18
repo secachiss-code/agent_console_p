@@ -63,6 +63,7 @@ _NEW_METHODS = (
     "fix.batch",
     "fix.events",
     "fix.control",
+    "fix.settings",
     "extension.list",
     "extension.refresh",
     "extension.install",

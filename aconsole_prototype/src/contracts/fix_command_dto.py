@@ -47,3 +47,9 @@ class FixPreviewParams(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown
     session_id: str | None = None
     findings: tuple[FixTarget, ...] = ()
     choice: FixChoice | None = None
+
+
+class FixSettingsParams(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):
+    """Without ``model_parallel`` the settings are only read."""
+
+    model_parallel: int | None = None

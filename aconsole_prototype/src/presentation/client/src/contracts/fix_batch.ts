@@ -16,7 +16,6 @@ export interface FixBatch {
   readonly stopped?: boolean;
   readonly finished_at_ms?: number;
   readonly scope?: string;
-  readonly parallel?: number;
 }
 
 export interface FixTokens {
@@ -99,4 +98,10 @@ export interface FixPreview {
   readonly auto: boolean;
   readonly version: string;
   readonly choice?: FixChoice | null;
+}
+
+export interface FixSettings {
+  readonly model_parallel: number;
+  readonly model_max: number;
+  readonly auto_extra: number;
 }

@@ -96,15 +96,6 @@ export class FixDialog {
     const modelNote = el(doc, "p", "diag-muted");
     modelNote.setAttribute("role", "status");
     modelField.append(model, manual, refresh, modelNote);
-    const parallelField = this.field("Одновременно");
-    const parallel = el(doc, "select");
-    parallel.setAttribute("aria-label", "Сколько исправлений выполнять одновременно");
-    parallel.append(...[1, 2, 3, 4, 6, 8].map((count) => this.option(String(count),
-      count === 1 ? "1 — по очереди" : `до ${count} сразу`)));
-    parallel.value = String(prefs.parallel ?? 3);
-    parallelField.append(parallel, el(doc, "small", "diag-muted",
-      "Каждое — в своей копии проекта и своей сессии CLI. Два исправления одного файла не идут одновременно. " +
-      "Больше одновременных запусков — быстрее, но выше расход лимитов CLI."));
     const applyField = this.field("Применение");
     const apply = el(doc, "select");
     apply.setAttribute("aria-label", "Применение");
@@ -114,7 +105,8 @@ export class FixDialog {
       "Изменение нескольких файлов или удаление файла всегда ждёт решения. Перед записью сверяются хэши файлов."));
     const caching = el(doc, "p", "fix-caching");
     caching.append(doc.createTextNode("Кэширование: по настройкам проекта. Каждое замечание — новая чистая сессия CLI; "),
-      settingsLink(doc, "cache", "Политика кэширования"));
+      settingsLink(doc, "cache", "Политика кэширования"), doc.createTextNode(". Сколько агентов работает сразу — "),
+      settingsLink(doc, "agents", "Настройки → Агенты"), doc.createTextNode("; автоисправления лимитов не тратят."));
     const error = el(doc, "p", "fix-error");
     error.setAttribute("role", "alert");
     const actions = el(doc, "div", "fix-dialog-actions");
@@ -123,8 +115,7 @@ export class FixDialog {
     start.type = "submit";
     start.disabled = true;
     actions.append(cancel, start);
-    form.append(title, scope, preview, methods, tool, modelField, parallelField, applyField, caching,
-      error, actions);
+    form.append(title, scope, preview, methods, tool, modelField, applyField, caching, error, actions);
     this.dialog.replaceChildren(form);
     const method = (): string => (form.querySelector<HTMLInputElement>("input[name=method]:checked")?.value ?? "smart");
     const sync = (): void => {
@@ -149,7 +140,7 @@ export class FixDialog {
     form.addEventListener("submit", (event) => {
       event.preventDefault();
       const chosen = model.value === MANUAL ? manual.value.trim() : model.value;
-      void this.start(method(), profile.value, chosen, apply.value, Number(parallel.value), error, start);
+      void this.start(method(), profile.value, chosen, apply.value, error, start);
     });
     this.dialog.showModal();
     try {
@@ -237,7 +228,7 @@ export class FixDialog {
   }
 
   private async start(method: string, profile: string, model: string, apply: string,
-    parallel: number, error: HTMLElement, start: HTMLButtonElement): Promise<void> {
+    error: HTMLElement, start: HTMLButtonElement): Promise<void> {
     const request = this.request;
     const preview = this.preview;
     if (request === null || preview === null) return;
@@ -250,10 +241,10 @@ export class FixDialog {
         findings: (request.findings ?? []) as unknown as JsonValue, method,
         profile_id: method === "auto" ? "" : profile, model: method === "auto" ? "" : model, apply,
         limit: Math.max(1, Math.min(preview.limit, preview.queueable + preview.duplicates)),
-        request_id: requestId, title: "", parallel,
+        request_id: requestId, title: "",
         expected: preview.queueable + preview.duplicates,
       }) as FixQueue;
-      this.remember(method, profile, model, apply, parallel);
+      this.remember(method, profile, model, apply);
       this.dialog.close();
       this.started(queue);
     } catch (failure) {
@@ -263,8 +254,8 @@ export class FixDialog {
     }
   }
 
-  private prefs(): { method?: string; profile?: string; apply?: string; parallel?: number } {
-    return this.read(PREFS) as { method?: string; profile?: string; apply?: string; parallel?: number };
+  private prefs(): { method?: string; profile?: string; apply?: string } {
+    return this.read(PREFS) as { method?: string; profile?: string; apply?: string };
   }
 
   private remembered(profile: string): string {
@@ -272,10 +263,10 @@ export class FixDialog {
     return typeof found === "string" ? found : "";
   }
 
-  private remember(method: string, profile: string, model: string, apply: string, parallel: number): void {
+  private remember(method: string, profile: string, model: string, apply: string): void {
     try {
       const storage = this.doc.defaultView?.localStorage;
-      storage?.setItem(PREFS, JSON.stringify({ method, profile, apply, parallel }));
+      storage?.setItem(PREFS, JSON.stringify({ method, profile, apply }));
       if (profile) storage?.setItem(MODELS, JSON.stringify({ ...this.read(MODELS), [profile]: model }));
     } catch { /* A private window keeps no choice. */ }
   }

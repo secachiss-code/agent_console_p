@@ -25,8 +25,6 @@ class FixBatch(msgspec.Struct, frozen=True, kw_only=True):
     finished_at_ms: int = 0
     scope: str = ""
     """The filter or group the findings were chosen by, in words."""
-    parallel: int = 1
-    """How many fixes of the batch run at once, each in its own copy and CLI session."""
 
 
 class FixTokens(msgspec.Struct, frozen=True, kw_only=True):
@@ -126,3 +124,12 @@ class FixPreview(msgspec.Struct, frozen=True, kw_only=True):
     version: str
     """Changes when the chosen findings do."""
     choice: FixChoice | None = None
+
+
+class FixSettings(msgspec.Struct, frozen=True, kw_only=True):
+    """``model_parallel``: CLI agents fixing at once, for the whole application; safe fixes
+    of the analyzers spend no limits and run up to ``auto_extra`` more beside them."""
+
+    model_parallel: int
+    model_max: int
+    auto_extra: int

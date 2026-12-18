@@ -14,6 +14,7 @@ export const BATCH_STATES: Readonly<Record<string, string>> = {
 
 export const STAGE_ORDER: readonly (readonly [string, string])[] = [
   ["check", "Проверка свежего замечания"], ["safe", "Автоисправление анализатором"],
+  ["wait", "Ожидание свободного агента"],
   ["copy", "Подготовка копии и контекста"], ["model", "Работа агента"],
   ["verify", "Проверка копии анализатором"], ["review", "Ожидает решения"],
   ["apply", "Применение к проекту"], ["confirm", "Подтверждение после индексации"],

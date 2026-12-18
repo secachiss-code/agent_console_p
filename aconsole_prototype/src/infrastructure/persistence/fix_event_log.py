@@ -53,8 +53,8 @@ class FixEventLog:
         size = self._size.get(attempt, 0) + len(raw)
         if size > _CAP:
             self.cut.add(attempt)
-            raw = msgspec.json.encode(msgspec.structs.replace(
-                event, kind="note", text="Журнал достиг предела; дальнейший вывод не сохранён")) + b"\n"
+            cut = "Журнал достиг предела; дальнейший вывод не сохранён"
+            raw = msgspec.json.encode(msgspec.structs.replace(event, kind="note", text=cut)) + b"\n"
         self._size[attempt] = size
         self._folder.mkdir(parents=True, exist_ok=True)
         with (self._folder / f"{attempt}.jsonl").open("ab") as stream:

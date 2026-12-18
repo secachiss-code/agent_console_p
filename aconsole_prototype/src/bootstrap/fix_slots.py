@@ -1,10 +1,9 @@
-"""The fixes running at once: a task per fix, a stable copy slot per batch.
+"""The fixes running at once: a task per fix, a copy slot per task.
 
-A batch says how many of its fixes may run together. Each running fix holds a
-slot of its batch, and a slot is a copy folder that stays the same from fix to
-fix, so the CLI sees the same working directory and the prompt cache keeps its
-prefix. Two fixes of one file never run together: the later one would only
-meet a changed file when it applies.
+Safe fixes of the analyzers cost no limits, so more fixes run than agents may:
+a fix that needs the agent waits for one of its slots (``FixModelSlots``)
+while the others go on. Two fixes of one file never run together: the later
+one would only meet a changed file when it applies.
 """
 
 from __future__ import annotations
@@ -14,9 +13,9 @@ from collections.abc import Iterable
 from typing import final
 
 from contracts.finding_fix_dto import FixItem
-from contracts.fix_batch_dto import FixBatch
 
-MAX_PARALLEL = 8
+AUTO_EXTRA = 4
+"""Fixes that may run beyond the agents: safe fixes and fixes waiting for an agent."""
 
 
 @final
@@ -29,21 +28,18 @@ class FixSlots:
     def __len__(self) -> int:
         return len(self.tasks)
 
-    def pick(self, queued: Iterable[FixItem],
-             batches: dict[str, FixBatch]) -> list[tuple[FixItem, int]]:
-        """The queued fixes that may start now, each with its free slot."""
+    def pick(self, queued: Iterable[FixItem], cap: int) -> list[tuple[FixItem, int]]:
+        """The queued fixes that may start now, each with its free slot, ``cap`` at most."""
         chosen: list[tuple[FixItem, int]] = []
         files = {path for _, _, path in self._held.values()}
+        used = {slot for _, slot, _ in self._held.values()}
         for item in queued:
-            batch = batches.get(item.batch_id)
-            limit = max(1, min(MAX_PARALLEL, batch.parallel if batch else 1))
-            used = {slot for owner, slot, _ in self._held.values() if owner == item.batch_id}
-            used |= {slot for picked, slot in chosen if picked.batch_id == item.batch_id}
-            if len(used) >= limit or item.target.path in files:
-                continue
-            if len(self._held) + len(chosen) >= MAX_PARALLEL:
+            if len(self._held) + len(chosen) >= cap:
                 break
-            slot = next(index for index in range(limit) if index not in used)
+            if item.target.path in files:
+                continue
+            slot = next(index for index in range(cap + len(used) + 1) if index not in used)
+            used.add(slot)
             chosen.append((item, slot))
             files.add(item.target.path)
         return chosen
