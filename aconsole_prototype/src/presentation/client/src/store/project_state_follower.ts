@@ -110,7 +110,8 @@ export function clock(ms: number | null): string {
 }
 
 /** Opens Diagnostics from elsewhere, also before its panel exists. */
-export type DiagnosticsFilter = "all" | "session" | "failed" | "runs" | "fixes";
+/** Where a link opens Diagnostics; ``batch:<id>`` opens one batch of fixes. */
+export type DiagnosticsFilter = "all" | "session" | "failed" | "runs" | "fixes" | `batch:${string}`;
 
 export class DiagnosticsLink {
   private wanted: DiagnosticsFilter | null = null;

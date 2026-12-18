@@ -1,0 +1,79 @@
+import type { FixBatches, FixBatchView } from "../../contracts/fix_batch";
+import type { DiagnosticsStore } from "../../store/diagnostics_store";
+import { clock, messageOf } from "../../store/project_state_follower";
+import type { WsClient } from "../../transport/ws_client";
+import { button, el } from "./dom";
+import { FixSessionView } from "./fix_session_view";
+import { BATCH_STATES, METHOD_WORDS } from "./fix_words";
+
+/** «Исправления»: every batch as a work session, newest first; one opens in full. */
+export class FixesSection {
+  readonly element: HTMLElement;
+  private readonly doc: Document;
+  private readonly list: HTMLElement;
+  private readonly note: HTMLElement;
+  private readonly session: FixSessionView;
+  private batches: readonly FixBatchView[] = [];
+  private request = 0;
+
+  constructor(doc: Document, private readonly client: WsClient, private readonly store: DiagnosticsStore,
+    say: (text: string) => void, private readonly changed: (batches: readonly FixBatchView[]) => void) {
+    this.doc = doc;
+    this.element = el(doc, "section", "diag-fixes");
+    this.element.setAttribute("aria-label", "Исправления");
+    this.note = el(doc, "p", "diag-muted");
+    this.list = el(doc, "ul", "fix-batch-list");
+    this.list.setAttribute("aria-label", "Партии исправлений");
+    this.session = new FixSessionView(doc, client, () => { store.openBatch(null); }, say);
+    this.element.append(this.note, this.list, this.session.element);
+  }
+
+  get all(): readonly FixBatchView[] {
+    return this.batches;
+  }
+
+  async reload(): Promise<void> {
+    const request = ++this.request;
+    try {
+      const answer = await this.client.request("fix.batch", { batch_id: "" }) as FixBatches;
+      if (request !== this.request) return;
+      this.batches = answer.items;
+      this.changed(this.batches);
+    } catch (error) {
+      if (request === this.request) this.note.textContent = messageOf(error);
+      return;
+    }
+    if (this.store.section !== "fixes") return;
+    const chosen = this.store.batch;
+    this.list.hidden = chosen !== null;
+    this.session.element.hidden = chosen === null;
+    if (chosen !== null) {
+      await this.session.open(chosen);
+      return;
+    }
+    this.note.textContent = this.batches.length ? "" :
+      "Исправлений ещё не было. Выберите замечания в «Проблемах» и нажмите «Исправить».";
+    this.list.replaceChildren(...this.batches.map((view) => this.row(view)));
+  }
+
+  private row(view: FixBatchView): HTMLElement {
+    const doc = this.doc;
+    const batch = view.batch;
+    const total = batch.total ?? 0;
+    const row = el(doc, "li", "fix-batch");
+    row.dataset.state = view.state;
+    const open = button(doc, "", () => { this.store.openBatch(batch.batch_id); }, "fix-batch-open");
+    const bar = el(doc, "progress", "fix-progress");
+    bar.max = Math.max(1, total);
+    bar.value = view.processed;
+    bar.setAttribute("aria-hidden", "true");
+    open.append(el(doc, "strong", "", batch.title || "Исправления"),
+      el(doc, "span", "diag-muted", [BATCH_STATES[view.state] ?? view.state, `${view.processed} из ${total}`,
+        METHOD_WORDS[batch.method] ?? batch.method, batch.profile_id ?? "", clock(batch.created_at_ms)]
+        .filter(Boolean).join(" · ")), bar);
+    open.setAttribute("aria-label", `${batch.title}: ${BATCH_STATES[view.state] ?? view.state}, ` +
+      `обработано ${view.processed} из ${total}`);
+    row.append(open);
+    return row;
+  }
+}

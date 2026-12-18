@@ -1,7 +1,7 @@
 import { CreateSessionPresenter, isDeletedSession } from "./presenters/create_session_presenter";
 import { CompanionLink, shareLimits } from "./store/companion_link";
 import { ApprovalQueue, type ApprovalCoverage } from "./store/approval_queue";
-import { DiagnosticsLink } from "./store/project_state_follower";
+import { DiagnosticsLink, type DiagnosticsFilter } from "./store/project_state_follower";
 import { SessionStore, type SessionRecord } from "./store/session_store";
 import { applyUiPrefs, uiPrefs, watchUiPrefs } from "./store/ui_prefs";
 import {
@@ -20,6 +20,7 @@ import type { ProjectSlots } from "./views/project_card";
 import type { PageData } from "./transport/control_link";
 import type { Place } from "./store/workbench_layout";
 import { SessionMenu, type SessionActions } from "./views/session_menu";
+import { FixSidebar } from "./views/fix_sidebar";
 import { showAgentChoices, showSetupForm, type DetectedAgent } from "./views/workspace_setup_view";
 
 /** A CLI process of a session; busy while the model is working on a turn. */
@@ -182,6 +183,7 @@ export class ClientApplication {
   /** Opens the dialog that registers an agent profile; set once the view is ready. */
   private addProfile: (() => void) | null = null;
   private readonly companion: CompanionLink | null;
+  private readonly fixSidebar: FixSidebar | null;
 
   /** Session id → CLI running in this project, and whether its model is mid-turn. */
   private running: ReadonlyMap<string, RunningAgent> = new Map();
@@ -254,6 +256,10 @@ export class ClientApplication {
 
     const live = bootstrap.setup === true && Boolean(bootstrap.projectRoot);
     this.companion = live ? new CompanionLink(this.clientValue, this.projectId) : null;
+    this.fixSidebar = live ? new FixSidebar(root.ownerDocument, this.clientValue, (batch) => {
+      this.openDiagnostics(diagnostics, `batch:${batch}`);
+    }) : null;
+    if (this.fixSidebar !== null) this.view.placeFixes(this.fixSidebar.element);
     this.approvals = live ? new ApprovalQueue(this.clientValue) : null;
     this.approvals?.subscribe(() => {
       this.renderSessions();
@@ -455,6 +461,7 @@ export class ClientApplication {
     this.approvals?.dispose();
     this.settingsMenu?.dispose();
     this.companion?.dispose();
+    this.fixSidebar?.dispose();
     this.clientValue.dispose();
     this.view.dispose();
     this.stateValue = "disposed";
@@ -586,6 +593,17 @@ export class ClientApplication {
     if (terminal instanceof SessionTerminalView && open !== undefined) {
       terminal.setActivity(this.running.get(open)?.busy === true, (this.approvals?.waiting(open) ?? 0) > 0);
     }
+  }
+
+  /** Open Index → Diagnostics at ``filter``, in the open session or the newest live one. */
+  private openDiagnostics(link: DiagnosticsLink, filter: DiagnosticsFilter): void {
+    if (this.shellValue.activeWorkspace === null) {
+      const first = this.storeValue.list(this.projectId).find((session) => session.status !== "archived");
+      if (first === undefined) return;
+      this.openWorkspace(this.projectId, first.sessionId);
+    }
+    link.open(filter);
+    this.shellValue.selectPanel("index");
   }
 
   /** Re-bind the terminal after archive/restore so it shows the new state. */
@@ -997,6 +1015,11 @@ class ClientView {
     } else {
       delete this.detail.dataset.state;
     }
+  }
+
+  /** The batches of fixes go right under the live sessions. */
+  placeFixes(node: HTMLElement): void {
+    this.list.after(node);
   }
 
   renderSessions(

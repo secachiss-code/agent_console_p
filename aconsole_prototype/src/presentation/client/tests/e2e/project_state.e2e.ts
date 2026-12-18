@@ -100,10 +100,13 @@ test("catalog, installation, changed file, beacon, finding", async ({ page }) =>
   await enable.check();
   await expect(card(page, "marks").locator("dd", { hasText: "project" })).toHaveCount(1);
   await page.getByRole("button", { name: "Закрыть настройки" }).click();
-  await expect(page.locator(".diagnostics-list > li")).toHaveCount(1, { timeout: 15_000 });
-  await expect(page.locator(".diagnostics-list")).toContainText("app.py:1");
+  await expect(page.locator(".diag-item")).toHaveCount(1, { timeout: 15_000 });
+  await expect(page.locator(".diag-list")).toContainText("app.py:1");
+  await page.getByRole("radio", { name: "Анализаторы" }).click();
+  await page.locator(".diag-extra > summary").click();
   await page.getByRole("button", { name: "Сбросить точку сравнения" }).click();
-  await expect(page.locator(".diagnostics-mark")).toHaveCount(0);
+  await expect(page.locator(".diag-mark")).toHaveCount(0);
+  await page.getByRole("radio", { name: "Проблемы" }).click();
   await page.locator('.shell-tab[data-panel="terminal"]').click();
   await expect(beacon(page, "problems")).toBeHidden();
 
@@ -127,13 +130,13 @@ test("catalog, installation, changed file, beacon, finding", async ({ page }) =>
   await expect(beacon(page, "problems")).toBeVisible();
   await beacon(page, "problems").focus();
   await page.keyboard.press("Enter");
-  await expect(page.locator(".diagnostics-list > li")).toHaveCount(1);
-  await expect(page.locator(".diagnostics-list")).toContainText("new.py:1");
+  await expect(page.locator(".diag-item")).toHaveCount(1);
+  await expect(page.locator(".diag-list")).toContainText("new.py:1");
   await expect(tab).toContainText("Диагностика · 2");
   await page.screenshot({ path: "test-results/diagnostics.png" });
 
   writeFileSync(join(root, "new.py"), "y = 1\n");
-  await expect(page.locator(".diagnostics-list > li")).toHaveCount(0, { timeout: 15_000 });
+  await expect(page.locator(".diag-item")).toHaveCount(0, { timeout: 15_000 });
   await expect(tab).toContainText("Диагностика · 1");
 });
 
@@ -182,7 +185,7 @@ test("a broken analyzer has its own beacon and a retry", async ({ page }) => {
   await expect(beacon(page, "problems")).toBeHidden();
   await page.screenshot({ path: "test-results/beacons.png" });
   await beacon(page, "failures").click();
-  const list = page.locator(".diagnostics-list");
+  const list = page.locator(".diag-analyzers");
   await expect(list).toContainText("no licence");
   await expect(page.locator('[data-tab="diagnostics"]')).toContainText("Часть файлов не проверена");
   await list.getByRole("button", { name: /Повторить/ }).first().click();

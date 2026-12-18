@@ -53,16 +53,21 @@ test("starter tools from the release wheel install without a catalog server", as
     await page.getByRole("button", { name: "Закрыть настройки" }).click();
     await page.locator('.shell-tab[data-panel="index"]').click();
     await page.locator('[data-tab="diagnostics"]').click();
-    const output = page.locator(".diagnostics-list");
-    await expect(output).toContainText("F401", { timeout: 30_000 });
-    await expect(output).toContainText("reportAssignmentType", { timeout: 30_000 });
-    await expect(output).toContainText("V104", { timeout: 30_000 });
+    const output = page.locator(".diag-list");
+    const search = page.getByRole("searchbox", { name: "Поиск замечаний" });
+    for (const code of ["F401", "reportAssignmentType", "V104"]) {
+      await search.fill(code);
+      await expect(output).toContainText(code, { timeout: 30_000 });
+    }
+    await search.fill("pre-commit:no-fixme");
     await expect(output).not.toContainText("pre-commit:no-fixme");
-    await page.getByRole("button", { name: "Запустить: pre-commit/hooks", exact: true }).click();
+    await page.getByRole("radio", { name: "Анализаторы" }).click();
+    await page.getByRole("button", { name: "Запустить: Хуки pre-commit", exact: true }).click();
+    await page.getByRole("radio", { name: "Проблемы" }).click();
     await expect(output).toContainText("pre-commit:no-fixme", { timeout: 30_000 });
-    await page.getByRole("button", { name: "Запустить: python-profiler/profile", exact: true }).click();
-    await page.getByRole("combobox", { name: /^Показать/ }).selectOption("runs");
-    await expect(output).toContainText(/bench\.py:.*функций/, { timeout: 30_000 });
+    await page.getByRole("radio", { name: "Анализаторы" }).click();
+    await page.getByRole("button", { name: "Запустить: Профилирование сценария", exact: true }).click();
+    await expect(page.locator(".diag-runs")).toContainText(/bench\.py:.*функций/, { timeout: 30_000 });
   } finally {
     if (daemon.exitCode === null && daemon.signalCode === null) {
       const ended = new Promise((done) => daemon.once("exit", done));
