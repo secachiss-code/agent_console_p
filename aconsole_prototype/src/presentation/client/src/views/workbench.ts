@@ -7,6 +7,8 @@ import { ProjectPane, type PaneClient } from "./project_pane";
 import type { CardActions } from "./project_card";
 import { ProjectSwitcher } from "./project_switcher";
 import { showSetupForm } from "./workspace_setup_view";
+import { AppSettingsDialog } from "./appearance_settings";
+import { applyUiPrefs, watchUiPrefs } from "../store/ui_prefs";
 
 /** Two panes of at least 561 CSS px and the 1 px divider between them. */
 export const PAIR_MIN_WIDTH = 1123;
@@ -54,6 +56,11 @@ export class Workbench {
   /** Whether the pane area is too narrow for two projects; the pair is kept meanwhile. */
   private narrow = false;
   private readonly sizes: ResizeObserver | null;
+  /** The top bar: brand, the active project, the connection and the settings. */
+  private readonly barProject: HTMLElement;
+  private readonly barState: HTMLElement;
+  private readonly appSettings: AppSettingsDialog;
+  private readonly stopPrefs: () => void;
   private readonly clock: ReturnType<typeof setInterval>;
 
   constructor(
@@ -90,8 +97,30 @@ export class Workbench {
     this.welcomeState = this.el("div", "client-connection");
     this.welcomeState.dataset.role = "connection";
     const shell = this.el("div", "workbench");
-    shell.append(this.connection, this.offline, this.notes, this.welcome, this.area);
+    const bar = this.el("header", "app-bar");
+    const brand = this.el("span", "app-bar-brand");
+    brand.textContent = "AConsole";
+    this.barProject = this.el("span", "app-bar-project");
+    this.barState = this.el("span", "app-bar-state");
+    this.barState.dataset.state = "connecting";
+    this.barState.textContent = "Подключение";
+    const gear = this.button("app-bar-settings", "⚙", () => { this.openSettings(); });
+    gear.title = "Настройки";
+    gear.setAttribute("aria-label", "Настройки");
+    bar.append(brand, this.barProject, this.barState, gear);
+    shell.append(bar, this.connection, this.offline, this.notes, this.welcome, this.area);
     root.replaceChildren(shell);
+    this.appSettings = new AppSettingsDialog(doc, shell);
+    this.stopPrefs = watchUiPrefs((prefs) => { applyUiPrefs(doc.documentElement, prefs); });
+    // The settings of one project offer the others: the chosen one opens in its own pane.
+    shell.addEventListener("aconsole:settings-project", (event) => {
+      const detail: unknown = event instanceof CustomEvent ? event.detail : null;
+      if (typeof detail !== "object" || detail === null) return;
+      const { project, section } = detail as { project?: unknown; section?: unknown };
+      if (typeof project !== "string" || !this.known.has(project)) return;
+      this.select(project);
+      this.openSettings(typeof section === "string" ? section : undefined);
+    });
     // Until the first measurement the window is the best guess for the area.
     this.narrow = (doc.defaultView?.innerWidth ?? PAIR_MIN_WIDTH) < PAIR_MIN_WIDTH;
     // The area, not the window: it is what the two panes share.
@@ -106,6 +135,7 @@ export class Workbench {
   }
 
   dispose(): void {
+    this.stopPrefs();
     this.sizes?.disconnect();
     clearInterval(this.clock);
     this.link.dispose();
@@ -185,6 +215,10 @@ export class Workbench {
     }
     const active = this.known.get(this.layout.active ?? "");
     this.doc.title = active === undefined ? "AConsole" : `${active.name} · AConsole`;
+    this.barProject.textContent = active === undefined ? "" : labelOf(active, open);
+    this.barProject.title = active?.root ?? "";
+    this.barState.dataset.state = this.link.ready ? "ready" : "connecting";
+    this.barState.textContent = this.link.ready ? "На связи" : "Подключение";
     this.renderWelcome(open.length === 0 && page !== null);
   }
 
@@ -217,6 +251,18 @@ export class Workbench {
     this.recent = new ProjectSwitcher(this.doc, pick, this.actions);
     recent.append(pick, this.recent.element);
     this.welcome.append(recent, this.welcomeState);
+  }
+
+  /** The gear of the top bar: the active project's settings, or Appearance in an empty window. */
+  private openSettings(section?: string): void {
+    const id = this.layout.active ?? "";
+    const pane = this.panes.get(id);
+    if (pane === undefined || !this.known.has(id)) {
+      this.appSettings.open();
+      return;
+    }
+    const open = this.layout.order.flatMap((item) => this.known.get(item) ?? []);
+    pane.openSettings(section, open.map((project) => ({ id: project.project_id, label: labelOf(project, open) })));
   }
 
   private select(id: string): void {

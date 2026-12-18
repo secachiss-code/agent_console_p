@@ -1,5 +1,6 @@
 import { labelOf, remaining, type ProjectEntry } from "../store/project_list";
 import { ProjectSwitcher, type ProjectActions } from "./project_switcher";
+import { ActionTray, attachSegmentThumb } from "../ui/glass";
 
 const DRAGGED = "text/aconsole-project";
 
@@ -39,6 +40,13 @@ export class ProjectCard {
   private readonly state: HTMLElement;
   private readonly foot: HTMLElement;
   private readonly side: HTMLButtonElement;
+  private readonly single: HTMLButtonElement;
+  private readonly layoutGroup: HTMLElement;
+  /** The actions of the own project behind a glass handle; closing lives here. */
+  private readonly tray: ActionTray;
+  private readonly trayClose: HTMLButtonElement;
+  private own: { project: ProjectEntry; label: string } | null = null;
+  private trayPress = false;
   private shown = "";
 
   constructor(
@@ -56,9 +64,27 @@ export class ProjectCard {
       void this.menu.show();
       this.menu.element.scrollIntoView({ block: "nearest" });
     });
+    this.single = this.button("project-single", "Один", "single", () => {
+      if (this.side.getAttribute("aria-pressed") === "true") actions.toggleSide();
+    });
     this.side = this.button("project-side", "Рядом", "side", () => { actions.toggleSide(); });
-    this.foot.append(add, this.side);
+    this.layoutGroup = this.el("div", "project-layout");
+    this.layoutGroup.setAttribute("role", "group");
+    this.layoutGroup.setAttribute("aria-label", "Проекты на экране");
+    this.layoutGroup.append(this.single, this.side);
+    attachSegmentThumb(this.layoutGroup);
+    this.foot.append(add, this.layoutGroup);
     slots.section.after(this.foot);
+    this.tray = new ActionTray(doc, "Действия проекта");
+    this.tray.element.classList.add("project-tray");
+    // The row is draggable to reorder projects; a drag of the handle opens the tray instead.
+    this.tray.element.addEventListener("pointerdown", () => { this.trayPress = true; });
+    doc.addEventListener("pointerup", () => { this.trayPress = false; });
+    this.trayClose = this.tray.add("Закрыть проект", () => {
+      const own = this.own;
+      this.tray.toggle(false);
+      if (own !== null) this.actions.run(() => this.actions.close(own.project));
+    }, "project-close project-tray-close", `${id}:close`);
   }
 
   render(view: CardView): void {
@@ -80,8 +106,9 @@ export class ProjectCard {
       else this.foot.before(row);
     });
     this.renderOwn(projects[own], projects);
-    this.side.hidden = projects.length < 2;
+    this.layoutGroup.hidden = projects.length < 2;
     this.side.setAttribute("aria-pressed", String(side));
+    this.single.setAttribute("aria-pressed", String(!side));
     this.side.title = side ? "Показать один проект" : "Показать два проекта рядом";
     if (key) {
       this.slots.section.parentElement
@@ -98,8 +125,15 @@ export class ProjectCard {
   }
 
   private renderOwn(project: ProjectEntry | undefined, all: readonly ProjectEntry[]): void {
-    this.slots.row.querySelector(".project-close")?.remove();
-    if (project !== undefined) this.slots.row.append(this.closer(project, labelOf(project, all)));
+    this.own = project === undefined ? null : { project, label: labelOf(project, all) };
+    if (project === undefined) {
+      this.tray.element.remove();
+    } else {
+      this.trayClose.setAttribute("aria-label", `Закрыть проект ${this.own?.label ?? ""}`);
+      if (this.tray.element.parentElement !== this.slots.row) this.slots.row.append(this.tray.element);
+    }
+    this.slots.section.dataset.state = project?.state ?? "";
+    this.slots.section.dataset.busy = String(project?.busy === true);
     const warning = project === undefined ? [] : this.warning(project);
     this.state.replaceChildren(...warning);
     this.state.hidden = warning.length === 0;
@@ -163,7 +197,13 @@ export class ProjectCard {
   /** Drag ``handle`` to change the order; ``target`` takes a dropped project. */
   private sortable(target: HTMLElement, handle: HTMLElement, id: string): void {
     handle.draggable = true;
-    handle.addEventListener("dragstart", (event) => { event.dataTransfer?.setData(DRAGGED, id); });
+    handle.addEventListener("dragstart", (event) => {
+      if (this.trayPress) {
+        event.preventDefault();
+        return;
+      }
+      event.dataTransfer?.setData(DRAGGED, id);
+    });
     target.addEventListener("dragover", (event) => {
       if (event.dataTransfer?.types.includes(DRAGGED)) event.preventDefault();
     });

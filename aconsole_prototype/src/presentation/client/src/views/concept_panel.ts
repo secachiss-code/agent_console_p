@@ -1,3 +1,4 @@
+import { settingsLink } from "../ui/glass";
 import { pendingAsks, type AskParams, type PendingAsks } from "../store/pending_asks";
 import type { ConceptCallView, ConceptState } from "../contracts/concept";
 import type { WebMessageView } from "../contracts/web";
@@ -337,7 +338,8 @@ export class ConceptPanel {
     restore.hidden = !old;
     const edit = this.button("Редактировать", () => { this.edit("edit"); });
     edit.hidden = old;
-    this.head.replaceChildren(title, revisions, edit, restore, remove, filesRow);
+    this.head.replaceChildren(title, revisions, edit, restore, remove, filesRow,
+      settingsLink(this.head.ownerDocument, "concepts", "Доступ"));
     if (state.title_inferred) this.head.append(this.text("small", "название не сохранено в ревизии", "settings-hint"));
   }
 

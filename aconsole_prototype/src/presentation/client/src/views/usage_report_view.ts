@@ -9,6 +9,7 @@
  * the new text and would hide it in a common total.
  */
 
+import { settingsLink } from "../ui/glass";
 import { cacheSection } from "./usage_cache_section";
 import {
   activeFilters, compact, deliveryModes, full, groupName, periodName, requests, sortRows, sourceCounts,
@@ -412,6 +413,7 @@ export class UsageReportView {
     toggle.addEventListener("change", () => { this.actions.economy(toggle.checked); });
     label.append(toggle, " Отдавать агентам компактные ответы о проекте (до 8 КиБ; полный — по запросу)");
     box.append(label);
+    box.append(settingsLink(box.ownerDocument, "cache", "Кэширование и экономия"));
     const modes = deliveryModes(state.slice.context?.deliveries ?? []);
     if (modes.length === 0) {
       box.append(this.el("p", "", "В этом периоде агенты не получали ответов о проекте."));

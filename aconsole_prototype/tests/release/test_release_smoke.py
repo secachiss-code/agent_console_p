@@ -799,8 +799,9 @@ const { chromium } = require(process.env.PLAYWRIGHT_PATH);
   if (initialTerminalHidden) {
     throw new Error("terminal panel stayed hidden after opening the workspace");
   }
-  const start = page.getByRole("button", { name: "Запустить агента", exact: true });
-  const stop = page.getByRole("button", { name: "Остановить агента", exact: true });
+  // 0.2.29: the agent of a session is a glass switch; checked means the server confirmed a running PTY.
+  const start = page.getByRole("switch", { name: "Агент сессии", exact: true, checked: false });
+  const stop = page.getByRole("switch", { name: "Агент сессии", exact: true, checked: true });
   const limits = page.getByRole("region", { name: "CLI limits" });
   await limits.getByText("No running CLI agents").waitFor();
   const output = (text) => page.locator(".xterm-rows").getByText(text, { exact: false });

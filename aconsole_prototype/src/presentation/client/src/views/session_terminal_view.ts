@@ -1,6 +1,7 @@
 import "@xterm/xterm/css/xterm.css";
 import type { WsClient } from "../transport/ws_client";
 import type { DiagnosticsFilter } from "../store/project_state_follower";
+import { GlassSwitch } from "../ui/glass";
 import { ProjectBeacons } from "./project_beacons";
 import { parseUuid, TerminalView } from "./terminal_view";
 
@@ -57,7 +58,7 @@ export class SessionTerminalView {
   private readonly terminal: TerminalView;
   private readonly status: HTMLElement;
   /** One button: it starts a stopped agent and stops a running one. */
-  private readonly toggle: HTMLButtonElement;
+  private readonly toggle: GlassSwitch;
   private readonly select: HTMLSelectElement;
   private readonly fault: HTMLElement;
   private readonly owned: readonly HTMLElement[];
@@ -79,6 +80,8 @@ export class SessionTerminalView {
   private exitError: string | null = null;
   /** An agent asked for from the session menu before the view was ready. */
   private wanted: string | null = null;
+  /** What the sidebar knows of the running agent: mid-turn, or waiting for a person. */
+  private activity: { busy: boolean; waiting: boolean } = { busy: false, waiting: false };
 
   constructor(
     host: HTMLElement,
@@ -101,8 +104,7 @@ export class SessionTerminalView {
       this.select.append(option);
     }
     this.select.addEventListener("change", () => { this.select.dataset.userChanged = "true"; });
-    this.toggle = doc.createElement("button");
-    this.toggle.type = "button";
+    this.toggle = new GlassSwitch(doc, "Агент сессии", "agent-switch");
     this.status = doc.createElement("span");
     this.status.className = "sr-only";
     this.status.setAttribute("role", "status");
@@ -116,7 +118,7 @@ export class SessionTerminalView {
     const marks = this.beacons?.element ?? doc.createElement("span");
     marks.className = "project-beacons";
     marks.prepend(this.fault);
-    toolbar.append(this.select, this.toggle, this.status);
+    toolbar.append(this.select, this.toggle.element, this.status);
     places.controls.append(toolbar);
     places.marks.append(marks);
     this.owned = [toolbar, marks];
@@ -130,7 +132,8 @@ export class SessionTerminalView {
     });
     this.input = this.terminal.onData((text) => this.send(text));
 
-    this.toggle.addEventListener("click", () => {
+    this.toggle.element.addEventListener("click", () => {
+      if (this.busy) return;
       if (this.running) this.halt();
       else this.launch();
     });
@@ -165,6 +168,13 @@ export class SessionTerminalView {
   }
 
   write(data: string | Uint8Array): void { this.terminal.write(data); }
+
+  /** The sidebar reports the agent's turn and waiting permission requests. */
+  setActivity(busy: boolean, waiting: boolean): void {
+    if (busy === this.activity.busy && waiting === this.activity.waiting) return;
+    this.activity = { busy, waiting };
+    this.updateButtons();
+  }
 
   /** Start an agent of this profile as soon as the view knows that none is running. */
   startAgent(profile: string): void {
@@ -315,11 +325,15 @@ export class SessionTerminalView {
   private updateButtons(): void {
     if (this.disposed) return;
     const connected = this.client.state === "open";
-    const name = this.running ? "Остановить агента" : "Запустить агента";
-    this.toggle.dataset.action = this.running ? "stop" : "start";
-    this.toggle.title = name;
-    this.toggle.setAttribute("aria-label", name);
-    this.toggle.disabled = !connected || this.busy || (this.running ? this.active === null : !this.select.value);
+    // The thumb moves only with the state the server confirmed; a command in flight shows its own state.
+    const error = this.commandError ?? this.exitError;
+    const state = !connected ? "offline"
+      : this.busy ? (this.running ? "stopping" : "starting")
+      : this.running ? (this.activity.waiting ? "waiting" : this.activity.busy ? "busy" : "on")
+      : error !== null ? "error" : "off";
+    const blocked = this.running ? this.active === null : !this.select.value;
+    this.toggle.set(state, !connected ? "сервер AConsole недоступен" : error ?? "", blocked);
+    this.toggle.element.dataset.action = this.running ? "stop" : "start";
     this.select.disabled = this.busy || this.running;
   }
 

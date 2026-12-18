@@ -1,6 +1,9 @@
 import type { WebState } from "../contracts/web";
 import type { WsClient } from "../transport/ws_client";
+import type { ConceptState } from "../contracts/concept";
+import { segmented } from "../ui/glass";
 import { LEVEL_NAMES } from "./approval_panel";
+import { appearanceView } from "./appearance_settings";
 import { CacheSettingsView } from "./cache_settings_view";
 import { ExtensionsView } from "./extensions_view";
 
@@ -54,8 +57,32 @@ const MODES = [
   ["deny", "Запрещать по умолчанию", "Без правила действие отклоняется без карточки. Правила Allow, Deny и Ask действуют."],
   ["risk", "По критичности", "Без правила разрешаются действия до выбранного порога, об остальных AConsole спросит."],
 ] as const;
-const SECTIONS = [["actions", "Действия агентов"], ["rules", "Правила"], ["log", "Журнал решений"],
-  ["extensions", "Расширения"], ["web", "Web"], ["cache", "Кэширование"]] as const;
+const SECTIONS = [["appearance", "Внешний вид"], ["agents", "Агенты"], ["permissions", "Разрешения"],
+  ["limits", "Лимиты"], ["extensions", "Расширения"], ["web", "Web"], ["concepts", "Концепции"],
+  ["cache", "Кэширование"], ["log", "Журнал"]] as const;
+/** Where each section acts: the person sees whose setting changes. */
+const SCOPES: Readonly<Record<string, string>> = {
+  appearance: "Приложение", agents: "Приложение", permissions: "Глобально, проект и сессия",
+  limits: "Приложение", extensions: "Глобально и проект", web: "Глобально", concepts: "Концепция",
+  cache: "Проект, профиль и модель", log: "Проект",
+};
+
+/** An open project the settings can switch to. */
+export interface SettingsProject {
+  readonly id: string;
+  readonly label: string;
+}
+
+/** What the rest of the client lends to the settings. */
+export interface SettingsOptions {
+  /** Registered agent profiles and the agents found on this computer. */
+  readonly profiles?: () => readonly string[];
+  readonly detected?: () => readonly { readonly name: string; readonly executable: string }[];
+  /** Opens the dialog that registers a profile. */
+  readonly addProfile?: () => void;
+  /** Puts the limit display form into ``host``. */
+  readonly limits?: (host: HTMLElement) => void;
+}
 const WEB_POLICIES = [
   ["session", "Правило на сессию",
     "Первый вопрос агента к веб-модели в сессии ждёт вашего решения в разрешениях. Разрешение действует до конца сессии."],
@@ -78,24 +105,31 @@ export class SettingsMenu {
   private readonly status: HTMLElement;
   /** Two projects on the screen must not share one radio group. */
   private readonly radio = `approval-mode-${++menus}`;
-  private section: string = "actions";
+  private section: string = "appearance";
+  /** Permissions show either the actions or the rules. */
+  private permissions: "actions" | "rules" = "actions";
+  private projects: readonly SettingsProject[] = [];
+  private readonly picker: HTMLSelectElement;
   private config: ApprovalConfig | null = null;
   private extensions: ExtensionsView | null = null;
   private target: string | null = null;
   private back: (() => void) | null = null;
 
-  constructor(head: HTMLElement, root: HTMLElement, private readonly client: WsClient,
-    private readonly project = "", private readonly session: () => string | undefined = () => undefined) {
+  constructor(head: HTMLElement | null, root: HTMLElement, private readonly client: WsClient,
+    private readonly project = "", private readonly session: () => string | undefined = () => undefined,
+    private readonly projectId = "", private readonly options: SettingsOptions = {}) {
     this.doc = root.ownerDocument;
-    const gear = this.el("button", "settings-gear");
-    gear.type = "button";
-    gear.title = "Настройки";
-    gear.setAttribute("aria-label", "Настройки");
-    gear.textContent = "⚙";
-    gear.addEventListener("click", () => { void this.open(); });
-    head.append(gear);
+    if (head !== null) {
+      const gear = this.el("button", "settings-gear");
+      gear.type = "button";
+      gear.title = "Настройки";
+      gear.setAttribute("aria-label", "Настройки");
+      gear.textContent = "⚙";
+      gear.addEventListener("click", () => { void this.open(); });
+      head.append(gear);
+    }
 
-    this.dialog = this.el("dialog", "settings-dialog");
+    this.dialog = this.el("dialog", "settings-dialog glass-dialog");
     this.dialog.setAttribute("aria-label", "Настройки");
     this.dialog.addEventListener("close", () => {
       this.extensions?.dispose();
@@ -114,7 +148,19 @@ export class SettingsMenu {
     close.textContent = "✕";
     close.setAttribute("aria-label", "Закрыть настройки");
     close.addEventListener("click", () => { this.dialog.close(); });
-    title.append(name, close);
+    this.picker = this.el("select", "settings-project");
+    this.picker.setAttribute("aria-label", "Проект настроек");
+    this.picker.hidden = true;
+    this.picker.addEventListener("change", () => {
+      const id = this.picker.value;
+      if (id === this.projectId) return;
+      // Another project's settings live in its own pane: the window opens them there.
+      this.dialog.dispatchEvent(new CustomEvent("aconsole:settings-project", {
+        bubbles: true, detail: { project: id, section: this.section },
+      }));
+      this.dialog.close();
+    });
+    title.append(name, this.picker, close);
     this.nav = this.el("nav", "settings-nav");
     this.body = this.el("div", "settings-body");
     this.status = this.el("p", "settings-status");
@@ -134,8 +180,22 @@ export class SettingsMenu {
    * closes, so the focus returns to the control that opened it.
    */
   async open(section?: string, target?: { readonly extension: string; readonly back: () => void },
-  ): Promise<void> {
-    if (section) this.section = section;
+    projects?: readonly SettingsProject[]): Promise<void> {
+    if (section === "actions" || section === "rules") {
+      this.permissions = section;
+      this.section = "permissions";
+    } else if (section) {
+      this.section = section;
+    }
+    if (projects !== undefined) this.projects = projects;
+    this.picker.replaceChildren(...this.projects.map((item) => {
+      const option = this.el("option");
+      option.value = item.id;
+      option.textContent = item.label;
+      return option;
+    }));
+    this.picker.value = this.projectId;
+    this.picker.hidden = this.projects.length < 2;
     this.target = target?.extension ?? null;
     this.back = target?.back ?? null;
     if (!this.dialog.open) this.dialog.showModal();
@@ -159,12 +219,34 @@ export class SettingsMenu {
       const button = this.el("button", "settings-nav-item");
       button.type = "button";
       button.textContent = label;
+      button.dataset.section = id;
       button.setAttribute("aria-current", String(id === this.section));
       button.addEventListener("click", () => { this.section = id; void this.load(); });
       return button;
     }));
     this.extensions?.dispose();
     this.extensions = null;
+    this.body.dataset.section = this.section;
+    this.body.dataset.scope = SCOPES[this.section] ?? "";
+    if (this.section === "appearance") {
+      this.body.replaceChildren(...appearanceView(this.doc));
+      return;
+    }
+    if (this.section === "agents") {
+      this.body.replaceChildren(...this.agentsView());
+      return;
+    }
+    if (this.section === "limits") {
+      this.body.replaceChildren(this.text("p", "Как показывать лимиты CLI-агентов в боковой панели: " +
+        "счётчик, пороги, цвета и пульсация. Действует во всех проектах этого браузера.", "settings-hint"));
+      this.options.limits?.(this.body);
+      return;
+    }
+    if (this.section === "concepts") {
+      this.body.replaceChildren();
+      void this.conceptsView();
+      return;
+    }
     if (this.section === "extensions") {
       this.body.replaceChildren();
       this.extensions = new ExtensionsView(this.body, this.client, this.project, this.target);
@@ -179,6 +261,7 @@ export class SettingsMenu {
     if (this.section === "cache") {
       this.body.replaceChildren();
       new CacheSettingsView(this.body, this.client, this.session, (text) => { this.say(text); });
+      void this.economyView();
       return;
     }
     const config = this.config;
@@ -186,9 +269,95 @@ export class SettingsMenu {
       this.body.replaceChildren();
       return;
     }
-    if (this.section === "rules") this.body.replaceChildren(...this.rulesView(config));
-    else if (this.section === "log") this.body.replaceChildren(...this.logView(config));
-    else this.body.replaceChildren(...this.actionsView(config));
+    if (this.section === "log") {
+      this.body.replaceChildren(...this.logView(config));
+      return;
+    }
+    const tabs = segmented(this.doc, "Разрешения", [["actions", "Действия агентов"], ["rules", "Правила"]],
+      this.permissions, (value) => { this.permissions = value; this.render(); });
+    this.body.replaceChildren(tabs, ...(this.permissions === "rules"
+      ? this.rulesView(config) : this.actionsView(config)));
+  }
+
+  /** Registered profiles and the CLIs found on this computer; a new profile is added here. */
+  private agentsView(): HTMLElement[] {
+    const profiles = this.options.profiles?.() ?? [];
+    const detected = this.options.detected?.() ?? [];
+    const list = this.el("ul", "settings-cards");
+    for (const name of profiles) {
+      const item = this.el("li", "settings-card");
+      const found = detected.find((agent) => agent.name === name);
+      item.append(this.text("strong", name), this.text("small", found?.executable ?? "профиль зарегистрирован"));
+      list.append(item);
+    }
+    if (profiles.length === 0) list.append(this.text("li", "Профилей пока нет.", "settings-hint"));
+    const add = this.el("button", "settings-primary");
+    add.type = "button";
+    add.textContent = "+ Добавить профиль агента";
+    add.hidden = this.options.addProfile === undefined;
+    add.addEventListener("click", () => {
+      this.dialog.close();
+      this.options.addProfile?.();
+    });
+    const free = detected.filter((agent) => !profiles.includes(agent.name)).map((agent) => agent.name);
+    return [this.text("p", "Профиль — CLI-агент, которого AConsole запускает в сессии. " +
+      "Профиль выбирается при создании сессии и в её карточке.", "settings-hint"), list,
+    ...(free.length > 0 ? [this.text("p", `Найдены на этом компьютере: ${free.join(", ")}.`, "settings-hint")] : []),
+    add];
+  }
+
+  /** Whether the web model of each concept may read project files. */
+  private async conceptsView(): Promise<void> {
+    let list: readonly { readonly slug: string; readonly title: string }[];
+    try {
+      const state = await this.client.request("concept.read", {}) as ConceptState;
+      list = state.concepts ?? [];
+    } catch (error) {
+      this.say(error instanceof Error ? error.message : "Не удалось загрузить концепции");
+      return;
+    }
+    if (this.section !== "concepts") return;
+    const rows = await Promise.all(list.map(async (item) => {
+      const state = await this.client.request("concept.read", { slug: item.slug }) as ConceptState;
+      return this.check(`${item.title}: модель может читать файлы проекта`, state.files === true, (on) => {
+        void this.client.request("concept.configure", { slug: item.slug, files: on }).then(
+          () => { this.say("Сохранено"); },
+          (error: unknown) => { this.say(String(error)); void this.load(); });
+      });
+    })).catch((error: unknown) => {
+      this.say(String(error));
+      return [] as HTMLElement[];
+    });
+    if (this.section !== "concepts") return;
+    this.body.replaceChildren(this.text("p", "Если доступ включён, текст файлов проекта, " +
+      "которые запросит веб-модель, уходит на сайт модели.", "settings-hint"),
+    rows.length > 0 ? this.group("Доступ к файлам", rows)
+      : this.text("p", "Концепций пока нет: их создают в панели «Концепции».", "settings-hint"));
+  }
+
+  /** «Экономия контекста» of the open session: shorter tool answers for its agent. */
+  private async economyView(): Promise<void> {
+    const session = this.session();
+    if (session === undefined) return;
+    const day = new Date().toISOString().slice(0, 10);
+    let on = false;
+    try {
+      const report = await this.client.request("usage.read", {
+        session_id: session, scope: "session", tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        period: { from: day, to: day }, bucket: "day",
+        filters: { agent: [], model: [], session_ids: [], project_ids: [] },
+      }) as { readonly settings?: { readonly context_economy?: boolean } };
+      on = report.settings?.context_economy === true;
+    } catch {
+      return;
+    }
+    if (this.section !== "cache") return;
+    this.body.append(this.group("Экономия контекста", [this.check(
+      "Сжимать ответы инструментов AConsole для агента открытой сессии", on, (value) => {
+        void this.client.request("usage.configure", { session_id: session, context_economy: value }).then(
+          () => { this.say("Сохранено"); },
+          (error: unknown) => { this.say(String(error)); void this.load(); });
+      })]));
   }
 
   private actionsView(config: ApprovalConfig): HTMLElement[] {
@@ -278,11 +447,12 @@ export class SettingsMenu {
       row.append(input, this.text("span", label), this.text("small", hint));
       return row;
     }));
-    const usable = state.providers.filter((site) => site.auto).map((site) => site.title);
-    const sites = this.text("p", usable.length > 0
-      ? `Агентам доступны: ${usable.join(", ")}. Сайты включаются галочкой «Отправлять и забирать ответ автоматически» в панели Web.`
-      : "Ни один сайт не доступен агентам: включите «Отправлять и забирать ответ автоматически» в панели Web.",
-    "settings-hint");
+    const sites = this.group("Автоматическая отправка по сайтам", state.providers.map((site) =>
+      this.check(`${site.title}: отправлять и забирать ответ автоматически`, site.auto, (on) => {
+        void this.client.request("web.configure", { provider_id: site.id, auto: on }).then(
+          () => { this.say("Сохранено"); },
+          (error: unknown) => { this.say(String(error)); void this.load(); });
+      })));
     this.body.replaceChildren(this.text("p", "Агенты Claude Code, Codex и OpenCode могут задавать " +
       "вопросы веб-моделям от вашего аккаунта через расширение AConsole. Вопрос уходит на сайт; " +
       "страница AConsole с расширением должна быть открыта.", "settings-hint"), choices, sites);

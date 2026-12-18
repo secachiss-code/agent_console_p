@@ -29,6 +29,8 @@ export const DEFAULT_LIMIT_DISPLAY: LimitDisplay = {
 
 const DISPLAY_KEY = "aconsole.limits.display";
 const FOLD_KEY = "aconsole.limits.folded";
+/** Sent on the window when the display settings change. */
+const DISPLAY_EVENT = "aconsole:limits-display";
 const STALE_S = 180;
 
 export function severityOf(used: number, display: LimitDisplay): LimitSeverity {
@@ -139,6 +141,7 @@ export class AgentLimitsSidebar {
   private readonly toggle: HTMLButtonElement;
   private readonly gear: HTMLButtonElement;
   private readonly settings: HTMLFormElement;
+  private readonly follow: () => void;
   private readonly timer: ReturnType<typeof setInterval>;
   private readonly unsubscribe: () => void;
   private readonly doc: Document;
@@ -175,26 +178,31 @@ export class AgentLimitsSidebar {
     this.toggle.addEventListener("click", flip);
     this.summary.addEventListener("click", flip);
 
+    // The display form lives in Settings → Limits; the gear here only opens that section.
     this.gear = this.el("button", "agent-limits-gear");
     this.gear.type = "button";
-    this.gear.title = "Limit display settings";
-    this.gear.setAttribute("aria-label", "Limit display settings");
-    this.gear.setAttribute("aria-expanded", "false");
+    this.gear.title = "Настройки лимитов";
+    this.gear.setAttribute("aria-label", "Настройки лимитов");
     this.gear.textContent = "⚙";
     this.gear.addEventListener("click", () => {
-      this.settings.hidden = !this.settings.hidden;
-      this.gear.setAttribute("aria-expanded", String(!this.settings.hidden));
-      if (!this.settings.hidden) this.fillSettings();
+      host.dispatchEvent(new CustomEvent("aconsole:settings", { detail: "limits", bubbles: true }));
     });
     head.append(this.toggle, this.gear, this.summary);
 
     this.settings = this.el("form", "agent-limits-settings");
-    this.settings.hidden = true;
     this.buildSettings();
 
     this.content = this.el("div", "agent-limits-content");
     this.content.id = body;
-    host.append(head, this.settings, this.content);
+    host.append(head, this.content);
+    this.follow = () => {
+      if (storage() === null) return;
+      this.display = loadDisplay();
+      this.applyColors();
+      this.rendered = "";
+      this.redraw();
+    };
+    window.addEventListener(DISPLAY_EVENT, this.follow);
     this.applyColors();
     this.message("Connecting…");
 
@@ -206,8 +214,16 @@ export class AgentLimitsSidebar {
     void this.refresh();
   }
 
+  /** Settings → Limits shows this form; every sidebar of the window follows its changes. */
+  mountSettings(host: HTMLElement): void {
+    this.fillSettings();
+    host.append(this.settings);
+  }
+
   dispose(): void {
     this.disposed = true;
+    window.removeEventListener(DISPLAY_EVENT, this.follow);
+    this.settings.remove();
     clearInterval(this.timer);
     this.unsubscribe();
   }
@@ -394,6 +410,7 @@ export class AgentLimitsSidebar {
   private saveDisplay(): void {
     storage()?.setItem(DISPLAY_KEY, JSON.stringify(this.display));
     this.applyColors();
+    window.dispatchEvent(new Event(DISPLAY_EVENT));
     this.redraw();
   }
 

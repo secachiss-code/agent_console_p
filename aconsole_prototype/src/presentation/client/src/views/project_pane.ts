@@ -22,6 +22,7 @@ export class ProjectPane {
   private readonly head: HTMLElement;
   private readonly name: HTMLElement;
   private readonly client: PaneClient;
+  private readonly body: HTMLElement;
   private readonly observer: ResizeObserver;
   private touched = 0;
   private warned = false;
@@ -49,6 +50,7 @@ export class ProjectPane {
     this.head.append(this.name, path, leave);
     const body = doc.createElement("div");
     body.className = "project-pane-body";
+    this.body = body;
     this.element.append(this.head, body);
     for (const kind of ["pointerdown", "keydown", "wheel"]) {
       this.element.addEventListener(kind, () => { this.touch(); }, { capture: true, passive: true });
@@ -74,6 +76,11 @@ export class ProjectPane {
     this.head.hidden = !split;
     this.name.textContent = label;
     this.warned = warned;
+  }
+
+  /** The settings of this project; ``projects`` are the open projects the dialog may switch to. */
+  openSettings(section: string | undefined, projects: readonly { id: string; label: string }[]): void {
+    this.body.dispatchEvent(new CustomEvent("aconsole:settings", { detail: { section, projects } }));
   }
 
   dispose(): void {

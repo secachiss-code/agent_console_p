@@ -75,8 +75,8 @@ async function startSession(page: Page, title: string): Promise<void> {
   await page.getByRole("textbox", { name: /Название сессии/ }).fill(title);
   await page.getByRole("button", { name: /Создать сессию/ }).click();
   await page.locator(".client-session-button", { hasText: title }).click();
-  const stop = page.getByRole("button", { name: "Остановить агента" });
-  if (!(await stop.isVisible())) await page.getByRole("button", { name: "Запустить агента" }).click();
+  const stop = page.getByRole("switch", { name: "Агент сессии", checked: true });
+  if (!(await stop.isVisible())) await page.getByRole("switch", { name: "Агент сессии", checked: false }).click();
   await expect(stop).toBeEnabled({ timeout: 15_000 });
 }
 
@@ -122,8 +122,8 @@ test("catalog, installation, changed file, beacon, finding", async ({ page }) =>
   await expect(beacon(page, "problems")).toHaveAttribute("title", /Проблемы · 1/);
 
   // The beacon works from the keyboard and leads to the new finding only.
-  await page.getByRole("button", { name: "Остановить агента" }).click();
-  await expect(page.getByRole("button", { name: "Запустить агента" })).toBeEnabled();
+  await page.getByRole("switch", { name: "Агент сессии", checked: true }).click();
+  await expect(page.getByRole("switch", { name: "Агент сессии", checked: false })).toBeEnabled();
   await expect(beacon(page, "problems")).toBeVisible();
   await beacon(page, "problems").focus();
   await page.keyboard.press("Enter");
@@ -156,15 +156,15 @@ test("the terminal fills the workspace; the agent is run from the session row an
   await expect(menu).toBeVisible();
   await page.screenshot({ path: "test-results/session-menu.png" });
   await menu.getByRole("menuitem", { name: /^Запустить / }).first().click();
-  await expect(row("First").getByRole("button", { name: "Остановить агента" })).toBeEnabled({ timeout: 15_000 });
+  await expect(row("First").getByRole("switch", { name: "Агент сессии", checked: true })).toBeEnabled({ timeout: 15_000 });
   await expect(row("Second").locator(".terminal-toolbar")).toHaveCount(0);
   // The open row stays in the page while the list is drawn again.
-  await row("First").getByRole("button", { name: "Остановить агента" }).focus();
+  await row("First").getByRole("switch", { name: "Агент сессии", checked: true }).focus();
   await expect(row("First")).toHaveAttribute("data-running", "true", { timeout: 10_000 });
-  await expect(row("First").getByRole("button", { name: "Остановить агента" })).toBeFocused();
+  await expect(row("First").getByRole("switch", { name: "Агент сессии", checked: true })).toBeFocused();
   await row("First").click({ button: "right" });
   await menu.getByRole("menuitem", { name: "Остановить агента" }).click();
-  await expect(row("First").getByRole("button", { name: "Запустить агента" })).toBeEnabled({ timeout: 15_000 });
+  await expect(row("First").getByRole("switch", { name: "Агент сессии", checked: false })).toBeEnabled({ timeout: 15_000 });
   // An agent stopped on request is not a failure.
   await expect(row("First").locator('[data-mark="agent"]')).toBeHidden();
 });

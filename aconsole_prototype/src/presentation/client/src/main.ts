@@ -3,6 +3,7 @@ import { CompanionLink } from "./store/companion_link";
 import { ApprovalQueue, type ApprovalCoverage } from "./store/approval_queue";
 import { DiagnosticsLink } from "./store/project_state_follower";
 import { SessionStore, type SessionRecord } from "./store/session_store";
+import { watchUiPrefs } from "./store/ui_prefs";
 import {
   WsClient,
   type WsClientOptions,
@@ -176,6 +177,8 @@ export class ClientApplication {
   private readonly approvals: ApprovalQueue | null;
   private readonly approvalPanel: ApprovalPanel | null;
   private readonly settingsMenu: SettingsMenu | null;
+  /** Opens the dialog that registers an agent profile; set once the view is ready. */
+  private addProfile: (() => void) | null = null;
   private readonly companion: CompanionLink | null;
 
   /** Session id → CLI running in this project, and whether its model is mid-turn. */
@@ -256,13 +259,27 @@ export class ClientApplication {
           this.storeValue.list(this.projectId).find((session) => session.sessionId === id)?.title,
         (id) => { this.openWorkspace(this.projectId, id); })
       : null;
+    // The gear lives in the window's top bar; it reaches this menu with the event below.
     this.settingsMenu = live ? new SettingsMenu(
-      this.view.headActions, root, this.clientValue, projectNameOf(bootstrap.projectRoot ?? ""),
+      null, root, this.clientValue, projectNameOf(bootstrap.projectRoot ?? ""),
       () => this.shellValue.activeWorkspace?.sessionId
-        ?? this.storeValue.list(this.projectId)[0]?.sessionId) : null;
+        ?? this.storeValue.list(this.projectId)[0]?.sessionId, this.projectId, {
+        profiles: () => bootstrap.profiles ?? [],
+        detected: () => bootstrap.agents ?? [],
+        addProfile: () => { this.addProfile?.(); },
+        limits: (host) => { this.agentLimits?.mountSettings(host); },
+      }) : null;
     root.addEventListener("aconsole:settings", (event) => {
-      const section = event instanceof CustomEvent && typeof event.detail === "string" ? event.detail : undefined;
-      void this.settingsMenu?.open(section);
+      const detail: unknown = event instanceof CustomEvent ? event.detail : undefined;
+      if (typeof detail === "string" || detail === undefined) {
+        void this.settingsMenu?.open(detail);
+        return;
+      }
+      const record = asRecord(detail);
+      const section = typeof record?.["section"] === "string" ? record["section"] : undefined;
+      const projects = Array.isArray(record?.["projects"])
+        ? (record["projects"] as { id: string; label: string }[]) : undefined;
+      void this.settingsMenu?.open(section, undefined, projects);
     });
 
     this.unsubscribeStore = this.storeValue.subscribe((): void => {
@@ -359,6 +376,7 @@ export class ClientApplication {
         customProfile,
       );
       this.view.setProfileHandler(showProfile);
+      this.addProfile = showProfile;
       if ((bootstrap.profiles ?? []).length === 0) {
         showProfile();
       } else {
@@ -558,6 +576,12 @@ export class ClientApplication {
       waiting: (id) => this.approvals?.waiting(id) ?? 0,
       coverage: (id) => this.approvals?.coverage(id),
     });
+    const terminal = this.shellValue.terminal;
+    const open = this.shellValue.activeWorkspace?.sessionId;
+    if (terminal instanceof SessionTerminalView && open !== undefined) {
+      terminal.setActivity(this.running.get(open)?.busy === true, (this.approvals?.waiting(open) ?? 0) > 0);
+    }
+    this.view.showCounts(rows.filter((row) => row.status !== "archived").length, this.running.size);
   }
 
   /** Re-bind the terminal after archive/restore so it shows the new state. */
@@ -647,7 +671,9 @@ class ClientView {
 
   private readonly container: HTMLElement;
 
-  private readonly showSkin: () => void;
+  private readonly stopPrefs: () => void;
+
+  private readonly projectStats: HTMLElement;
 
   private readonly projectSwitch: HTMLButtonElement;
 
@@ -692,7 +718,6 @@ class ClientView {
     const container = this.createElement("div");
     container.className = "client";
     container.dataset.view = "client";
-    container.dataset.skin = readSkin();
     this.container = container;
 
     this.status = this.createElement("div");
@@ -721,24 +746,9 @@ class ClientView {
     brand.textContent = "AConsole";
     this.headActions = this.createElement("span");
     this.headActions.className = "sidebar-head-actions";
-    const skin = this.createElement("button");
-    skin.type = "button";
-    skin.className = "skin-toggle";
-    this.showSkin = (): void => {
-      container.dataset.skin = readSkin(container.dataset.skin);
-      const cards = container.dataset.skin === "cards";
-      skin.title = cards ? "Skin: cards — switch to panels" : "Skin: panels — switch to cards";
-      skin.setAttribute("aria-label", skin.title);
-      skin.textContent = cards ? "▦" : "▤";
-    };
-    skin.addEventListener("click", () => {
-      container.dataset.skin = container.dataset.skin === "cards" ? "panels" : "cards";
-      try { localStorage.setItem(SKIN_KEY, container.dataset.skin); } catch { /* private mode */ }
-      for (const show of skinListeners) show();
-    });
-    skinListeners.add(this.showSkin);
-    this.showSkin();
-    this.headActions.append(this.status, skin);
+    // The layout is chosen in Settings → Appearance, for every project of the window.
+    this.stopPrefs = watchUiPrefs((prefs) => { container.dataset.skin = prefs.layout; });
+    this.headActions.append(this.status);
     head.append(brand, this.headActions);
 
     // The project is the parent row; its sessions hang under it.
@@ -776,6 +786,9 @@ class ClientView {
     this.addButton.hidden = true;
     this.addButton.addEventListener("click", () => { this.openDialogHandler?.(); });
     row.append(this.projectSwitch, this.projectCount, this.addButton);
+    this.projectStats = this.createElement("div");
+    this.projectStats.className = "project-stats";
+    this.projectStats.hidden = true;
 
     this.list = this.createElement("ul");
     this.list.className = "client-session-list";
@@ -797,7 +810,7 @@ class ClientView {
     this.archivedList.className = "client-session-list";
     this.archivedList.dataset.role = "archived-list";
     this.archivedBox.append(archivedHead, this.archivedList);
-    project.append(row, this.list, this.archivedBox);
+    project.append(row, this.projectStats, this.list, this.archivedBox);
     this.projectSlots = { section: project, row, pick: this.projectSwitch };
 
     this.workspaceHost = this.createElement("section");
@@ -850,6 +863,27 @@ class ClientView {
     this.projectPath.textContent = `\u200e${cut <= 0 ? "/" : trimmed.slice(0, cut)}\u200e`;
     this.projectPath.hidden = false;
     this.projectSwitch.title = `${projectRoot} — список проектов`;
+  }
+
+  /** «Сессий N · Агентов N» under the project name; agents come from the server's list of running CLIs. */
+  showCounts(sessions: number, agents: number): void {
+    const stat = (label: string, value: number, kind: string): HTMLElement => {
+      const item = this.createElement("span");
+      item.className = "project-stat";
+      item.dataset.kind = kind;
+      const name = this.createElement("span");
+      name.textContent = label;
+      const number = this.createElement("strong");
+      number.textContent = String(value);
+      item.append(name, number);
+      return item;
+    };
+    const key = `${sessions}:${agents}`;
+    if (this.projectStats.dataset.key === key) return;
+    this.projectStats.dataset.key = key;
+    this.projectStats.replaceChildren(stat("Сессий", sessions, "sessions"), stat("Агентов", agents, "agents"));
+    this.projectStats.hidden = this.projectPath.hidden;
+    this.projectStats.dataset.live = String(agents > 0);
   }
 
   setSessionActions(actions: SessionActions, profiles: readonly string[]): void {
@@ -1194,7 +1228,7 @@ class ClientView {
   }
 
   dispose(): void {
-    skinListeners.delete(this.showSkin);
+    this.stopPrefs();
     this.sessionMenu?.dispose();
     this.selectHandler = null;
     this.openDialogHandler = null;
@@ -1224,20 +1258,6 @@ class ClientView {
     tag: K,
   ): HTMLElementTagNameMap[K] {
     return this.documentValue.createElement(tag);
-  }
-}
-
-const SKIN_KEY = "aconsole.skin";
-
-/** All projects of the window wear one skin. */
-const skinListeners = new Set<() => void>();
-
-/** "panels" (flat, edge to edge) or "cards" (every area its own card). */
-function readSkin(fallback = "panels"): string {
-  try {
-    return localStorage.getItem(SKIN_KEY) === "cards" ? "cards" : "panels";
-  } catch {
-    return fallback;
   }
 }
 

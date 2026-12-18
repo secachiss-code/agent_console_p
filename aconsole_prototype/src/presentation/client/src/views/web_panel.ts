@@ -1,3 +1,4 @@
+import { settingsLink } from "../ui/glass";
 import { pendingAsks, type AskParams, type PendingAsks } from "../store/pending_asks";
 import type {
   WebMessageView, WebModeView, WebProviderView, WebState, WebTaskView,
@@ -180,7 +181,7 @@ export class WebPanel {
     this.submit = this.text("button", "Отправить", "web-primary");
     this.submit.type = "submit";
     const buttons = this.el("div", "extension-actions");
-    buttons.append(this.submit, this.autoRow);
+    buttons.append(this.submit, this.autoRow, settingsLink(this.doc, "web", "Web"));
     form.append(this.input, buttons, this.terms);
     root.addEventListener("input", () => { this.keepDraft(); });
     root.addEventListener("change", () => { this.keepDraft(); });

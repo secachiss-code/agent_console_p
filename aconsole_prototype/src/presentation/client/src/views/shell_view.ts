@@ -1,3 +1,4 @@
+import { attachSegmentThumb } from "../ui/glass";
 import { SessionStore } from "../store/session_store";
 import { ConceptView } from "./concept_view";
 import { DiffView } from "./diff_view";
@@ -451,6 +452,8 @@ export class ShellView {
       label.textContent = group.label;
       box.append(label);
       nav.append(box);
+      // The selected section stands on a glass thumb that moves between the buttons.
+      attachSegmentThumb(box);
       for (const id of group.ids) groups.set(id, box);
     }
 
