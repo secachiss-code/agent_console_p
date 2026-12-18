@@ -16,11 +16,12 @@ from uuid import uuid4
 
 import msgspec
 
+from bootstrap import fix_checks as checks
 from bootstrap.extension_services import ExtensionServices
 from bootstrap.fix_agent_dto import Agent
 from bootstrap.fix_worker import FixWorker, now_ms
 from bootstrap.project_analysis import ProjectAnalysis
-from contracts.finding_fix_dto import FixItem, FixQueue, FixTarget
+from contracts.finding_fix_dto import FixItem, FixQueue, FixTarget, TrendPoint
 from infrastructure.persistence.fix_history import FixHistory
 
 _LOG = logging.getLogger(__name__)
@@ -37,11 +38,14 @@ class FindingFixes:
         self.history = FixHistory(folder)
         self._notify = notify
         self._agent = agent
-        self._worker = FixWorker(root, analysis, extensions, self.history, self._show)
+        self._analysis = analysis
+        self._worker = FixWorker(root, analysis, extensions, self.history, self._show,
+                                 self._measure)
         self._paused = False
         self._wake = asyncio.Event()
         self._task: asyncio.Task[None] | None = None
         self._current: asyncio.Task[FixItem] | None = None
+        self._current_ran = False
         for item in tuple(self.history.items.values()):
             if item.state in _OPEN:
                 self.history.save(_ended(item, "cancelled", "AConsole was stopped"))
@@ -98,11 +102,14 @@ class FindingFixes:
         counts = Counter(item.state for item in items)
         state = "paused" if self._paused and counts["queued"] else \
             "running" if counts["running"] or counts["queued"] else "idle"
+        items = [msgspec.structs.replace(item, activity=tuple(self._worker.activity))
+                 if item.state == "running" else item for item in items]
         waiting = [item.created_at_ms for item in items if item.state in _OPEN]
         batch = [item for item in items if waiting and item.created_at_ms >= min(waiting)]
         return FixQueue(state=state, counts=dict(counts), total=len(items),
                         items=tuple(reversed(items[-limit:])), batch_total=len(batch),
-                        batch_done=sum(item.state not in _OPEN for item in batch))
+                        batch_done=sum(item.state not in _OPEN for item in batch),
+                        trend=tuple(self.history.trend))
 
     async def close(self) -> None:
         if self._task is not None:
@@ -125,9 +132,15 @@ class FindingFixes:
             queued = next((item for item in self.history.items.values()
                            if item.state == "queued"), None)
             if queued is None or self._paused:
+                if queued is None and self._current_ran:
+                    self._current_ran = False
+                    if await checks.settle(self._analysis):
+                        await self._measure()
+                    continue  # Fixes may have been asked for meanwhile.
                 self._wake.clear()
                 _ = await self._wake.wait()
                 continue
+            self._current_ran = True
             self._current = asyncio.create_task(
                 self._worker.run(queued, self._agent(queued.profile_id)))
             try:
@@ -144,6 +157,11 @@ class FindingFixes:
                 self._show(_ended(self.history.items[queued.fix_id], "failed", str(error)))
             finally:
                 self._current = None
+
+    async def _measure(self) -> None:
+        totals = (await self._analysis.read.status(None)).totals
+        self.history.measure(TrendPoint(at_ms=now_ms(), errors=totals.errors,
+                                        warnings=totals.warnings))
 
     def _show(self, item: FixItem | None) -> None:
         if item is not None:

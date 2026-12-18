@@ -10,7 +10,8 @@ from __future__ import annotations
 
 import asyncio
 import time
-from collections.abc import Callable
+from collections import deque
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import final
 
@@ -39,18 +40,25 @@ class FixWorker:
 
     def __init__(
         self, root: Path, analysis: ProjectAnalysis, extensions: ExtensionServices,
-        history: FixHistory, show: Callable[[FixItem], None],
+        history: FixHistory, show: Callable[[FixItem | None], None],
+        settled: Callable[[], Awaitable[None]],
     ) -> None:
+        """``settled`` runs each time the checks caught up with the files."""
         self._root = root
         self._analysis = analysis
         self._extensions = extensions
         self._history = history
         self._show = show
+        self._settled = settled
+        self.activity: deque[str] = deque(maxlen=12)
+        """What the agent of the running fix did last, newest last."""
 
     async def run(self, item: FixItem, agent: Agent | None) -> FixItem:
+        self.activity.clear()
         item = self._step(item, "check", "Жду свежую проверку")
         if not await checks.settle(self._analysis):
             return self._end(item, "failed", "Проверки не закончились вовремя")
+        await self._settled()
         target = item.target
         check = self._analysis.queue.checks.get((target.extension_id, target.check_id))
         if check is None:
@@ -97,7 +105,7 @@ class FixWorker:
             prompt = fix_prompt(item.target, copy.folder, line, details.links, details.symbols)
             item = self._step(item, "model", f"Модель работает: {agent.kind}")
             answer = await run_agent(agent.kind, agent.executable, item.model, prompt,
-                                     copy.folder, _AGENT_S)
+                                     copy.folder, _AGENT_S, self._seen)
             self._history.keep_text(item.fix_id, "answer", answer.text)
             item = msgspec.structs.replace(
                 item, tokens_in=answer.tokens_in, tokens_out=answer.tokens_out,
@@ -143,17 +151,32 @@ class FixWorker:
         return self._end(item, "applied", "Исправлено и проверено")
 
     def _step(self, item: FixItem, stage: str, step: str) -> FixItem:
-        item = msgspec.structs.replace(item, state="running", stage=stage, step=step,
-                                       started_at_ms=item.started_at_ms or now_ms())
+        now = now_ms()
+        item = msgspec.structs.replace(
+            item, state="running", stage=stage, step=step, stage_at_ms=now,
+            started_at_ms=item.started_at_ms or now, stages=_spent(item, now))
         self._show(item)
         return item
 
     def _end(self, item: FixItem, state: str, reason: str) -> FixItem:
-        item = msgspec.structs.replace(item, state=state, step="", reason=reason,
-                                       finished_at_ms=now_ms())
+        now = now_ms()
+        item = msgspec.structs.replace(
+            item, state=state, step="", reason=reason, finished_at_ms=now, stage_at_ms=0,
+            stages=_spent(item, now), activity=tuple(self.activity))
         self._show(item)
         return item
 
+    def _seen(self, line: str) -> None:
+        self.activity.append(f"{time.strftime('%H:%M:%S')} {line}")
+        self._show(None)
 
 def now_ms() -> int:
     return time.time_ns() // 1_000_000
+
+
+def _spent(item: FixItem, now: int) -> dict[str, int]:
+    """The time per stage, with the present stage counted up to ``now``."""
+    stages = dict(item.stages)
+    if item.stage and item.stage_at_ms:
+        stages[item.stage] = stages.get(item.stage, 0) + now - item.stage_at_ms
+    return stages

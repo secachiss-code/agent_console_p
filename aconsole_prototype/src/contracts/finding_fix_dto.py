@@ -68,6 +68,12 @@ class FixItem(msgspec.Struct, frozen=True, kw_only=True):
     """The stage reached: check, safe, copy, model, verify, apply; a finished fix keeps the
     stage it ended at."""
     started_at_ms: int = 0
+    stage_at_ms: int = 0
+    """When the present stage began; zero once the fix ended."""
+    stages: dict[str, int] = msgspec.field(default_factory=dict)
+    """Milliseconds spent in every stage passed."""
+    activity: tuple[str, ...] = ()
+    """The last things the agent did, newest last, such as «читает a.py»."""
     reason: str = ""
     files: tuple[str, ...] = ()
     tokens_in: int = 0
@@ -76,6 +82,14 @@ class FixItem(msgspec.Struct, frozen=True, kw_only=True):
     cost_usd: float = 0.0
     verified: bool = False
     """The analyzer ran again on the changed copy and the finding was gone."""
+
+
+class TrendPoint(msgspec.Struct, frozen=True, kw_only=True):
+    """The findings of the project at one moment of fixing."""
+
+    at_ms: int
+    errors: int
+    warnings: int
 
 
 class FixQueue(msgspec.Struct, frozen=True, kw_only=True):
@@ -90,6 +104,8 @@ class FixQueue(msgspec.Struct, frozen=True, kw_only=True):
     batch_total: int = 0
     """Fixes of the present batch: everything asked for since the queue was last empty."""
     batch_done: int = 0
+    trend: tuple[TrendPoint, ...] = ()
+    """Errors and warnings of the project, measured before and after fixes."""
 
 
 class FixDetail(msgspec.Struct, frozen=True, kw_only=True):

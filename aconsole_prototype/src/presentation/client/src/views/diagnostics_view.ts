@@ -99,7 +99,8 @@ export class DiagnosticsView {
     this.scope = this.choice("Объём", [["error", "Только ошибки"], ["filter", "Как в фильтре"]]);
     this.scope.title = "Что берёт «Исправить выбранные»";
     this.fixes.bar.prepend(this.scope.parentElement ?? this.scope);
-    host.append(tools, this.fixes.bar, this.summary, this.checks, this.message, this.list,
+    host.append(tools, this.fixes.bar, this.summary, this.checks, this.message,
+      this.fixes.overview, this.list,
       this.more);
     this.follower = new ProjectStateFollower(client, sessionId, () => { this.follow(); });
   }

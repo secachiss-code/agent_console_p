@@ -10,11 +10,13 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TypeGuard
 
-from infrastructure.runtime.process_wait import collect_process
+from infrastructure.agents.headless_events import describe
+from infrastructure.runtime.process_wait import terminate_and_reap
 
 _CAP = 8 * 1024 * 1024
 _OPENCODE = json.dumps({"permission": {"shell": "deny", "bash": "deny", "webfetch": "deny"}})
@@ -35,7 +37,8 @@ def command(kind: str, executable: Path, model: str, prompt: str, folder: Path) 
     """``kind``: ``claude``, ``codex`` or ``opencode``."""
     chosen = ["--model", model] if model else []
     if kind == "claude":
-        return [str(executable), "-p", prompt, "--output-format", "json", *chosen,
+        return [str(executable), "-p", prompt, "--output-format", "stream-json", "--verbose",
+                *chosen,
                 "--permission-mode", "acceptEdits", "--allowedTools", "Read,Edit,Write,Glob,Grep",
                 "--disallowedTools", "Bash,WebFetch,WebSearch"]
     if kind == "codex":
@@ -46,22 +49,45 @@ def command(kind: str, executable: Path, model: str, prompt: str, folder: Path) 
 
 async def run_agent(
     kind: str, executable: Path, model: str, prompt: str, folder: Path, timeout_s: float,
+    seen: Callable[[str], None] = lambda _: None,
 ) -> AgentAnswer:
+    """``seen`` gets a short line for every action of the agent while it works."""
     environment = {**os.environ, "OPENCODE_CONFIG_CONTENT": _OPENCODE} if kind == "opencode" \
         else dict(os.environ)
     process = await asyncio.create_subprocess_exec(
         *command(kind, executable, model, prompt, folder), cwd=folder, env=environment,
         stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE, start_new_session=True)
-    now = asyncio.get_running_loop().time
-    result = await collect_process(process, deadline=now() + timeout_s, cap=_CAP)
-    if result.timed_out:
+        stderr=asyncio.subprocess.PIPE, start_new_session=True, limit=_CAP)
+    lines: list[str] = []
+    errors = bytearray()
+
+    async def follow() -> None:
+        assert process.stdout is not None and process.stderr is not None
+        stderr = asyncio.create_task(process.stderr.read(_CAP))
+        while raw := await process.stdout.readline():
+            line = raw.decode("utf-8", "replace")
+            lines.append(line)
+            event = _object(line)
+            said = describe(event) if event is not None else None
+            if said:
+                seen(said)
+        errors.extend(await stderr)
+        _ = await process.wait()
+
+    try:
+        async with asyncio.timeout(timeout_s):
+            await follow()
+    except TimeoutError:
+        await terminate_and_reap(process)
         return AgentAnswer(False, f"The agent did not finish in {int(timeout_s)} s")
-    answer = read_answer(result.stdout.decode("utf-8", "replace"))
-    if result.exit_code != 0:
-        tail = result.stderr.decode("utf-8", "replace").strip().splitlines()
+    except BaseException:
+        await terminate_and_reap(process)
+        raise
+    answer = read_answer("".join(lines))
+    if process.returncode != 0:
+        tail = errors.decode("utf-8", "replace").strip().splitlines()
         reason = tail[-1][:300] if tail else answer.text[:300]
-        return AgentAnswer(False, f"The agent exited with {result.exit_code}: {reason}",
+        return AgentAnswer(False, f"The agent exited with {process.returncode}: {reason}",
                            answer.tokens_in, answer.tokens_out, answer.tokens_cached,
                            answer.cost_usd)
     return answer

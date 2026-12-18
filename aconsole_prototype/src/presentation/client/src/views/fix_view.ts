@@ -3,6 +3,7 @@ import type {
 } from "../contracts/finding_fix";
 import type { FindingItem } from "../contracts/project_state";
 import { clock, messageOf } from "../store/project_state_follower";
+import { duration, fixOverview, STAGES, timeline } from "./fix_charts";
 import type { JsonValue, WsClient } from "../transport/ws_client";
 
 const PROFILE_KEY = "aconsole.fix.profile";
@@ -15,15 +16,6 @@ const STATES: Readonly<Record<string, string>> = {
 const QUEUE: Readonly<Record<string, string>> = {
   idle: "Очередь пуста", running: "Идут исправления", paused: "Пауза",
 };
-/** The stages of one fix, in order; ``safe`` is the extension's own fix, without tokens. */
-const STAGES: readonly (readonly [string, string, string])[] = [
-  ["check", "Проверка", "Замечание ещё есть в свежем отчёте анализатора"],
-  ["safe", "Автоисправление", "Безопасное исправление самого расширения, без токенов"],
-  ["copy", "Копия", "Копия проиндексированных файлов во временном каталоге"],
-  ["model", "Модель", "Новая сессия CLI правит копию"],
-  ["verify", "Перепроверка", "Анализатор проверяет копию: замечание ушло, новых ошибок нет"],
-  ["apply", "Применение", "Изменение переносится в проект, если файлы там не менялись"],
-];
 const GUIDE = "Каждое исправление проходит этапы по очереди: " +
   STAGES.map(([, title, hint]) => `${title} — ${hint.toLowerCase()}`).join("; ") +
   ". «Автоисправление» идёт без модели; «Исправить моделью» пропускает автоисправление; " +
@@ -36,6 +28,8 @@ const MODELS: Readonly<Record<string, readonly string[]>> = {
 /** «Исправить»: the CLI and model of fixes, the queue, and the history of fixes. */
 export class FixControls {
   readonly bar: HTMLElement;
+  /** The overview of fixes; shown together with their history. */
+  readonly overview: HTMLElement;
   private readonly doc: Document;
   private readonly profile: HTMLSelectElement;
   private readonly model: HTMLInputElement;
@@ -55,6 +49,8 @@ export class FixControls {
   ) {
     this.doc = doc;
     this.bar = this.el("div", "workspace-toolbar fix-bar");
+    this.overview = this.el("div");
+    this.overview.hidden = true;
     this.bar.setAttribute("role", "group");
     this.bar.setAttribute("aria-label", "Исправление замечаний");
     const pick = this.el("label");
@@ -119,6 +115,7 @@ export class FixControls {
   /** Show the history of fixes in ``host`` until another list takes it. */
   showHistory(host: HTMLElement | null): void {
     this.history = host;
+    this.overview.hidden = host === null;
     this.render();
   }
 
@@ -206,6 +203,7 @@ export class FixControls {
     }
     this.controls.replaceChildren(...buttons);
     if (this.history?.isConnected) {
+      this.overview.replaceChildren(fixOverview(this.doc, queue));
       const open = new Set(Array.from(this.history.querySelectorAll<HTMLElement>("details[open]"),
         (node) => node.dataset.fix ?? ""));
       this.history.replaceChildren(...queue.items.map((item) => this.row(item, open.has(item.fix_id))));
@@ -228,7 +226,7 @@ export class FixControls {
         (item.cost_usd ? ` · $${item.cost_usd.toFixed(3)}` : "")));
     }
     if (item.finished_at_ms) head.append(this.text("span", clock(item.finished_at_ms)));
-    row.append(head, this.track(item), this.text("p", item.step || item.reason || item.target.message));
+    row.append(head, this.track(item), timeline(this.doc, item, Date.now()), this.text("p", item.step || item.reason || item.target.message));
     if (item.state === "review") {
       row.append(this.button("Применить", () => { void this.decide("fix.apply", item.fix_id); }),
         this.button("Отклонить", () => { void this.decide("fix.discard", item.fix_id); }));
@@ -349,11 +347,6 @@ export class FixControls {
     if (className) node.className = className;
     return node;
   }
-}
-
-function duration(ms: number): string {
-  const seconds = Math.max(0, Math.round(ms / 1000));
-  return seconds < 60 ? `${seconds} с` : `${Math.floor(seconds / 60)} мин ${seconds % 60} с`;
 }
 
 function elapsed(since: number): string {

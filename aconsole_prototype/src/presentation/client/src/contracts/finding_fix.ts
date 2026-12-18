@@ -49,6 +49,9 @@ export interface FixItem {
   readonly step?: string;
   readonly stage?: string;
   readonly started_at_ms?: number;
+  readonly stage_at_ms?: number;
+  readonly stages?: { readonly [key: string]: number };
+  readonly activity?: readonly string[];
   readonly reason?: string;
   readonly files?: readonly string[];
   readonly tokens_in?: number;
@@ -56,6 +59,12 @@ export interface FixItem {
   readonly tokens_cached?: number;
   readonly cost_usd?: number;
   readonly verified?: boolean;
+}
+
+export interface TrendPoint {
+  readonly at_ms: number;
+  readonly errors: number;
+  readonly warnings: number;
 }
 
 export interface FixQueue {
@@ -66,6 +75,7 @@ export interface FixQueue {
   readonly added?: number;
   readonly batch_total?: number;
   readonly batch_done?: number;
+  readonly trend?: readonly TrendPoint[];
 }
 
 export interface FixDetail {

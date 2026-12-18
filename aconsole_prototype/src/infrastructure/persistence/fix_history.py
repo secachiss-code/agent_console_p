@@ -13,9 +13,11 @@ from typing import final
 
 import msgspec
 
-from contracts.finding_fix_dto import FixItem
+from contracts.finding_fix_dto import FixItem, TrendPoint
 
 _DECODER = msgspec.json.Decoder(FixItem)
+_POINT = msgspec.json.Decoder(TrendPoint)
+_POINTS = 500
 _COMPACT_AT = 4 * 1024 * 1024
 
 
@@ -24,8 +26,11 @@ class FixHistory:
     def __init__(self, folder: Path) -> None:
         self._folder = folder
         self._log = folder / "history.jsonl"
+        self._trend = folder / "trend.jsonl"
         self.items: dict[str, FixItem] = {}
         """By id, in the order the fixes were asked for."""
+        self.trend: list[TrendPoint] = []
+        """Errors and warnings of the project over the fixes, oldest first."""
         self._load()
 
     def save(self, item: FixItem) -> None:
@@ -35,6 +40,17 @@ class FixHistory:
             _ = stream.write(msgspec.json.encode(item) + b"\n")
         if self._log.stat().st_size > _COMPACT_AT:
             self._compact()
+
+    def measure(self, point: TrendPoint) -> None:
+        """Keep a new measurement; an unchanged one only when an hour has passed."""
+        last = self.trend[-1] if self.trend else None
+        if last is not None and (last.errors, last.warnings) == (point.errors, point.warnings) \
+                and point.at_ms - last.at_ms < 3_600_000:
+            return
+        self.trend = [*self.trend[-(_POINTS - 1):], point]
+        self._folder.mkdir(parents=True, exist_ok=True)
+        with self._trend.open("ab") as stream:
+            _ = stream.write(msgspec.json.encode(point) + b"\n")
 
     def keep_text(self, fix_id: str, kind: str, text: str) -> None:
         """``kind``: ``diff`` or ``answer``."""
@@ -48,6 +64,11 @@ class FixHistory:
             return ""
 
     def _load(self) -> None:
+        try:
+            for line in self._trend.read_bytes().splitlines()[-_POINTS:]:
+                self.trend.append(_POINT.decode(line))
+        except (OSError, msgspec.DecodeError):
+            pass
         try:
             lines = self._log.read_bytes().splitlines()
         except OSError:
