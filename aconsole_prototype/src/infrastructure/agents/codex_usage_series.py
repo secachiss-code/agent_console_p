@@ -6,15 +6,16 @@ cumulative ``thread_token_usage``. Its key is ``response:<response_id>``. Every
 Codex also writes ``event_msg/token_count`` snapshots: ``last_token_usage``
 (one request) and, usually, the cumulative ``total_token_usage`` of the
 rollout. A snapshot has no id, so its key is the rollout id, the generation of
-the log and the byte offset where its line starts. Once a rollout has given a
-canonical record, records are the facts and snapshots only confirm them: a
-snapshot whose total the records already reached adds nothing. One that went
-further is held as *pending* until a record reaches its total; a second
-uncovered snapshot adds the held one as its own request. A record whose total
-equals one a snapshot already counted (snapshots came first) adds nothing.
-The position keeps all of this between reads and restarts.
+the log and the byte offset where its line starts.
 
-Otherwise ``codex_usage_counters.judge`` decides. Fresh input is ``input_tokens``
+Both kinds describe the same requests, in either order, so the cumulative
+total already counted is the mark: a record or snapshot whose total the mark
+reaches was counted and adds nothing; a record past it adds its own usage and
+moves the mark; a snapshot past it is judged by ``codex_usage_counters.judge``
+(one request, or a confirmed difference of unknown requests). A record without
+a total moves the mark by its usage; a record of another thread starts a new
+mark. Nothing is held back, so nothing is lost at the end of a log, and the sum
+of a thread is its last total. Fresh input is ``input_tokens``
 less cached input and cache writes; counters that cannot add up are kept and marked
 ``inconsistent``. Events that can change the cached prefix flag the next request.
 """
@@ -34,7 +35,6 @@ from infrastructure.agents.codex_usage_counters import (
     int_,
     judge,
     reaches,
-    same,
 )
 from infrastructure.agents.usage_fact import count, epoch_ms, is_object, text, usage_event
 from infrastructure.agents.usage_log_dto import UsageCursor, UsageSource
@@ -65,18 +65,21 @@ class _Series:
         self._last_usage = cursor.last_usage
         self._active = cursor.active
         self._canonical = cursor.canonical
-        self._pending = cursor.pending
         self._flags: list[str] = list(cursor.flags)
         self._effort = cursor.effort
         self._mode = cursor.mode
-        self._seen_meta = cursor.offset > 0
+        self._seen_meta = cursor.meta
+        self._thread = cursor.thread
+        if cursor.pending is not None:
+            # A snapshot a 0.2.27 position still held back: count it now, once.
+            self._held(cursor.pending)
 
     def cursor(self) -> UsageCursor:
         return msgspec.structs.replace(
             self._start, model=self._model, last_total=self._last_total,
             last_usage=self._last_usage, active=self._active, canonical=self._canonical,
-            pending=self._pending, flags=tuple(dict.fromkeys(self._flags)), effort=self._effort,
-            mode=self._mode)
+            pending=None, flags=tuple(dict.fromkeys(self._flags)), effort=self._effort,
+            mode=self._mode, meta=self._seen_meta, thread=self._thread)
 
     def take(self, offset: int, row: dict[str, object]) -> None:
         payload = row.get("payload")
@@ -124,17 +127,19 @@ class _Series:
         raw_total = record.get("thread_token_usage") or record.get("total_token_usage")
         total = counters(raw_total) if is_object(raw_total) else None
         self._model = text(record.get("model")) or self._model
-        was_canonical, self._canonical = self._canonical, True
-        if total is not None and not was_canonical and same(total, self._last_total):
-            # A snapshot before the first canonical record of the rollout already counted it.
-            self._pending = None
-            return
-        if total is not None:
-            self._last_total = total
-            if self._pending is not None and reaches(total, self._pending.get("total")):
-                self._pending = None
+        self._canonical = True
+        self._active = False
         session = (text(record.get("thread_id")) or text(record.get("session_id"))
                    or self._source.provider_session_id)
+        if self._thread and session != self._thread:
+            self._last_total = None
+        self._thread = session
+        if total is None:
+            total = _plus(self._last_total, usage) if self._last_total is not None else None
+        elif reaches(self._last_total, total):
+            return  # A snapshot of the same request was counted first.
+        if total is not None:
+            self._last_total = total
         self._add(usage, f"response:{response}", session, exact=True,
                   at=epoch_ms(row.get("timestamp")), source="codex_record")
 
@@ -143,10 +148,9 @@ class _Series:
         last = counters(raw_last) if is_object(raw_last) else None
         total = counters(raw_total) if is_object(raw_total) else None
         key = f"{self._source.provider_session_id}:{self._start.generation}:{offset}"
-        at = epoch_ms(row.get("timestamp"))
-        if self._canonical:
-            self._confirm(key, last, total, at)
-            return
+        if self._canonical and total is not None and reaches(self._last_total, total):
+            self._active = False
+            return  # The record of this request was counted first.
         found = judge(last, total, self._last_total, self._last_usage, self._active)
         if total is not None:
             self._last_total = total
@@ -155,26 +159,14 @@ class _Series:
         self._active = False
         if found is not None:
             spent, exact = found
-            self._add(spent, key, self._source.provider_session_id, exact=exact, at=at,
-                      source="codex_snapshot")
+            self._add(spent, key, self._source.provider_session_id, exact=exact,
+                      at=epoch_ms(row.get("timestamp")), source="codex_snapshot")
 
-    def _confirm(
-        self, key: str, last: Counters | None, total: Counters | None, at: int | None,
-    ) -> None:
-        """A snapshot of a canonical rollout: a confirmation, or a request still uncovered."""
-        self._active = False
-        if total is None or last is None or reaches(self._last_total, total):
-            return
-        if self._pending is not None:
-            held = self._pending
-            self._pending = None
-            usage = held.get("last")
-            if is_object(usage):
-                self._add(counters(usage), str(held.get("key")),
-                          self._source.provider_session_id, exact=True,
-                          at=int_(held.get("at")), source="codex_snapshot")
-        self._pending = {"key": key, "last": dict(last), "total": dict(total), "at": at}
-        self._last_total = total
+    def _held(self, held: dict[str, object]) -> None:
+        usage = held.get("last")
+        if is_object(usage):
+            self._add(counters(usage), str(held.get("key")), self._source.provider_session_id,
+                      exact=True, at=int_(held.get("at")) or None, source="codex_snapshot")
 
     def _add(
         self, spent: Counters, key: str, session: str, *, exact: bool, at: int | None,
@@ -198,3 +190,9 @@ class _Series:
             request_key=key, flags=tuple(dict.fromkeys(self._flags)), effort=self._effort,
             metric_source=source, coverage=coverage))
         self._flags = []
+
+
+def _plus(total: Counters, usage: Counters) -> Counters:
+    """The cumulative total after one more request of ``usage``."""
+    return {key: (value or 0) + (usage.get(key) or 0) for key, value in total.items()}
+

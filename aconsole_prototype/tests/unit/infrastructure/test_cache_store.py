@@ -69,3 +69,21 @@ def test_a_full_cache_evicts_the_least_recently_used(cache: CacheDb) -> None:
     assert stats["evictions"] > 0
     assert cache.fetch("snapshot", "v11") == value
     assert int(str(stats["bytes"])) <= 1 << 20
+
+
+def test_a_value_too_large_forgets_the_older_one(cache: CacheDb) -> None:
+    assert cache.store("answer", "k", b"old")
+    assert not cache.store("answer", "k", b"x" * (MAX_VALUE_BYTES + 1))
+    assert cache.fetch("answer", "k") is None
+
+
+def test_a_smaller_limit_keeps_the_most_recent_values(cache: CacheDb) -> None:
+    value = b"y" * (200 * 1024)
+    for index in range(40):
+        assert cache.store("snapshot", f"v{index}", value), index
+    limit = cache.configure(4 << 20, 1800)
+    stats = cache.stats()
+    assert limit == 4 << 20
+    assert 0 < int(str(stats["entries"])) < 40
+    assert cache.fetch("snapshot", "v39") == value
+    assert cache.fetch("snapshot", "v0") is None

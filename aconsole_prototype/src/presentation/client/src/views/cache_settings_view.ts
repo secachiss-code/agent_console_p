@@ -14,10 +14,8 @@ interface Policy {
   rev: number;
   auto: boolean;
   diagnostics_enabled: boolean;
-  diagnostic_detail: string;
   local_capacity_mib: number;
   local_ttl_s: number;
-  experiment_budget_tokens: number;
   defaults: Values;
   profiles: Record<string, Values>;
   models: Record<string, Values>;
@@ -55,19 +53,16 @@ interface CacheSettings {
   readonly local: LocalStats;
 }
 
-const CHOICES: readonly (readonly [string, string, readonly (readonly [string, string])[]])[] = [
+/** ``[field, label, options, model level]``: only OpenCode reads a model's own values. */
+const CHOICES: readonly (readonly [string, string, readonly (readonly [string, string])[], boolean])[] = [
   ["claude_main_ttl", "Claude Code: срок жизни кэша основной сессии",
-    [["default", "как решит Claude Code"], ["5m", "5 минут"], ["1h", "1 час"]]],
+    [["default", "как решит Claude Code"], ["5m", "5 минут"], ["1h", "1 час"]], false],
   ["claude_subagent_ttl", "Claude Code: срок жизни кэша субагентов",
-    [["default", "как решит Claude Code"], ["5m", "5 минут"], ["1h", "1 час"]]],
+    [["default", "как решит Claude Code"], ["5m", "5 минут"], ["1h", "1 час"]], false],
   ["ttl", "OpenCode: срок жизни кэша модели (settings.cache.ttl)",
-    [["default", "по умолчанию"], ["5m", "5m"], ["1h", "1h"], ["30m", "30m"], ["12h", "12h"], ["24h", "24h"]]],
+    [["default", "по умолчанию"], ["5m", "5m"], ["1h", "1h"], ["30m", "30m"], ["12h", "12h"], ["24h", "24h"]], true],
   ["opencode_cache_format", "OpenCode: формат кэша прокси (cacheFormat)",
-    [["default", "автоматически"], ["anthropic", "anthropic"], ["alibaba", "alibaba"]]],
-  ["provider_cache_mode", "Режим кэша провайдера (только стенд прямого API)",
-    [["default", "по умолчанию"], ["implicit", "implicit"], ["explicit", "explicit"], ["off", "выключен (диагностика)"]]],
-  ["cache_key_policy", "prompt_cache_key (только стенд прямого API)",
-    [["default", "не задавать"], ["scope", "стабильная область"], ["custom", "своё пространство"]]],
+    [["default", "автоматически"], ["anthropic", "anthropic"], ["alibaba", "alibaba"]], true],
 ];
 const SUPPORT: Readonly<Record<string, string>> = {
   supported: "поддерживается", documented: "задокументировано, эффект не измерен",
@@ -126,17 +121,15 @@ export class CacheSettingsView {
     const policy: Policy = structuredClone(state.policy);
     const commit = (): void => { void this.save(policy); };
     const intro = this.text("p", "AConsole следит за кэшем провайдеров и может уменьшить повторную " +
-      "передачу контекста. «Авто» включает бесплатные меры и меняет платные настройки только при " +
-      "достаточных наблюдениях и ожидаемой выгоде; прогрев «Авто» не включает.", "settings-hint");
+      "передачу контекста. «Авто» решает только то, что не задано вручную: включает бесплатные меры " +
+      "и меняет платные настройки только при достаточных наблюдениях и ожидаемой выгоде; прогрев " +
+      "«Авто» не включает.", "settings-hint");
     const main = this.group("Режим", [
       this.check("Авто", policy.auto, (on) => { policy.auto = on; commit(); }),
       this.check("Экономия контекста (компактные ответы о проекте)", state.context_economy,
         (on) => { void this.save(policy, on); }),
-      this.check("Диагностика кэша", policy.diagnostics_enabled,
+      this.check("Диагностика кэша (причины промахов в «Токенах»)", policy.diagnostics_enabled,
         (on) => { policy.diagnostics_enabled = on; commit(); }),
-      this.check("Прогрев сессии (дополнительные запросы, только OpenCode)",
-        policy.defaults.warming_enabled === true,
-        (on) => { policy.defaults.warming_enabled = on; commit(); }),
     ]);
     this.host.replaceChildren(intro, main, this.manual(policy, commit), this.warming(policy, commit),
       this.local(policy, commit, state.local), this.profiles(state.profiles), this.reset());
@@ -146,70 +139,83 @@ export class CacheSettingsView {
   private manual(policy: Policy, commit: () => void): HTMLElement {
     const profiles = this.state?.profiles.map((row) => row.profile) ?? [];
     const level = this.select([["project", "Проект"],
-      ...profiles.map((name) => [`profile:${name}`, `Профиль ${name}`] as const), ["model", "Модель…"]]);
+      ...profiles.map((name) => [`profile:${name}`, `Профиль ${name}`] as const), ["model", "Модель OpenCode…"]]);
     level.value = this.level;
     const model = this.el("input");
-    model.placeholder = "provider/model или имя модели";
+    model.placeholder = "provider/model, например anthropic/claude-haiku-5-5";
     model.value = this.modelName;
     model.hidden = this.level !== "model";
     level.addEventListener("change", () => { this.level = level.value; this.render(); });
     model.addEventListener("change", () => { this.modelName = model.value.trim(); this.render(); });
     const values = this.values(policy);
-    const inherit = this.level !== "project";
-    const rows = CHOICES.map(([field, label, options]) => {
-      const select = this.select([...(inherit ? [["", "наследовать"] as const] : []), ...options]);
-      select.value = typeof values?.[field] === "string" ? values[field] : inherit ? "" : "default";
+    const onModel = this.level === "model";
+    const rows = CHOICES.filter((choice) => !onModel || choice[3]).map(([field, label, options]) => {
+      const select = this.select([...(this.level !== "project" ? [["", "наследовать"] as const] : []), ...options]);
+      select.value = typeof values?.[field] === "string" ? values[field] : this.level !== "project" ? "" : "default";
       select.disabled = values === null;
-      select.addEventListener("change", () => {
-        const target = this.values(policy, true);
-        if (target === null) return;
-        if (select.value === "") Reflect.deleteProperty(target, field);
-        else target[field] = select.value;
-        commit();
-      });
+      select.addEventListener("change", () => { this.put(policy, field, select.value || undefined, commit); });
       return this.labelled(label, select);
     });
-    const conditional = this.check("Условные ответы MCP (if_none_match → «без изменений»)",
-      values?.conditional_reads === true, (on) => {
-        const target = this.values(policy, true);
-        if (target !== null) { target.conditional_reads = on; commit(); }
-      });
-    const stable = this.check("Стабильная структура контекста AConsole", values?.stable_context !== false,
-      (on) => {
-        const target = this.values(policy, true);
-        if (target !== null) { target.stable_context = on; commit(); }
-      });
+    const conditional = onModel ? [] : [this.flag(policy, values, "conditional_reads",
+      "Условные ответы MCP (if_none_match → «без изменений»)", commit)];
     return this.group("Ручные настройки", [this.labelled("Уровень", level), model,
-      this.text("small", "Приоритет: модель → профиль → проект → по умолчанию. В режиме «Авто» " +
-        "ручные значения сохраняются и вернутся при его выключении.", "settings-hint"),
-      conditional, stable, ...rows]);
+      this.text("small", "Приоритет: модель → профиль → проект → по умолчанию. Ручное значение " +
+        "сильнее «Авто». Модель задаётся как provider/model и действует только в OpenCode.",
+      "settings-hint"), ...conditional, ...rows]);
   }
 
+  /** Warming of the chosen level: empty fields of a profile or a model inherit. */
   private warming(policy: Policy, commit: () => void): HTMLElement {
-    const values = policy.defaults;
-    const number = (field: string, label: string, fallback: number): HTMLElement => {
+    const values = this.values(policy);
+    const inherit = this.level !== "project";
+    const field = (name: string, label: string, fallback: string, numeric: boolean): HTMLElement => {
       const input = this.el("input");
-      input.type = "number";
-      input.min = "0";
-      input.value = String(typeof values[field] === "number" ? values[field] : fallback);
-      input.addEventListener("change", () => { values[field] = Math.max(0, Number(input.value) || 0); commit(); });
-      return this.labelled(label, input);
-    };
-    const duration = (field: string, label: string, fallback: string): HTMLElement => {
-      const input = this.el("input");
-      input.value = typeof values[field] === "string" ? values[field] : fallback;
-      input.addEventListener("change", () => { values[field] = input.value.trim(); commit(); });
+      if (numeric) { input.type = "number"; input.min = "0"; }
+      const own = values?.[name];
+      input.value = own === undefined ? (inherit ? "" : fallback) : String(own);
+      input.placeholder = inherit ? "наследовать" : fallback;
+      input.disabled = values === null;
+      input.addEventListener("change", () => {
+        const text = input.value.trim();
+        this.put(policy, name, text === "" ? undefined : numeric ? Math.max(0, Number(text) || 0) : text, commit);
+      });
       return this.labelled(label, input);
     };
     return this.group("Прогрев", [
       this.text("small", "Прогрев расходует реальные запросы и квоту. Он передаётся OpenCode при " +
-        "следующем запуске; Claude Code и Codex своего прогрева не предлагают.", "settings-hint"),
-      duration("warming_interval", "Интервал (auto или 4m)", "auto"),
-      duration("warming_duration", "Окно после последнего запроса", "30m"),
-      number("warming_max_requests", "Не больше запросов прогрева", 7),
-      number("warming_budget_tokens", "Бюджет токенов прогрева (0 — без ограничения)", 0),
-      number("min_quota_remaining", "Остановить при остатке квоты, %", 20),
+        "следующем запуске; Claude Code и Codex своего прогрева не предлагают. AConsole сокращает " +
+        "окно до заданного числа запросов и не передаёт прогрев, когда известная квота профиля ниже порога.",
+      "settings-hint"),
+      this.flag(policy, values, "warming_enabled", "Прогрев сессии (дополнительные запросы)", commit),
+      field("warming_interval", "Интервал (auto или 4m)", "auto", false),
+      field("warming_duration", "Окно после последнего запроса", "30m", false),
+      field("warming_max_requests", "Не больше запросов прогрева за окно", "7", true),
+      field("min_quota_remaining", "Не прогревать при остатке квоты меньше, %", "20", true),
     ]);
+  }
+
+  /** A yes/no value: a checkbox for the project, «наследовать / да / нет» below it. */
+  private flag(policy: Policy, values: Values | null, field: string, label: string, commit: () => void): HTMLElement {
+    const own = values?.[field];
+    if (this.level === "project") {
+      return this.check(label, own === true, (on) => { this.put(policy, field, on, commit); });
+    }
+    const select = this.select([["", "наследовать"], ["on", "да"], ["off", "нет"]]);
+    select.value = own === true ? "on" : own === false ? "off" : "";
+    select.disabled = values === null;
+    select.addEventListener("change", () => {
+      this.put(policy, field, select.value === "" ? undefined : select.value === "on", commit);
+    });
+    return this.labelled(label, select);
+  }
+
+  /** Set one field of the chosen level; ``undefined`` removes it, so the level inherits. */
+  private put(policy: Policy, field: string, value: unknown, commit: () => void): void {
+    const target = this.values(policy, true);
+    if (target === null) return;
+    if (value === undefined) Reflect.deleteProperty(target, field);
+    else target[field] = value;
+    commit();
   }
 
   private local(policy: Policy, commit: () => void, stats: LocalStats): HTMLElement {
@@ -247,7 +253,7 @@ export class CacheSettingsView {
     table.append(head);
     for (const row of rows) {
       for (const [field, item] of Object.entries(row.values)) {
-        if (!item.launch && !["conditional_reads", "stable_context"].includes(field)) continue;
+        if (!item.launch && field !== "conditional_reads") continue;
         const line = this.el("tr");
         line.dataset.support = item.support;
         line.title = item.reason;
@@ -269,8 +275,8 @@ export class CacheSettingsView {
     button.type = "button";
     button.textContent = "Восстановить настройки по умолчанию";
     button.addEventListener("click", () => {
-      void this.save({ version: 1, rev: 0, auto: false, diagnostics_enabled: true, diagnostic_detail: "basic",
-        local_capacity_mib: 64, local_ttl_s: 1800, experiment_budget_tokens: 0, defaults: {}, profiles: {}, models: {} });
+      void this.save({ version: 1, rev: 0, auto: false, diagnostics_enabled: true,
+        local_capacity_mib: 64, local_ttl_s: 1800, defaults: {}, profiles: {}, models: {} });
     });
     return button;
   }

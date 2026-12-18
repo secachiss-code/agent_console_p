@@ -35,6 +35,8 @@ class ContextEconomy:
         self.cache = cache
         self._reads = reads
         self.profile = ""
+        self.token: object = object()
+        """Names the latest launch; its end forgets only that launch."""
 
     def default_detail(self) -> str:
         """Read at every call: turning the setting on or off applies to running agents."""
@@ -48,6 +50,7 @@ class ContextEconomy:
                                                                     dict[str, object]]:
         """Claude settings and OpenCode config keys of the caching policy for this launch."""
         self.profile = profile
+        self.token = token = object()
         chosen = caching.policy(self._settings, self._project)
         if self.cache is not None:
             caching.apply_local(self.cache, chosen)
@@ -55,13 +58,14 @@ class ContextEconomy:
             return {}, {}
         try:
             return await caching.launch_settings(
-                self._settings, self._reads, self._project, self._session, profile, executable)
+                self._settings, self._reads, self._project, self._session, profile, executable,
+                token)
         except Exception:
             _LOG.exception("could not apply the caching policy to session %s", self._session)
             return {}, {}
 
-    def ended(self) -> None:
-        caching.ended(self._project, self._session)
+    def ended(self, token: object) -> None:
+        caching.ended(self._project, self._session, token)
 
     async def delivered(
         self, tool: str, mode: str, size: int, truncated: bool, *, unchanged: bool = False,

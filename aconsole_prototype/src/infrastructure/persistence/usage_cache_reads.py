@@ -8,7 +8,8 @@ from contextlib import closing
 from application.use_cases.usage_report_dto import CacheCell
 
 _GAP = """CASE WHEN d.provider_request_key IS NULL THEN 'unknown'
-    WHEN d.gap_ms IS NULL THEN 'first' WHEN d.gap_ms < 60000 THEN 'lt_1m'
+    WHEN d.gap_ms IS NULL AND d.comparison_ref IS NULL THEN 'first'
+    WHEN d.gap_ms IS NULL THEN 'unknown' WHEN d.gap_ms < 60000 THEN 'lt_1m'
     WHEN d.gap_ms < 300000 THEN '1_5m' WHEN d.gap_ms < 1800000 THEN '5_30m'
     WHEN d.gap_ms < 7200000 THEN '30_120m' ELSE 'gt_2h' END"""
 

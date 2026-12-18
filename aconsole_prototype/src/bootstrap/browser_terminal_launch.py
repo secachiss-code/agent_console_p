@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
+from pathlib import Path
 from typing import final
 from uuid import UUID
 
@@ -12,13 +13,13 @@ from bootstrap.browser_errors import invalid as _invalid
 from bootstrap.browser_terminal_approvals import abandon, follow_exit, prepare_launch
 from bootstrap.browser_terminal_entry import BrowserTerminal, TerminalKey
 from bootstrap.browser_terminal_profile import SessionHome, launch_profile
-from bootstrap.project_access import open_access
+from bootstrap.project_access import ProjectAccess, open_access
 from bootstrap.settings_lease import SettingsLease
 from bootstrap.terminal_exits import TerminalExits
 from bootstrap.usage_tracker import UsageTracker
 from contracts import command_dto as dto
 from core.errors.aconsole_error import AconsoleError
-from infrastructure.agents.claude_quota_capture import prepare_claude_capture
+from infrastructure.agents.claude_quota_capture import ClaudeQuotaCapture, prepare_claude_capture
 from infrastructure.pty.local_pty_launch import LocalPtyLaunch
 from infrastructure.pty.pty_manager import PtyManager
 from infrastructure.pty.pty_session import PtySession
@@ -50,11 +51,9 @@ class TerminalLauncher:
     async def launch(
         self, project: str, home: SessionHome, raw: dto.PtyCreateParams, cols: int, rows: int,
     ) -> BrowserTerminal:
-        key, name = (project, raw.session_id), manager_key((project, raw.session_id))
         profile, executable = await launch_profile(
             self._settings, home, raw, local=self._execution is None)
         await home.begin()
-        terminal_id: UUID | None = None
         launch = LocalPtyLaunch(home.root, executable) if self._execution is None else None
         capture = prepare_claude_capture(launch)
         usage = UsageTracker(home.usage, raw.session_id, launch, capture,
@@ -62,8 +61,30 @@ class TerminalLauncher:
         web = home.web(self._approvals) if home.web is not None else None
         access = await open_access(home.state, raw.session_id, launch, profile, executable, web,
                                    home.economy)
-        caching = (await home.economy.launch(profile, executable)
-                   if home.economy is not None and launch is not None else None)
+        economy = home.economy
+        if economy is not None:
+            economy.profile = profile
+        caching = (await economy.launch(profile, executable)
+                   if economy is not None and launch is not None else None)
+        # Only a local launch registers its values; another one gets a token of its own.
+        token = economy.token if economy is not None and launch is not None else object()
+        try:
+            return await self._start(project, home, raw, cols, rows, profile, executable, launch,
+                                     capture, usage, access, caching, token)
+        except BaseException:
+            # Any failure before the agent runs forgets this launch, and only this one.
+            if economy is not None:
+                economy.ended(token)
+            raise
+
+    async def _start(
+        self, project: str, home: SessionHome, raw: dto.PtyCreateParams, cols: int, rows: int,
+        profile: str, executable: Path, launch: LocalPtyLaunch | None,
+        capture: ClaudeQuotaCapture | None, usage: UsageTracker, access: ProjectAccess | None,
+        caching: tuple[dict[str, object], dict[str, object]] | None, token: object,
+    ) -> BrowserTerminal:
+        key, name = (project, raw.session_id), manager_key((project, raw.session_id))
+        terminal_id: UUID | None = None
         launch, agent = await prepare_launch(
             self._approvals, launch, capture, project, raw.session_id, profile, usage, access,
             caching)
@@ -94,16 +115,14 @@ class TerminalLauncher:
             session.resize(cols, rows)
         except (OSError, RuntimeError, LookupError, ValueError, AconsoleError) as error:
             abandon(self._approvals, agent, capture, access)
-            if home.economy is not None:
-                home.economy.ended()
             _ = await self._manager.stop(name)
             raise _invalid(f"Could not start {profile}: {error}") from error
         terminal = self._sessions[key] = BrowserTerminal(
             project, profile, handle.pty_id, session, launch, capture,
             access.kind if access else "none")
         exit_task = follow_exit(self._approvals, agent, session, capture, usage, access)
-        if home.economy is not None:
-            economy = home.economy
-            exit_task.add_done_callback(lambda _: economy.ended())
+        economy = home.economy
+        if economy is not None:
+            exit_task.add_done_callback(lambda _: economy.ended(token))
         self._exits.add(exit_task, key)
         return terminal

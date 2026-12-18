@@ -65,9 +65,11 @@ def mark_unlinked(
 
 def save_batch(
     connection: sqlite3.Connection, project: str, source: UsageSource, batch: UsageBatch,
-    *, complete: bool,
+    *, complete: bool, diagnostics: bool = True,
 ) -> int:
     """Store the events and the position behind them; return how many events were new.
+
+    ``diagnostics`` off (the caching setting) stores no cache diagnostics for them.
 
     A repeat of a known provider request keeps the first row and its session;
     a repeat with other counters is counted as a conflict of the source. A gap
@@ -80,7 +82,8 @@ def save_batch(
             inserted += 1
         elif stored.provider_request_key and _differs(connection, project, stored):
             conflicts += 1
-    _ = save_observations(connection, project, batch.events, batch.observations)
+    if diagnostics:
+        _ = save_observations(connection, project, batch.events, batch.observations)
     connection.execute(
         """UPDATE usage_sources SET cursor_json = ?, state = ?, detail = ?,
         is_complete = ?, conflicts = conflicts + ?, updated_at_epoch_ms = ?

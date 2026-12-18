@@ -62,11 +62,15 @@ class UsageCursor(msgspec.Struct, frozen=True, kw_only=True, omit_defaults=True)
     canonical: bool = False
     """Codex: the rollout gives ``token_usage_record`` lines; they are the facts."""
     pending: dict[str, object] | None = None
-    """Codex: a snapshot no canonical record has covered yet (key, last, total, at)."""
+    """Codex 0.2.27: a held snapshot (key, last, total, at); counted once at the next read."""
     flags: tuple[str, ...] = ()
     """Events since the last request that can change the cached prefix."""
     effort: str = ""
     mode: str = ""
+    thread: str = ""
+    """Codex: the thread of the last canonical record; a new thread starts its own total."""
+    meta: bool = False
+    """Codex: the rollout's ``session_meta`` was seen; another one means it was resumed."""
 
 
 @dataclass(frozen=True, slots=True)

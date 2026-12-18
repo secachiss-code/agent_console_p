@@ -25,13 +25,15 @@ class CacheSpaces:
         self.ttl_s: int = DEFAULT_TTL_S
         self._clock: int = 0
         self.counters: dict[str, int] = dict.fromkeys(
-            ("hits", "misses", "expired", "evictions", "rejected", "stored"), 0)
+            ("hits", "misses", "expired", "evictions", "rejected", "stored", "errors"), 0)
 
     def store(self, space: str, key: str, value: bytes, ttl_s: int | None = None) -> bool:
-        """Keep a value that may be recomputed; ``False`` when it could not be kept."""
+        """Keep a value that may be recomputed; ``False``: not kept, and the older value
+        of the key is forgotten too, so ``fetch`` never returns what was to be replaced."""
         connection = self.connection
         if connection is None or len(value) > MAX_VALUE_BYTES:
             self.counters["rejected"] += 1
+            self._forget(space, key)
             return False
         now = _now_ms()
         life = self.ttl_s if ttl_s is None else ttl_s
@@ -55,7 +57,19 @@ class CacheSpaces:
             self.counters["stored"] += 1
             return True
         self.counters["rejected"] += 1
+        self._forget(space, key)
         return False
+
+    def _forget(self, space: str, key: str) -> None:
+        connection = self.connection
+        if connection is None:
+            return
+        try:
+            with connection, closing(connection.execute(
+                "DELETE FROM cache_store WHERE space = ? AND key = ?", (space, key))):
+                pass
+        except sqlite3.Error as error:
+            _ = self._unusable(error)
 
     def fetch(self, space: str, key: str) -> bytes | None:
         connection = self.connection
@@ -115,8 +129,9 @@ class CacheSpaces:
             pages: object = connection.execute(  # pyright: ignore[reportAny]
                 f"PRAGMA max_page_count = {target}").fetchone()
             if is_row(pages) and isinstance(pages[0], int) and pages[0] > target:
-                # The file is already larger: free space first, then try again.
-                while self._evict(_now_ms()):
+                # The file is already larger: drop expired, then the least recently
+                # used values until the rest fits with a margin, compact, try again.
+                while self._used_pages() > target * 9 // 10 and self._evict(_now_ms()):
                     pass
                 connection.execute("VACUUM").close()
                 pages = connection.execute(  # pyright: ignore[reportAny]
@@ -142,6 +157,15 @@ class CacheSpaces:
         return {"available": connection is not None, "entries": entries, "bytes": size,
                 "capacity": self._capacity, "ttl_s": self.ttl_s, **self.counters}
 
+    def _used_pages(self) -> int:
+        connection = self.connection
+        if connection is None:
+            return 0
+        row: object = connection.execute(  # pyright: ignore[reportAny]
+            """SELECT (SELECT page_count FROM pragma_page_count())
+            - (SELECT freelist_count FROM pragma_freelist_count())""").fetchone()
+        return row[0] if is_row(row) and isinstance(row[0], int) else 0
+
     def _use(self) -> int:
         """An increasing time of use: two uses in one millisecond keep their order."""
         self._clock = max(_now_ms(), self._clock + 1)
@@ -166,6 +190,7 @@ class CacheSpaces:
     def _unusable(self, error: sqlite3.Error) -> bool:
         """A connection used from another thread or a broken file: a miss, never a crash."""
         if isinstance(error, sqlite3.ProgrammingError | sqlite3.OperationalError):
+            self.counters["errors"] += 1
             return False
         raise error
 

@@ -1,9 +1,7 @@
-"""Move token usage of bound provider sessions into the project database.
+"""Move token usage of bound provider sessions into the project database, once per project.
 
-A collector lives as long as the database of one open project. It reads each
-provider session from its confirmed position and saves the events together
-with the next position, so a repeated or interrupted read adds nothing twice.
-``recover`` finishes what an earlier daemon did not read to the end.
+Events are saved with the next position, so a repeated or interrupted read adds nothing
+twice; ``recover`` finishes what an earlier daemon did not read to the end.
 """
 
 from __future__ import annotations
@@ -28,6 +26,7 @@ from infrastructure.agents.usage_log_dto import (
 from infrastructure.agents.usage_log_locator import claude_subagents, log_path
 from infrastructure.agents.usage_log_reader import read_log
 from infrastructure.agents.usage_source_error import UsageSourceError
+from infrastructure.persistence.cache_policy_store import read_policy
 from infrastructure.persistence.project_db_registry import ProjectResources
 from infrastructure.persistence.quota_snapshot_store import save_windows
 from infrastructure.persistence.usage_source_store import (
@@ -87,9 +86,7 @@ class UsageCollector:
     ) -> bool:
         """Read ``source`` to its end. ``False``: it could not be read or is unfinished.
 
-        ``final_read``: the CLI is gone. ``abandoned``: so is any hope that a
-        started message will ever be finished.
-        """
+        ``final_read``: the CLI is gone; ``abandoned``: a started message never ends."""
         async with self._locks[(source.kind.value, source.provider_session_id)]:
             while True:
                 known = await self._find(source)
@@ -109,9 +106,12 @@ class UsageCollector:
                 state = "rotated" if batch.cursor.gap else "read"
                 if batch.cursor != known.cursor or batch.events or known.state != state \
                         or done != known.complete:
+                    keep = read_policy(self._settings.connection, self._project)
                     _ = await self._resources.writer.submit(
-                        lambda connection, owner=known.source, read=batch, end=done:
-                        save_batch(connection, self._project, owner, read, complete=end))
+                        lambda connection, owner=known.source, read=batch, end=done,
+                        diagnose=keep.diagnostics_enabled: save_batch(
+                            connection, self._project, owner, read, complete=end,
+                            diagnostics=diagnose))
                 if not batch.more:
                     return not batch.unfinished
 

@@ -21,8 +21,9 @@ class CacheStats:
 
     requests: int = 0
     mid_gap_requests: int = 0
-    """Pauses longer than 5 minutes and shorter than 1 hour."""
-    mid_gap_input: int = 0
+    """Exact requests after a pause longer than 5 minutes and shorter than 1 hour."""
+    mid_gap_write: int = 0
+    """Cache writes of those requests: what a 1 hour lifetime could have read instead."""
     cache_write: int = 0
     write_1h: int = 0
 

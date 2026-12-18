@@ -7,6 +7,7 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
+import msgspec
 import pytest
 
 from application.use_cases.cache_miss_cause import cause, gap_bucket, lost
@@ -74,34 +75,67 @@ def test_canonical_record_is_the_fact_and_its_snapshot_confirms_it(tmp_path: Pat
     assert _spent(again.events) == _spent(events)
 
 
-def test_snapshot_without_its_record_is_held_then_added_once(tmp_path: Path) -> None:
+def test_snapshot_without_its_record_is_counted_at_once(tmp_path: Path) -> None:
     log = tmp_path / "rollout.jsonl"
+    # R1, then a request that only a snapshot shows, then R3: three requests, none lost.
     _lines(log, _record("resp_1", (100, 60, 10), (100, 60, 10)),
-           # A request with no canonical record: held until the next snapshot shows another.
            _snapshot((30, 20, 3), (130, 80, 13)))
     first = read_log(_CODEX, log, "prj", UsageCursor())
-    assert len(first.events) == 1
-    assert first.cursor.pending is not None
-    _lines(log, _snapshot((10, 5, 1), (140, 85, 14)))
+    assert len(first.events) == 2 and first.cursor.pending is None
+    assert (first.events[1].provider_request_key or "").startswith("r-1:0:")
+    _lines(log, _record("resp_3", (10, 5, 1), (140, 85, 14)),
+           _snapshot((10, 5, 1), (140, 85, 14)))
     second = read_log(_CODEX, log, "prj", first.cursor)
-    assert [(e.fresh_input_tokens, e.cache_read_tokens) for e in second.events] == [(10, 20)]
-    assert (second.events[0].provider_request_key or "").startswith("r-1:0:")
-    # A record that reaches the held snapshot covers it.
-    _lines(log, _record("resp_3", (10, 5, 1), (140, 85, 14)))
-    third = read_log(_CODEX, log, "prj", second.cursor)
-    assert _spent(third.events) == [("response:resp_3", 5, 5, 1)]
-    assert third.cursor.pending is None
+    assert _spent(second.events) == [("response:resp_3", 5, 5, 1)]
+    events = (*first.events, *second.events)
+    assert sum(e.fresh_input_tokens + e.cache_read_tokens for e in events) == 140
 
 
-def test_record_after_a_counted_snapshot_adds_nothing(tmp_path: Path) -> None:
+def test_snapshots_ahead_of_records_are_not_counted_twice(tmp_path: Path) -> None:
     log = tmp_path / "rollout.jsonl"
-    # An older Codex wrote snapshots only; the first record repeats the counted request.
-    _lines(log, _snapshot((100, 60, 10), (100, 60, 10)),
+    _lines(log, _snapshot((100, 60, 10), (100, 60, 10)), _snapshot((20, 10, 2), (120, 70, 12)),
            _record("resp_1", (100, 60, 10), (100, 60, 10)),
-           _record("resp_2", (20, 10, 2), (120, 70, 12)))
+           _record("resp_2", (20, 10, 2), (120, 70, 12)),
+           _record("resp_3", (5, 0, 1), (125, 70, 13)))
     batch = read_log(_CODEX, log, "prj", UsageCursor())
-    assert [e.cache_read_tokens for e in batch.events] == [60, 10]
-    assert batch.events[1].provider_request_key == "response:resp_2"
+    assert [e.cache_read_tokens for e in batch.events] == [60, 10, 0]
+    assert batch.events[2].provider_request_key == "response:resp_3"
+
+
+def test_a_position_of_0227_counts_its_held_snapshot_once(tmp_path: Path) -> None:
+    log = tmp_path / "rollout.jsonl"
+    _lines(log, _record("resp_1", (100, 60, 10), (100, 60, 10)))
+    first = read_log(_CODEX, log, "prj", UsageCursor())
+    held = msgspec.structs.replace(first.cursor, pending={
+        "key": "r-1:0:999", "last": _usage(30, 20, 3), "total": _usage(130, 80, 13), "at": 0},
+        last_total=dict(_usage(130, 80, 13)))
+    _lines(log, _record("resp_3", (10, 5, 1), (140, 85, 14)))
+    second = read_log(_CODEX, log, "prj", held)
+    assert [e.provider_request_key for e in second.events] == ["r-1:0:999", "response:resp_3"]
+    assert second.cursor.pending is None
+
+
+def test_another_thread_starts_its_own_total(tmp_path: Path) -> None:
+    log = tmp_path / "rollout.jsonl"
+    other = _record("resp_9", (40, 0, 4), (40, 0, 4))
+    payload = other["payload"]
+    assert isinstance(payload, dict)
+    payload["thread_id"] = "r-2"
+    _lines(log, _record("resp_1", (100, 60, 10), (100, 60, 10)), other)
+    batch = read_log(_CODEX, log, "prj", UsageCursor())
+    assert [e.provider_request_key for e in batch.events] == ["response:resp_1", "response:resp_9"]
+
+
+def test_the_first_session_meta_is_not_a_resume(tmp_path: Path) -> None:
+    log = tmp_path / "rollout.jsonl"
+    _lines(log, {"type": "session_meta", "payload": {"id": "r-1"}},
+           _snapshot((100, 0, 1), (100, 0, 1)))
+    first = read_log(_CODEX, log, "prj", UsageCursor())
+    assert [o.flags for o in first.observations] == [()]
+    _lines(log, {"type": "session_meta", "payload": {"id": "r-1"}},
+           _snapshot((100, 0, 1), (200, 0, 2)))
+    second = read_log(_CODEX, log, "prj", first.cursor)
+    assert [o.flags for o in second.observations] == [("resumed",)]
 
 
 def test_cache_write_is_taken_out_of_fresh_input_and_bad_counters_are_marked(
@@ -175,6 +209,46 @@ def test_diagnostics_rows_follow_the_ledger(tmp_path: Path) -> None:
         ("response:resp_2", 60_000, "hit", "observed", "codex_record"),
         ("response:resp_3", 50 * 60_000, "ttl_expired", "inferred", "codex_record")]
     assert linked == (3,)
+
+
+def test_a_request_without_time_is_no_first_and_an_unknown_model_no_change(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "state.db"
+    upgrade(path)
+    log = tmp_path / "rollout.jsonl"
+    untimed = _record("resp_2", (5100, 5000, 10), (10100, 5000, 20))
+    del untimed["timestamp"]
+    early = _record("resp_1", (5000, 0, 10), (5000, 0, 10))
+    payload = early["payload"]
+    assert isinstance(payload, dict)
+    del payload["model"]  # Codex wrote no model before the first turn_context.
+    _lines(log, early, {"type": "turn_context", "payload": {"model": "gpt-6.2-sol"}}, untimed)
+    batch = read_log(_CODEX, log, "prj", UsageCursor())
+    with closing(sqlite3.connect(path, isolation_level=None)) as connection:
+        bind_source(connection, _CODEX)
+        assert save_batch(connection, "prj", _CODEX, batch, complete=False) == 2
+        rows = connection.execute(
+            """SELECT provider_request_key, comparison_ref, model_changed
+            FROM cache_request_diagnostics ORDER BY provider_request_key""").fetchall()
+        assert save_batch(connection, "prj", _CODEX, batch, complete=False,
+                          diagnostics=False) == 0
+    assert rows == [("response:resp_1", None, 0), ("response:resp_2", "response:resp_1", 0)]
+
+
+def test_diagnostics_off_keeps_the_ledger_only(tmp_path: Path) -> None:
+    path = tmp_path / "state.db"
+    upgrade(path)
+    log = tmp_path / "rollout.jsonl"
+    _lines(log, _record("resp_1", (5000, 0, 10), (5000, 0, 10)))
+    batch = read_log(_CODEX, log, "prj", UsageCursor())
+    with closing(sqlite3.connect(path, isolation_level=None)) as connection:
+        bind_source(connection, _CODEX)
+        assert save_batch(connection, "prj", _CODEX, batch, complete=False,
+                          diagnostics=False) == 1
+        found: object = connection.execute(  # pyright: ignore[reportAny]
+            "SELECT COUNT(*) FROM cache_request_diagnostics").fetchone()
+    assert found == (0,)
 
 
 def test_cause_order_and_gap_buckets() -> None:
