@@ -36,3 +36,10 @@ class UsageEventsParams(msgspec.Struct, frozen=True, kw_only=True, forbid_unknow
     filters: UsageFilters = msgspec.field(default_factory=UsageFilters)
     limit: int = 50
     cursor: str = ""
+
+
+class UsageConfigureParams(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):
+    """Turn «Экономия контекста» of the project on or off."""
+
+    session_id: str
+    context_economy: bool

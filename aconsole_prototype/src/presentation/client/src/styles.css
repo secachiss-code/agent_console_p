@@ -1713,6 +1713,10 @@ button.usage-part:focus-visible { outline: 2px solid var(--accent); }
 .usage-coverage[data-state="partial"] summary, .usage-coverage[data-state="unknown"] summary { color: var(--warning, #d08a00); }
 .usage-coverage dt { margin-top: 0.4rem; font-weight: 600; }
 .usage-coverage dd { margin: 0.1rem 0 0; color: var(--muted); }
+.usage-economy summary { cursor: pointer; }
+.usage-economy table { margin: 0.5rem 0; border-collapse: collapse; font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+.usage-economy :is(th, td) { padding: 0.25rem 0.8rem 0.25rem 0; border-bottom: 1px solid var(--line); text-align: right; }
+.usage-economy :is(th, td):first-child { text-align: left; }
 .usage-unavailable { padding: 0.8rem; border-radius: 0.5rem; background: var(--panel-strong); }
 .index-overview { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); gap: 1.4rem 2rem; margin-top: 1rem; }
 .index-overview dl { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.3rem 1rem; margin: 0; font-size: 0.87rem; }

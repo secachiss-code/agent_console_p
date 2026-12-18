@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  activeFilters, compact, defaultPeriod, groupName, intervalPeriod, lostData, NO_FILTERS,
+  activeFilters, compact, defaultPeriod, deliveryModes, groupName, intervalPeriod, lostData, NO_FILTERS,
   requests, sortRows, sourceCounts, today, toggleFilter, tokens,
   type UsageCounters, type UsageCoverage, type UsageInterval, type UsageReport,
 } from "../../src/views/usage_report_model";
@@ -83,6 +83,17 @@ describe("usage report", () => {
       project_id: "p", agent: "claude", provider_session_id: "x", work_session_id: "s", state,
       detail: "" }));
     expect(sourceCounts({ ...coverage(), sources })).toBe("прочитан: 2, пробел после ротации: 1");
+  });
+
+  it("sums delivered answers per detail", () => {
+    expect(deliveryModes([
+      { mode: "full", tool: "project_findings", answers: 2, bytes: 3000, truncated: 0 },
+      { mode: "compact", tool: "project_findings", answers: 3, bytes: 1500, truncated: 1 },
+      { mode: "compact", tool: "project_file_context", answers: 1, bytes: 500, truncated: 1 },
+    ])).toEqual([
+      { mode: "compact", answers: 4, bytes: 2000, average: 500, truncated: 2 },
+      { mode: "full", answers: 2, bytes: 3000, average: 1500, truncated: 0 },
+    ]);
   });
 
   it("keeps cache reads out of the new tokens and shortens large numbers", () => {

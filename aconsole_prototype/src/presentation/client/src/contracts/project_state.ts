@@ -64,6 +64,7 @@ export interface FindingItem {
   readonly column: number;
   readonly message: string;
   readonly since_start?: string;
+  readonly truncated?: boolean;
 }
 
 export interface FindingsPage {
@@ -71,6 +72,8 @@ export interface FindingsPage {
   readonly total: number;
   readonly items: readonly FindingItem[];
   readonly next_cursor?: string | null;
+  readonly detail?: string;
+  readonly truncated?: boolean;
 }
 
 export interface FunctionItem {
@@ -136,6 +139,7 @@ export interface FileContext {
   readonly links: readonly LinkItem[];
   readonly findings: readonly FindingItem[];
   readonly truncated?: boolean;
+  readonly detail?: string;
 }
 
 export interface StatusQuery {
@@ -149,6 +153,7 @@ export interface FindingsQuery {
   readonly since_start?: boolean;
   readonly limit?: number;
   readonly cursor?: string;
+  readonly detail?: string;
 }
 
 export interface RunsQuery {
@@ -160,4 +165,5 @@ export interface RunsQuery {
 
 export interface FileQuery {
   readonly path: string;
+  readonly detail?: string;
 }

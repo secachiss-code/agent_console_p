@@ -1,9 +1,14 @@
-"""Answer questions about the project. Reading never starts a check."""
+"""Answer questions about the project. Reading never starts a check.
+
+``detail``: ``full`` fits 32 KiB, ``compact`` 8 KiB with short messages. A page always
+moves its cursor: a first finding larger than the answer comes alone, shortened, marked."""
 
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from typing import final
+
+import msgspec
 
 from application.interfaces.outbound.project_state_protocol import (
     FindingsFilter,
@@ -20,8 +25,11 @@ from domain.analysis.check_keys import digest
 from domain.quality.finding_enums import FindingSeverity
 
 MAX_ANSWER = 32 * 1024
+COMPACT_ANSWER = 8 * 1024
 _MAX_LIMIT = 100
 _ENVELOPE = 4096  # room for freshness and counters next to the items
+_COMPACT_ENVELOPE, _COMPACT_MESSAGE = 1536, 160
+_DETAILS = ("", "compact", "full")
 
 
 @final
@@ -36,11 +44,13 @@ class ReadProjectState:
         return summarize(await self._source.summary(session_id), session_id)
 
     async def findings(
-        self, session_id: str | None, query: dto.FindingsQuery,
+        self, session_id: str | None, query: dto.FindingsQuery, *, default: str = "full",
     ) -> dto.FindingsPage:
+        """``default``: the detail of a query that names none."""
         if query.severity and query.severity not in FindingSeverity:
             raise _invalid("severity must be error, warning or info")
         _check_limit(query.limit)
+        detail, room = _detail(query.detail, default)
         known, after = _position(query.cursor)
         part = await self._source.findings(session_id, FindingsFilter(
             query.path.removeprefix("./").rstrip("/"), query.rule, query.severity,
@@ -49,13 +59,17 @@ class ReadProjectState:
             session_id, query.path, query.rule, query.severity, query.since_start)))
         if query.cursor and known != mark:
             raise _stale()
-        page, _ = self._fit(tuple(map(_item, part.items[:query.limit])), MAX_ANSWER - _ENVELOPE)
+        items = tuple(_item(found, detail) for found in part.items[:query.limit])
+        page, _ = self._fit(items, room)
+        if not page and items:
+            page = (self._shorten(items[0], room),)
         more = len(page) < len(part.items)
-        if more and page:
+        if more:
             after = part.items[len(page) - 1].position
         return dto.FindingsPage(
             freshness=freshness(part.facts), total=part.total, items=page,
-            next_cursor=f"{mark}:{after or 0}" if more else None)
+            next_cursor=f"{mark}:{after or 0}" if more else None, detail=detail,
+            truncated=any(item.truncated for item in page))
 
     async def runs(self, session_id: str | None, query: dto.RunsQuery) -> dto.RunsPage:
         del session_id  # The history is the same for every session.
@@ -78,14 +92,18 @@ class ReadProjectState:
         return dto.RunsPage(freshness=freshness(history.facts), total=len(items), items=page,
                             next_cursor=f"{mark}:{end}" if end < len(items) else None)
 
-    async def file_context(self, session_id: str | None, query: dto.FileQuery) -> dto.FileContext:
+    async def file_context(
+        self, session_id: str | None, query: dto.FileQuery, *, default: str = "full",
+    ) -> dto.FileContext:
         path = query.path.removeprefix("./")
+        detail, room = _detail(query.detail, default)
         details = await self._source.file(session_id, path)
         record = details.record
         if record is None:
             raise _invalid(f"The inventory has no file {path[:200]}",
                            "Use a path relative to the project root")
-        findings, left = self._fit(tuple(map(_item, details.findings)), MAX_ANSWER - _ENVELOPE)
+        findings, left = self._fit(
+            tuple(_item(found, detail) for found in details.findings), room)
         symbols, left = self._fit(details.symbols, left)
         links, _ = self._fit(details.links, left)
         return dto.FileContext(
@@ -93,9 +111,17 @@ class ReadProjectState:
             error=record.error, digest=record.digest, symbols_outdated=details.outdated,
             symbols=symbols, links=links,
             checks={name: state.value for name, state in details.checks.items()},
-            findings=findings,
-            truncated=(len(findings), len(symbols), len(links))
+            findings=findings, detail=detail,
+            truncated=any(item.truncated for item in findings)
+            or (len(findings), len(symbols), len(links))
             != (len(details.findings), len(details.symbols), len(details.links)))
+
+    def _shorten(self, item: dto.FindingItem, room: int) -> dto.FindingItem:
+        """The finding with as much of its message as ``room`` holds."""
+        bare = msgspec.structs.replace(item, message="", truncated=True)
+        left = max(0, room - self._size(bare) - 8)
+        text = item.message.encode()[:left].decode(errors="ignore")
+        return msgspec.structs.replace(bare, message=text)
 
     def _fit[T](self, items: Sequence[T], room: int) -> tuple[tuple[T, ...], int]:
         taken: list[T] = []
@@ -125,12 +151,25 @@ class ReadProjectState:
             reason=run.reason, measurement=view)
 
 
-def _item(found: MarkedFinding) -> dto.FindingItem:
+def _item(found: MarkedFinding, detail: str = "full") -> dto.FindingItem:
     item, finding = found.item, found.item.finding
+    message = finding.message
+    short = detail == "compact" and len(message) > _COMPACT_MESSAGE
     return dto.FindingItem(
         extension_id=item.extension_id, check_id=item.check_id, rule=finding.rule,
         severity=finding.severity.value, path=finding.path, line=finding.line,
-        column=finding.column, message=finding.message, since_start=found.mark.value)
+        column=finding.column, message=message[:_COMPACT_MESSAGE - 1] + "…" if short else message,
+        since_start=found.mark.value, truncated=short)
+
+
+def _detail(asked: str, default: str) -> tuple[str, int]:
+    """The chosen detail and the room for the items of its answer."""
+    if asked not in _DETAILS:
+        raise _invalid("detail must be compact or full")
+    detail = asked or default
+    if detail == "compact":
+        return detail, COMPACT_ANSWER - _COMPACT_ENVELOPE
+    return "full", MAX_ANSWER - _ENVELOPE
 
 
 def _mark(revision: int, version: str, question: str) -> str:

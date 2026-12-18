@@ -21,6 +21,7 @@ import msgspec
 from application.use_cases.read_project_state import ReadProjectState
 from bootstrap.agent_web import AgentWeb
 from bootstrap.approval_card_dto import AgentLaunch
+from bootstrap.context_economy import ContextEconomy
 from contracts.project_state_dto import FileQuery, FindingsQuery, ProjectStatus, RunsQuery
 from contracts.project_tools import DECODERS, DESCRIPTIONS
 from contracts.web_tool_dto import WEB_QUERIES
@@ -45,9 +46,14 @@ _REQUEST = msgspec.json.Decoder(_Request)
 @final
 class ProjectAccess:
     def __init__(self, read: ReadProjectState, session_id: str, kind: str,
-                 web: AgentWeb | None = None) -> None:
-        """``kind``: ``full`` for a CLI that takes the methods and skills, else ``commands``."""
+                 web: AgentWeb | None = None, economy: ContextEconomy | None = None) -> None:
+        """``kind``: ``full`` for a CLI that takes the methods and skills, else ``commands``.
+
+        ``economy`` chooses the default detail of findings and file answers and
+        records the size of every project answer the agent receives.
+        """
         self.kind = kind
+        self._economy = economy
         self.agent: AgentLaunch | None = None
         """The approval handle of the CLI, once it has one."""
         self._read = read
@@ -101,7 +107,13 @@ class ProjectAccess:
     async def _answer(self, line: bytes) -> bytes:
         try:
             request = _REQUEST.decode(line)
-            return msgspec.json.encode({"result": await self._call(request)})
+            result = await self._call(request)
+            answer = msgspec.json.encode({"result": result})
+            if self._economy is not None and request.method.startswith("project_"):
+                await self._economy.delivered(
+                    request.method, getattr(result, "detail", "full"), len(answer),
+                    bool(getattr(result, "truncated", False)))
+            return answer
         except msgspec.DecodeError as error:
             message = f"Invalid request: {error}"
         except AconsoleError as error:
@@ -123,24 +135,25 @@ class ProjectAccess:
             if self._web is None:
                 raise msgspec.ValidationError("web models are not available to this terminal")
             return await self._web.call(self.agent, query)
+        detail = "full" if self._economy is None else self._economy.default_detail()
         if isinstance(query, FindingsQuery):
-            return await self._read.findings(self._session, query)
+            return await self._read.findings(self._session, query, default=detail)
         if isinstance(query, RunsQuery):
             return await self._read.runs(self._session, query)
         if isinstance(query, FileQuery):
-            return await self._read.file_context(self._session, query)
+            return await self._read.file_context(self._session, query, default=detail)
         return await self._read.status(self._session)
 
 
 async def open_access(
     read: ReadProjectState, session_id: str, launch: LocalPtyLaunch | None, profile: str,
-    executable: Path, web: AgentWeb | None = None,
+    executable: Path, web: AgentWeb | None = None, economy: ContextEconomy | None = None,
 ) -> ProjectAccess | None:
     """``None`` for a CLI on the far side of a container, which cannot reach the socket."""
     if launch is not None and launch.on_host:
         return None
     full = launch is not None and agent_kind(executable, profile) is not None
-    access = ProjectAccess(read, session_id, "full" if full else "commands", web)
+    access = ProjectAccess(read, session_id, "full" if full else "commands", web, economy)
     try:
         await access.open()
     except OSError:

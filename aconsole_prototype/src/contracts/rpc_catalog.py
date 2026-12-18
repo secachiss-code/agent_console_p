@@ -85,6 +85,7 @@ class RpcCatalog:
         "concept.decide",
         "usage.read",
         "usage.events",
+        "usage.configure",
     )
     DEAD: tuple[str, ...] = (
         "git/operation",

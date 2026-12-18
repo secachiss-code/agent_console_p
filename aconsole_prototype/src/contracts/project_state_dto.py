@@ -80,6 +80,8 @@ class FindingItem(msgspec.Struct, frozen=True, kw_only=True):
     message: str
     since_start: str = ""
     """``new``, ``worse``, ``known`` or ``no_base`` for the asking session."""
+    truncated: bool = False
+    """The message was shortened to fit the answer; ``detail: full`` returns more of it."""
 
 
 class FindingsPage(msgspec.Struct, frozen=True, kw_only=True):
@@ -87,6 +89,9 @@ class FindingsPage(msgspec.Struct, frozen=True, kw_only=True):
     total: int
     items: tuple[FindingItem, ...]
     next_cursor: str | None = None
+    detail: str = "full"
+    """``compact`` (at most 8 KiB) or ``full`` (at most 32 KiB)."""
+    truncated: bool = False
 
 
 class FunctionItem(msgspec.Struct, frozen=True, kw_only=True):
@@ -158,6 +163,8 @@ class FileContext(msgspec.Struct, frozen=True, kw_only=True):
     links: tuple[LinkItem, ...]
     findings: tuple[FindingItem, ...]
     truncated: bool = False
+    detail: str = "full"
+    """``compact`` (at most 8 KiB) or ``full``; a truncated compact answer has more in full."""
 
 
 class StatusQuery(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):
@@ -172,6 +179,8 @@ class FindingsQuery(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fi
     since_start: bool = False
     limit: int = 20
     cursor: str = ""
+    detail: str = ""
+    """``compact`` or ``full``; empty takes the project's setting (full for the browser)."""
 
 
 class RunsQuery(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):
@@ -184,3 +193,5 @@ class RunsQuery(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields
 
 class FileQuery(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):
     path: str
+    detail: str = ""
+    """``compact`` or ``full``; empty takes the project's setting (full for the browser)."""

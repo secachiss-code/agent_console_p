@@ -78,3 +78,5 @@ class ProjectUsage:
     orphans: tuple[str, ...] = ()
     """Titles of sessions with neither a source nor saved usage."""
     notes: tuple[str, ...] = ()
+    deliveries: tuple[tuple[str, str, int, int, int], ...] = ()
+    """``(mode, tool, answers, bytes, truncated)`` of project answers given to agents."""

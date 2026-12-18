@@ -3,9 +3,9 @@
 
   aconsole project status
   aconsole project findings [--path P] [--rule R] [--severity error|warning|info]
-                            [--since-start] [--limit N] [--cursor C]
+                            [--since-start] [--limit N] [--cursor C] [--detail compact|full]
   aconsole project runs [--failed] [--run-id ID] [--limit N] [--cursor C]
-  aconsole project file-context PATH
+  aconsole project file-context PATH [--detail compact|full]
   aconsole web sites          web models of the person's browser accounts
   aconsole web ask --site S [--mode M] [--skill K] TEXT   start a dialog
   aconsole web ask --dialog D TEXT                        follow up
@@ -122,7 +122,10 @@ def main() -> None:
     for command in (findings, runs):
         _ = command.add_argument("--limit", type=int, default=20)
         _ = command.add_argument("--cursor", default="")
-    _ = project.add_parser("file-context").add_argument("path")
+    context = project.add_parser("file-context")
+    _ = context.add_argument("path")
+    for command in (findings, context):
+        _ = command.add_argument("--detail", choices=("", "compact", "full"), default="")
     web = groups.add_parser("web").add_subparsers(dest="method", required=True)
     for name in ("sites", "dialogs"):
         _ = web.add_parser(name)

@@ -86,7 +86,17 @@ def build_report(
         "model": _group(cells, lambda owner, slot: slot.model),
         "project" if owner_is_project else "session": _group(cells, lambda owner, slot: owner),
     }
-    return {"scope": scope, "tz": query.tz.key, "bucket": query.bucket,
+    delivered: defaultdict[tuple[str, str], list[int]] = defaultdict(lambda: [0, 0, 0])
+    for part in parts:
+        for mode, tool, answers, size, cut in part.deliveries:
+            total = delivered[mode, tool]
+            total[0] += answers
+            total[1] += size
+            total[2] += cut
+    context = {"deliveries": [
+        {"mode": mode, "tool": tool, "answers": answers, "bytes": size, "truncated": cut}
+        for (mode, tool), (answers, size, cut) in sorted(delivered.items())]}
+    return {"scope": scope, "tz": query.tz.key, "bucket": query.bucket, "context": context,
             "period": {"from": query.start.isoformat(), "to": query.end.isoformat(),
                        "from_ms": query.start_ms, "to_ms": query.end_ms},
             "summary": summary, "series": series, "breakdown": breakdown,

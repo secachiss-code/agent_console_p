@@ -15,6 +15,7 @@ from bootstrap.browser_gateway import catchup
 from bootstrap.browser_session_creation import SessionCreation
 from bootstrap.browser_sessions import BrowserSessions, require_session
 from bootstrap.browser_terminal_profile import SessionHome
+from bootstrap.context_economy import ContextEconomy
 from bootstrap.extension_services import ExtensionServices
 from bootstrap.feature_lifecycle import FeatureLifecycle
 from bootstrap.project_lifecycle import ProjectLifecycle
@@ -158,7 +159,8 @@ class BrowserWorkspace:
                             self.web_notice)
 
         return SessionHome(root, profile, remember, self.services.usage(resources),
-                           lambda: analysis.begin_session(session_id), analysis.read, web)
+                           lambda: analysis.begin_session(session_id), analysis.read, web,
+                           ContextEconomy(project, session_id, self._settings, resources.writer))
 
     async def read_panel(self, principal: Principal, raw: object) -> dict[str, object]:
         if not isinstance(raw, browser_dto.WorkspacePanelParams):

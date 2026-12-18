@@ -39,14 +39,16 @@ TOOLS: tuple[ProjectTool, ...] = (
     ProjectTool("project_findings", (
         "Current findings of the enabled analyzers. Filter by path (file or folder), rule, "
         + "severity (error, warning, info) or since_start. At most 100 per page; pass "
-        + "next_cursor as cursor to continue."), FindingsQuery),
+        + "next_cursor as cursor to continue. detail: compact (8 KiB, short messages) or full "
+        + "(32 KiB); a truncated answer has more with detail full."), FindingsQuery),
     ProjectTool("project_check_runs", (
         "Runs of the analyzers: state, reason of a failure, saved profiler measurements. "
         + "failed=true keeps the failures that still matter; run_id returns one run in detail."),
         RunsQuery),
     ProjectTool("project_file_context", (
         "One file by its path relative to the project root: digest, parse state, check states, "
-        + "symbols, links and findings. symbols_outdated marks data of an earlier version."),
+        + "symbols, links and findings. symbols_outdated marks data of an earlier version. "
+        + "detail: compact (8 KiB) or full (32 KiB); truncated=true means detail full has more."),
         FileQuery),
     ProjectTool("web_sites", (
         "Web models in the person's browser accounts (Perplexity, Gemini, ChatGPT…), their "

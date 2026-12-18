@@ -134,6 +134,7 @@ export class UsagePanel {
       openEvents: (row) => { void this.openEvents(row); },
       moreEvents: () => { void this.moreEvents(); },
       closeEvents: () => { this.events = null; this.draw(); },
+      economy: (on) => { void this.configure(on); },
     });
     doc.addEventListener("visibilitychange", this.onVisible);
     void this.load();
@@ -254,6 +255,16 @@ export class UsagePanel {
     if (this.base === null || this.slice === null) return;
     this.view.render({ base: this.base, slice: this.slice, selected: this.selected,
       filters: this.filters, sort: this.sort, events: this.events, unavailable: this.unavailable });
+  }
+
+  private async configure(on: boolean): Promise<void> {
+    try {
+      await this.client.request("usage.configure", {
+        session_id: this.key.sessionId, context_economy: on });
+    } catch (error) {
+      this.status.textContent = `Не удалось сохранить настройку: ${messageOf(error)}`;
+    }
+    await this.load();
   }
 
   private async openEvents(row: UsageInterval): Promise<void> {

@@ -23,6 +23,7 @@ from application.use_cases.usage_report_dto import (
     UsageQuery,
     UsageSlot,
 )
+from infrastructure.persistence.context_delivery_store import delivery_totals
 
 _SPENT = "fresh_input_tokens + cache_write_tokens + output_tokens + cache_read_tokens > 0"
 
@@ -87,7 +88,10 @@ def _project(connection: sqlite3.Connection, project_id: str, query: UsageQuery)
                   for slot, owner, agent, model, *rest in raw)
     sources = _sources(connection, query) if _columns(connection, "usage_sources") else None
     orphans = () if query.session_id else _orphans(connection, project_id, sources is not None)
-    return ProjectUsage(project_id, slots, sources, _titles(connection, project_id), orphans)
+    deliveries = delivery_totals(connection, query.session_id, query.start_ms, query.end_ms,
+                                 query.session_ids)
+    return ProjectUsage(project_id, slots, sources, _titles(connection, project_id), orphans,
+                        deliveries=deliveries)
 
 
 def _where(project_id: str, query: UsageQuery) -> tuple[str, list[object]]:

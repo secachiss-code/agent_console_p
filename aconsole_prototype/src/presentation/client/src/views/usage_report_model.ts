@@ -45,6 +45,13 @@ export interface UsageCoverage {
   readonly notes: readonly string[];
 }
 export interface UsagePeriod { readonly from: string; readonly to: string }
+export interface UsageDelivery {
+  readonly mode: "compact" | "full";
+  readonly tool: string;
+  readonly answers: number;
+  readonly bytes: number;
+  readonly truncated: number;
+}
 export interface UsageReport {
   readonly scope: UsageScope;
   readonly tz: string;
@@ -55,6 +62,8 @@ export interface UsageReport {
   readonly breakdown: Readonly<Partial<Record<GroupKind, readonly UsageGroup[]>>>;
   readonly names: Readonly<Record<string, string>>;
   readonly coverage: UsageCoverage;
+  readonly context?: { readonly deliveries: readonly UsageDelivery[] };
+  readonly settings?: { readonly context_economy: boolean };
 }
 export interface UsageEvent {
   readonly event_id: string;
@@ -208,4 +217,18 @@ export function sourceCounts(coverage: UsageCoverage): string {
 
 export function stateName(state: UsageSource["state"]): string {
   return STATE_NAMES[state] ?? state;
+}
+
+/** Answers of the project methods per detail: how many, how large on average, how many cut. */
+export function deliveryModes(deliveries: readonly UsageDelivery[]): {
+  readonly mode: UsageDelivery["mode"]; readonly answers: number; readonly bytes: number;
+  readonly average: number; readonly truncated: number;
+}[] {
+  return (["compact", "full"] as const).map((mode) => {
+    const own = deliveries.filter((item) => item.mode === mode);
+    const answers = own.reduce((sum, item) => sum + item.answers, 0);
+    const bytes = own.reduce((sum, item) => sum + item.bytes, 0);
+    return { mode, answers, bytes, average: answers ? Math.round(bytes / answers) : 0,
+      truncated: own.reduce((sum, item) => sum + item.truncated, 0) };
+  }).filter((row) => row.answers > 0);
 }

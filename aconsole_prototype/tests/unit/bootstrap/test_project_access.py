@@ -14,6 +14,7 @@ from workspace_rig import WorkspaceRig  # pyright: ignore[reportImplicitRelative
 from bootstrap.project_access import ProjectAccess
 from core.tools.json_text_parser import JsonValue
 from infrastructure.extensions.worker_runtime import system_runtime
+from infrastructure.persistence.context_delivery_store import set_context_economy
 from infrastructure.runtime.execution_services import ExecutionServices
 from infrastructure.runtime.isolated_launcher import ChildStdio
 
@@ -202,5 +203,28 @@ def test_hook_script_is_silent_without_the_daemon() -> None:
         async with asyncio.timeout(5):
             out, _ = await process.communicate(b'{"prompt":"hi"}')
         assert (process.returncode, out) == (0, b"")
+
+    asyncio.run(scenario())
+
+
+def test_economy_setting_chooses_the_detail_and_every_answer_is_measured(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        async with WorkspaceRig(tmp_path) as rig:
+            _ = (rig.root / "a.py").write_text("def here() -> None: ...\n", encoding="utf-8")
+            session, _, folder = await _launch(rig, "claude")
+            code, out, _ = await _run(folder, "project", "findings")
+            assert code == 0 and _json(out)["detail"] == "full"
+            set_context_economy(rig.settings.connection, rig.project, True)
+            code, out, _ = await _run(folder, "project", "findings")
+            assert code == 0 and _json(out)["detail"] == "compact"
+            code, out, _ = await _run(folder, "project", "file-context", "a.py", "--detail", "full")
+            assert code == 0 and _json(out)["detail"] == "full"
+            resources = await rig.resources()
+            rows = await resources.writer.submit(lambda connection: connection.execute(
+                """SELECT work_session_id, tool, mode, bytes > 0 FROM context_deliveries
+                ORDER BY at_ms, rowid""").fetchall())
+            assert rows == [(session, "project_findings", "full", 1),
+                            (session, "project_findings", "compact", 1),
+                            (session, "project_file_context", "full", 1)]
 
     asyncio.run(scenario())

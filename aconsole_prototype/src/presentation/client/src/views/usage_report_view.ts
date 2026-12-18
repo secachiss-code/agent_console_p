@@ -10,7 +10,7 @@
  */
 
 import {
-  activeFilters, compact, full, groupName, periodName, requests, sortRows, sourceCounts,
+  activeFilters, compact, deliveryModes, full, groupName, periodName, requests, sortRows, sourceCounts,
   stateName, tokens, type GroupKind, type SortColumn, type UsageCounters, type UsageEvent,
   type UsageFilters, type UsageInterval, type UsageReport, type UsageSort, type UsageStep,
 } from "./usage_report_model";
@@ -41,6 +41,7 @@ export interface UsageActions {
   openEvents(row: UsageInterval): void;
   moreEvents(): void;
   closeEvents(): void;
+  economy(on: boolean): void;
 }
 
 type Series = readonly (readonly [Exclude<keyof UsageCounters, "known" | "requests_incomplete"
@@ -102,6 +103,7 @@ export class UsageReportView {
         this.chart("Повторное чтение кэша", state, READ_SERIES, 110),
         ...groups.map((kind) => this.breakdown(kind, slice, state.filters)),
         this.table(state), ...(state.events ? [this.eventList(state.events)] : []),
+        ...(state.base.scope === "all" ? [] : [this.economy(state)]),
         this.coverage(slice), this.explanation(),
       );
     }
@@ -356,6 +358,42 @@ export class UsageReportView {
       section.append(more);
     }
     return section;
+  }
+
+  private economy(state: UsageViewState): HTMLElement {
+    const box = this.el("details", "usage-economy");
+    const on = state.base.settings?.context_economy ?? false;
+    box.append(this.el("summary", "", `Экономия контекста: ${on ? "включена" : "выключена"}`));
+    const label = this.el("label", "");
+    const toggle = this.el("input", "");
+    toggle.type = "checkbox";
+    toggle.checked = on;
+    toggle.dataset.focusKey = "economy";
+    toggle.addEventListener("change", () => { this.actions.economy(toggle.checked); });
+    label.append(toggle, " Отдавать агентам компактные ответы о проекте (до 8 КиБ; полный — по запросу)");
+    box.append(label);
+    const modes = deliveryModes(state.slice.context?.deliveries ?? []);
+    if (modes.length === 0) {
+      box.append(this.el("p", "", "В этом периоде агенты не получали ответов о проекте."));
+    } else {
+      const table = this.el("table", "");
+      const line = (tag: "th" | "td", cells: readonly string[]) => {
+        const row = this.el("tr", "");
+        row.append(...cells.map((text) => this.el(tag, "", text)));
+        return row;
+      };
+      table.append(line("th", ["Режим", "Ответов", "Байт всего", "В среднем", "Усечено"]));
+      for (const row of modes) {
+        table.append(line("td", [row.mode === "compact" ? "компактный" : "полный",
+          full(row.answers), full(row.bytes), full(row.average), full(row.truncated)]));
+      }
+      box.append(table);
+    }
+    box.append(this.el("p", "usage-purpose",
+      "Меньший объём ответа — промежуточный показатель. Экономию токенов видно, только если "
+      + "сравнить одинаковые задачи на одной модели с выключенным и включённым режимом: "
+      + "свежий ввод, запись и чтение кэша, вывод, число запросов и успешность."));
+    return box;
   }
 
   private coverage(slice: UsageReport): HTMLElement {

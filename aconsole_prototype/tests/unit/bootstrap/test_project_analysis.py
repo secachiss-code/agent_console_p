@@ -9,10 +9,12 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import final
 
+import msgspec
 import pytest
 from workspace_rig import WorkspaceRig  # pyright: ignore[reportImplicitRelativeImport]
 
 from application.interfaces.outbound.extension_store_protocol import ProjectCheck
+from application.use_cases.read_project_state import ReadProjectState
 from bootstrap.extension_services import ExtensionServices
 from bootstrap.project_analysis import ProjectAnalysis
 from contracts.project_state_dto import FileQuery, FindingsQuery, ProjectStatus, RunsQuery
@@ -241,5 +243,60 @@ def test_pages_stay_small_and_cursors_belong_to_one_list(tmp_path: Path) -> None
             _ = await project.settled()
             with pytest.raises(AconsoleError, match="changed"):
                 _ = await read.findings(None, FindingsQuery(limit=100, cursor=cursor))
+
+    asyncio.run(scenario())
+
+
+def test_compact_and_full_pages_always_move_on(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        async with WorkspaceRig(tmp_path) as rig:
+            project = await _open(rig, tmp_path)
+            # The first finding is far larger than the others (reports keep 2000 characters).
+            project.write("a.py", f"x0 = 1  # FIXME {'huge ' * 9000}\n" + "".join(
+                f"x{number} = 1  # FIXME {'long ' * 60}\n" for number in range(1, 40)))
+            project.install()
+            assert (await project.settled()).totals.warnings == 40
+            read = project.analysis.read
+            for detail, budget in (("compact", 8 * 1024), ("full", 32 * 1024)):
+                lines: list[int] = []
+                cursors: list[str] = []
+                cursor = ""
+                while True:
+                    page = await read.findings(None, FindingsQuery(
+                        limit=100, cursor=cursor, detail=detail))
+                    assert page.detail == detail
+                    assert page.items, "a page never comes back empty while more is left"
+                    assert len(msgspec.json.encode(page)) <= budget
+                    lines.extend(item.line for item in page.items)
+                    if page.next_cursor is None:
+                        break
+                    assert page.next_cursor not in cursors
+                    cursors.append(cursor := page.next_cursor)
+                assert lines == list(range(1, 41))
+                first = await read.findings(None, FindingsQuery(limit=100, detail=detail))
+                assert first.items[0].truncated is (detail == "compact")
+                assert len(first.items[0].message) > 1000 or detail == "compact"
+            # Measured twenty times larger, the first finding no longer fits a full answer:
+            # it comes alone, shortened, and the cursor moves past it.
+            inflated = ReadProjectState(
+                project.analysis, lambda value: 20 * len(msgspec.json.encode(value)))
+            first = await inflated.findings(None, FindingsQuery(limit=100, detail="full"))
+            assert [item.line for item in first.items] == [1]
+            assert first.items[0].truncated and first.next_cursor
+            following = await inflated.findings(None, FindingsQuery(
+                limit=100, detail="full", cursor=first.next_cursor))
+            assert following.items[0].line == 2
+            short = await read.findings(None, FindingsQuery(limit=100, detail="compact"))
+            assert all(len(item.message) <= 160 for item in short.items)
+            # The browser and a query without detail keep the full answer.
+            assert (await read.findings(None, FindingsQuery(limit=5))).detail == "full"
+            with pytest.raises(AconsoleError, match="detail"):
+                _ = await read.findings(None, FindingsQuery(detail="tiny"))
+
+            compact = await read.file_context(None, FileQuery(path="a.py", detail="compact"))
+            whole = await read.file_context(None, FileQuery(path="a.py", detail="full"))
+            assert (compact.detail, compact.truncated) == ("compact", True)
+            assert len(msgspec.json.encode(compact)) <= 8 * 1024
+            assert len(whole.findings) > len(compact.findings)
 
     asyncio.run(scenario())

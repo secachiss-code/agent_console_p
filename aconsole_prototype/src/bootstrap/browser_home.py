@@ -100,7 +100,7 @@ class BrowserHome:
         web.register(router)
         router.register("workspace.readPanel", browser_dto.WorkspacePanelParams,
                         self._bind(BrowserWorkspace.read_panel))
-        UsageRpc(self._projects).register(router)
+        UsageRpc(self._projects, settings).register(router)
         self.gateway, self._socket = browser_gateway(
             config, router, self._access, pty_input=self._pty_input,
         )

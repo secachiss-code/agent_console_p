@@ -121,6 +121,14 @@ test("day, model, events, sorting, refresh and reset", async ({ page }) => {
   await expect(header).toHaveAttribute("aria-sort", "descending");
   await expect(page.locator(".usage-table")).toHaveAttribute("open", "");
 
+  // «Экономия контекста» is off until a person turns it on, and the panel says so.
+  const economy = page.locator(".usage-economy");
+  await expect(economy.locator("summary")).toHaveText("Экономия контекста: выключена");
+  await economy.locator("summary").click();
+  await economy.getByRole("checkbox").check();
+  await expect(economy.locator("summary")).toHaveText("Экономия контекста: включена");
+  await expect(economy.getByRole("checkbox")).toBeChecked();
+
   await page.getByRole("button", { name: "Сбросить" }).click();
   await expect(page.locator(".usage-chip")).toHaveCount(0);
   await expect(tile(page, "Новые токены")).toHaveText("1,3 тыс");
