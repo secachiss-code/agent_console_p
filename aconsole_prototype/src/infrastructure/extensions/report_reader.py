@@ -52,6 +52,22 @@ def read_report(raw: bytes, job: RunJob, snapshot: Path) -> Report:
     return Report(findings=tuple(findings))
 
 
+def read_edits(raw: bytes, job: RunJob) -> tuple[tuple[str, str], ...]:
+    """The corrected texts of a ``fix`` run; only files of the job may change."""
+    if len(raw) > MAX_REPORT:
+        raise ValueError("the report is longer than 8 MiB")
+    try:
+        report = _REPORT.decode(raw)
+    except msgspec.DecodeError as error:
+        raise ValueError(f"the report is not valid: {error}") from error
+    if report.protocol != PROTOCOL_VERSION or report.files is None:
+        raise ValueError("the tool sent no corrected files")
+    known = {record.path for record in job.files}
+    if any(path not in known for path in report.files):
+        raise ValueError("the tool changed a file it was not given")
+    return tuple(sorted(report.files.items()))
+
+
 def _measurement(profile: WireProfile) -> Measurement:
     times = [profile.duration_ms]
     for item in profile.functions:

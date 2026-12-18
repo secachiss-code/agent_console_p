@@ -244,7 +244,7 @@ def _old_vulture(folder: Path) -> None:
 
 
 def test_vulture_update_keeps_the_choice_and_reruns_on_the_new_package(tmp_path: Path) -> None:
-    """B2: 1.0.0 → 1.1.0 from the catalog keeps the ids, the switch and min_confidence."""
+    """B2: 1.0.0 → 1.1.0 from the build keeps the ids, the switch and min_confidence."""
     old = tmp_path / "old-catalog"
     _old_vulture(old)
     choice: dict[str, str | int | bool] = {"min_confidence": 60}
@@ -284,7 +284,8 @@ def test_vulture_update_keeps_the_choice_and_reruns_on_the_new_package(tmp_path:
             await manage.refresh()
             newest = manage.newest("vulture")
             assert newest is not None and newest.manifest.version == "1.1.0"
-            manage.install("vulture")
+            # A newer build updates its own packages at the start, without a click.
+            rig.extensions.upgrade_bundled()
             await manage.wait("vulture")
             installed = rig.extensions.registry.installed()["vulture"]
             assert rig.extensions.registry.operations()["vulture"].kind == "update"

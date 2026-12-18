@@ -73,8 +73,23 @@ class ExtensionServices:
         self._listeners.append(listener)
         return lambda: self._listeners.remove(listener) if listener in self._listeners else None
 
-    def runner(self, root: Path) -> ExtensionRunner:
-        return ExtensionRunner(root, self._storage, self._worker, self._manifest)
+    def runner(self, root: Path, environment: Path | None = None) -> ExtensionRunner:
+        """``environment``: the project whose virtual environment a check reads, by default
+        ``root``."""
+        return ExtensionRunner(root, self._storage, self._worker, self._manifest, environment)
+
+    def upgrade_bundled(self) -> None:
+        """Packages of this build replace older installed versions on their own.
+
+        A newer build brings fixed analyzers; without this a project kept running
+        the version installed first. Enabled checks and their settings stay."""
+        if not self.catalog_bundled:
+            return
+        for extension_id, installed in self.registry.installed().items():
+            newest = self.manage.newest(extension_id)
+            if newest is not None and (version_key(newest.manifest.version)
+                                       > version_key(installed.manifest.version)):
+                self.manage.install(extension_id)
 
     def obstacle(self) -> str:
         """Why no extension can run here, or an empty text."""

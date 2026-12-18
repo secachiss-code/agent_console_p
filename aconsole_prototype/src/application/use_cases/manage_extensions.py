@@ -113,7 +113,8 @@ class ManageExtensions:
                 found.append(EnabledCheck(
                     choice.extension_id, extension.package_sha256,
                     CheckSpec(check.id, check.title, check.kind, check.scope, check.trigger,
-                              check.files, check.inputs, check.timeout_s),
+                              check.files, check.inputs, check.timeout_s, check.fixes,
+                              check.environment),
                     self._encode(values)))
         return tuple(found)
 

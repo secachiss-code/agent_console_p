@@ -65,6 +65,8 @@ def _check_problem(check: CheckManifest) -> str:
         return f"check {check.id} reads files outside the project"
     if check.kind is CheckKind.PROFILE and check.trigger is not CheckTrigger.MANUAL:
         return "a profiler runs only on request"
+    if check.environment not in ("", "python"):
+        return f"check {check.id} asks for an unknown environment"
     if not 1 <= check.timeout_s <= _MAX_TIMEOUT_S:
         return f"check {check.id} has a time limit outside 1..{_MAX_TIMEOUT_S} s"
     names = [field.name for field in check.settings]

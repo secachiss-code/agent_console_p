@@ -2,7 +2,7 @@
 id = "ruff"
 title = "Ruff"
 publisher = "AConsole"
-version = "1.0.0"
+version = "1.1.0"
 api = 1
 platform = "linux-x86_64"
 entry = "bin/run"
@@ -18,6 +18,7 @@ trigger = "on_change"
 files = ["**/*.py", "**/*.pyi"]
 inputs = ["**/pyproject.toml", "**/ruff.toml", "**/.ruff.toml"]
 timeout_s = 60
+fixes = true
 
 [[checks.settings]]
 name = "select"
@@ -34,3 +35,4 @@ trigger = "on_change"
 files = ["**/*.py"]
 inputs = ["**/pyproject.toml", "**/ruff.toml", "**/.ruff.toml"]
 timeout_s = 60
+fixes = true

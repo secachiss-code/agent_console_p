@@ -17,6 +17,10 @@ class RunJob:
     files: tuple[FileRecord, ...]
     inputs: tuple[FileRecord, ...]
     revision: int
+    mode: str = "check"
+    """``fix`` asks the tool to correct ``rules`` and answer with the new texts."""
+    focus: tuple[str, ...] = ()
+    rules: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -27,6 +31,8 @@ class RunOutcome:
     reason: str = ""
     report: Report = field(default_factory=Report)
     changed: frozenset[str] = frozenset()
+    edits: tuple[tuple[str, str], ...] = ()
+    """``mode: fix``: path and new text of every file the tool changed."""
 
 
 class IExtensionRunner(Protocol):

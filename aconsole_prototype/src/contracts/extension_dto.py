@@ -43,6 +43,10 @@ class CheckManifest(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fi
     inputs: tuple[str, ...] = ()
     timeout_s: int = 60
     settings: tuple[SettingField, ...] = ()
+    fixes: bool = False
+    """The entry point also answers ``mode: fix`` with corrected file texts."""
+    environment: str = ""
+    """``python``: the project's virtual environment is readable at ``/env``."""
 
 
 class ExtensionManifest(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):
@@ -84,6 +88,11 @@ class RunRequest(msgspec.Struct, frozen=True, kw_only=True):
     paths: tuple[str, ...]
     inputs: tuple[str, ...]
     settings: dict[str, str | int | bool]
+    mode: str = "check"
+    """``check`` reports findings; ``fix`` corrects ``rules`` in ``paths``."""
+    focus: tuple[str, ...] = ()
+    """Files whose findings are wanted; the rest of ``paths`` is only context."""
+    rules: tuple[str, ...] = ()
 
 
 class WireFinding(msgspec.Struct, frozen=True, kw_only=True):
@@ -116,3 +125,5 @@ class RunReport(msgspec.Struct, frozen=True, kw_only=True):
     protocol: int
     findings: tuple[WireFinding, ...] | None = None
     profile: WireProfile | None = None
+    files: dict[str, str] | None = None
+    """``mode: fix``: the new text of every file the tool changed."""

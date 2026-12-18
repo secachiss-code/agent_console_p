@@ -14,9 +14,9 @@ from application.interfaces.outbound.extension_runner_protocol import RunJob, Ru
 from contracts.extension_dto import PROTOCOL_VERSION, ExtensionManifest, RunRequest
 from core.errors.aconsole_error import AconsoleError
 from domain.analysis.analysis_enums import RunState
-from infrastructure.extensions.input_snapshot import copy_inputs
+from infrastructure.extensions.input_snapshot import copy_inputs, python_environment
 from infrastructure.extensions.package_storage import PackageStorage
-from infrastructure.extensions.report_reader import MAX_REPORT, read_report
+from infrastructure.extensions.report_reader import MAX_REPORT, read_edits, read_report
 from infrastructure.runtime.execution_target import ExecutionTarget, MountSpec, build_target
 from infrastructure.runtime.isolated_launcher import ChildStdio
 from infrastructure.runtime.process_wait import ProcessResult, collect_process
@@ -29,13 +29,17 @@ _SETTINGS = msgspec.json.Decoder(dict[str, str | int | bool])
 
 @final
 class ExtensionRunner:
-    """``manifest`` finds the installed manifest of a package hash."""
+    """``manifest`` finds the installed manifest of a package hash.
+
+    ``environment`` is the project whose virtual environment a check may read;
+    it differs from ``root`` when a work copy of the project is checked."""
 
     def __init__(
         self, root: Path, storage: PackageStorage, runtime: Callable[[], RuntimeProfile],
-        manifest: Callable[[str], ExtensionManifest | None],
+        manifest: Callable[[str], ExtensionManifest | None], environment: Path | None = None,
     ) -> None:
         self._root = root
+        self._environment = environment or root
         self._storage = storage
         self._runtime = runtime
         self._manifest = manifest
@@ -58,9 +62,14 @@ class ExtensionRunner:
             entry = f"/ext/{manifest.entry}"
             try:
                 runtime = self._runtime()
+                mounts = [*runtime.mounts, MountSpec(package, "/ext", "ro")]
+                if check.spec.environment == "python":
+                    found = await asyncio.to_thread(python_environment, self._environment)
+                    if found is not None:
+                        mounts.append(MountSpec(found, "/env", "ro"))
                 target = build_target(
                     "analysis", snapshot, allowed_programs=frozenset({entry}),
-                    runtime_mounts=(*runtime.mounts, MountSpec(package, "/ext", "ro")))
+                    runtime_mounts=tuple(mounts))
                 result = await self._execute(runtime, target, entry, _request(job),
                                              check.spec.timeout_s)
             except AconsoleError as error:
@@ -92,7 +101,8 @@ def _request(job: RunJob) -> bytes:
         protocol=PROTOCOL_VERSION, check=job.check.spec.check_id, revision=job.revision,
         root="/work", paths=tuple(item.path for item in job.files),
         inputs=tuple(item.path for item in job.inputs),
-        settings=_SETTINGS.decode(job.check.settings_json)))
+        settings=_SETTINGS.decode(job.check.settings_json), mode=job.mode, focus=job.focus,
+        rules=job.rules))
 
 
 async def _feed(stdin: asyncio.StreamWriter | None, request: bytes) -> None:
@@ -116,6 +126,8 @@ def _outcome(result: ProcessResult, job: RunJob, snapshot: Path) -> RunOutcome:
         detail = f": {tail[-1][:300]}" if tail else ""
         return RunOutcome(RunState.FAILED, f"The tool exited with {result.exit_code}{detail}")
     try:
+        if job.mode == "fix":
+            return RunOutcome(RunState.SUCCEEDED, edits=read_edits(result.stdout, job))
         return RunOutcome(RunState.SUCCEEDED, report=read_report(result.stdout, job, snapshot))
     except ValueError as error:
         return RunOutcome(RunState.FAILED, f"The tool sent no usable report: {error}")

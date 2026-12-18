@@ -1,33 +1,74 @@
 #!/usr/bin/python3 -IS
-"""Translate the AConsole run protocol to ``ruff check`` and back."""
+"""Translate the AConsole run protocol to ``ruff check`` and back.
+
+``mode: fix`` applies Ruff's safe fixes of the given rules to a private copy of
+the files and answers with the texts that changed.
+"""
 
 import json
 import os
+import re
+import shutil
 import subprocess
 import sys
+import tempfile
 
 RUFF = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ruff")
 # Running data as code, or a shell command built from text.
 SEVERE_SECURITY = {"S102", "S307", "S602", "S604", "S605", "S609"}
+# Pyflakes (F401…F901) and syntax errors (E9xx) break or hide code; FURB, FBT, FA are style.
+ERROR = re.compile(r"F\d+|E9\d*|invalid-syntax")
+# ``assert`` is how tests check results; Bandit's S101 is meant for production code.
+TESTS = 'lint.extend-per-file-ignores = {"**/tests/**" = ["S101"], "**/test_*.py" = ["S101"], ' \
+        '"**/*_test.py" = ["S101"], "**/conftest.py" = ["S101"]}'
 
 
 def severity(check, code):
     if check == "security":
         return "error" if code in SEVERE_SECURITY else "warning"
-    return "error" if code.startswith(("F", "E9", "invalid")) else "warning"
+    return "error" if ERROR.fullmatch(code) else "warning"
+
+
+def command(request):
+    check = request["check"]
+    select = "S" if check == "security" else request["settings"].get("select", "").strip()
+    if request.get("mode") == "fix":
+        select = ",".join(request.get("rules") or ()) or select
+    line = [RUFF, "check", "--no-cache", "--force-exclude", "--exit-zero", "--config", TESTS]
+    return line + (["--select", select] if select else [])
+
+
+def fix(request):
+    root = request["root"]
+    with tempfile.TemporaryDirectory() as copy:
+        for path in (*request["inputs"], *request["paths"]):
+            target = os.path.join(copy, path)
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            shutil.copyfile(os.path.join(root, path), target)
+        done = subprocess.run([*command(request), "--fix", "--", *request["paths"]],
+                              cwd=copy, capture_output=True)
+        if done.returncode != 0:
+            sys.exit(done.stderr.decode("utf-8", "replace").strip() or "ruff failed")
+        files = {}
+        for path in request["paths"]:
+            with open(os.path.join(root, path), "rb") as old, \
+                    open(os.path.join(copy, path), "rb") as new:
+                before, after = old.read(), new.read()
+            if after != before:
+                files[path] = after.decode("utf-8")
+    json.dump({"protocol": 1, "files": files}, sys.stdout)
 
 
 def main():
     request = json.load(sys.stdin)
     if request["protocol"] != 1:
         sys.exit("unsupported protocol")
+    if request.get("mode") == "fix":
+        return fix(request)
     root, check = request["root"], request["check"]
-    select = "S" if check == "security" else request["settings"].get("select", "").strip()
-    command = [RUFF, "check", "--no-cache", "--no-fix", "--force-exclude", "--exit-zero",
-               "--output-format", "json"]
-    if select:
-        command += ["--select", select]
-    done = subprocess.run([*command, "--", *request["paths"]], cwd=root, capture_output=True)
+    paths = request.get("focus") or request["paths"]
+    done = subprocess.run([*command(request), "--no-fix", "--output-format", "json", "--",
+                           *paths], cwd=root, capture_output=True)
     if done.returncode != 0:
         sys.exit(done.stderr.decode("utf-8", "replace").strip() or "ruff failed")
     findings = []

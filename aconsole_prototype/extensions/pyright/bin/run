@@ -1,10 +1,57 @@
 #!/usr/bin/python3 -IS
-"""Run the bundled Pyright CLI and translate its JSON diagnostics."""
+"""Run the bundled Pyright CLI and translate its JSON diagnostics.
+
+When AConsole mounts the project's virtual environment at ``/env``, Pyright
+resolves third-party imports from it: the project's own configuration is kept
+and ``/env`` is added to its ``extraPaths``.
+"""
 
 import json
+import os
 import subprocess
 import sys
+import tempfile
+import tomllib
 from pathlib import Path
+
+ENV = Path("/env")
+PATHS = ("include", "exclude", "ignore", "strict", "extraPaths")
+
+
+def configuration(root):
+    """The project's settings, as ``pyrightconfig.json`` or ``[tool.pyright]`` give them."""
+    config = root / "pyrightconfig.json"
+    if config.is_file():
+        return json.loads(config.read_text("utf-8"))
+    project = root / "pyproject.toml"
+    if project.is_file():
+        return tomllib.loads(project.read_text("utf-8")).get("tool", {}).get("pyright", {})
+    return {}
+
+
+def with_environment(root, folder):
+    """A configuration file in ``folder`` that reads the same project plus ``/env``.
+
+    Pyright takes only paths relative to the configuration file, so every path
+    of the project's settings is written relative to ``folder``."""
+    settings = configuration(root)
+
+    def moved(item):
+        return os.path.relpath(root / item, folder)
+
+    for name in PATHS:
+        if isinstance(settings.get(name), list):
+            settings[name] = [moved(item) for item in settings[name]]
+    for name in ("stubPath", "typeshedPath"):
+        if isinstance(settings.get(name), str):
+            settings[name] = moved(settings[name])
+    settings.setdefault("include", [moved(".")])
+    settings["extraPaths"] = [*settings.get("extraPaths", []), os.path.relpath(ENV, folder)]
+    for name in ("venvPath", "venv"):
+        settings.pop(name, None)
+    target = Path(folder) / "pyrightconfig.json"
+    target.write_text(json.dumps(settings), "utf-8")
+    return target
 
 
 def main():
@@ -13,10 +60,13 @@ def main():
         sys.exit("unsupported protocol")
     root = Path(request["root"])
     package = Path(__file__).resolve().parents[1]
-    done = subprocess.run(
-        [package / "bin/node", package / "pyright/index.js", "--outputjson"],
-        cwd=root, capture_output=True, text=True, encoding="utf-8",
-    )
+    command = [package / "bin/node", package / "pyright/index.js", "--outputjson"]
+    with tempfile.TemporaryDirectory() as folder:
+        if ENV.is_dir():
+            command += ["--project", with_environment(root, folder)]
+        command += [str(root / path) for path in request.get("focus") or ()]
+        done = subprocess.run(command, cwd=root, capture_output=True, text=True,
+                              encoding="utf-8", env={**os.environ, "HOME": folder})
     if done.returncode not in (0, 1):
         sys.exit(done.stderr.strip() or done.stdout.strip() or f"Pyright exited {done.returncode}")
     known = set(request["paths"])

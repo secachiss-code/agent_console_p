@@ -38,6 +38,8 @@ class CheckSpec:
     files: tuple[str, ...]
     inputs: tuple[str, ...] = ()
     timeout_s: int = 60
+    fixes: bool = False
+    environment: str = ""
 
 
 @dataclass(frozen=True, slots=True)

@@ -43,3 +43,12 @@ def source_line(snapshot: Path, path: str, line: int, cache: dict[str, list[str]
             cache[path] = []
     lines = cache[path]
     return lines[line - 1] if 0 < line <= len(lines) else ""
+
+
+def python_environment(root: Path) -> Path | None:
+    """``site-packages`` of the project's own virtual environment, if it has one."""
+    for name in (".venv", "venv"):
+        found = sorted((root / name / "lib").glob("python3*/site-packages"))
+        if found and found[-1].is_dir():
+            return found[-1].resolve()
+    return None
