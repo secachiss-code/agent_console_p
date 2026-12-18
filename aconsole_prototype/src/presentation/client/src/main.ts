@@ -213,7 +213,7 @@ export class ClientApplication {
           void this.settingsMenu?.open("extensions",
             extension === undefined ? undefined : { extension, back: back ?? (() => {}) });
         }, () => this.companion,
-        () => this.openPlan()) : undefined,
+        () => this.openPlan(), () => bootstrap.profiles ?? []) : undefined,
       createTerminal: bootstrap.setup === true
         ? (host, workspace) => new SessionTerminalView(
             host, this.clientValue, workspace.sessionId, bootstrap.profiles ?? [],

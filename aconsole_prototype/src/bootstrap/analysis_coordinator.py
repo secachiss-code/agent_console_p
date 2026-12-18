@@ -65,6 +65,11 @@ class AnalysisCoordinator:
         """A run that waits for a slot of the daemon is work too."""
         return bool(self._runs) or self._planning or self._wake.is_set()
 
+    @property
+    def files(self) -> Mapping[str, FileRecord]:
+        """The newest inventory taken over from the indexer."""
+        return self._files
+
     def tools(self) -> dict[CheckKey, str]:
         return {key: tool_key(check) for key, check in self.checks.items()
                 if check.spec.kind is not Kind.PROFILE}

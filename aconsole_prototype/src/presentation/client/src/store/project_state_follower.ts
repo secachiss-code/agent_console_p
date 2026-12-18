@@ -110,7 +110,7 @@ export function clock(ms: number | null): string {
 }
 
 /** Opens Diagnostics from elsewhere, also before its panel exists. */
-export type DiagnosticsFilter = "all" | "session" | "failed" | "runs";
+export type DiagnosticsFilter = "all" | "session" | "failed" | "runs" | "fixes";
 
 export class DiagnosticsLink {
   private wanted: DiagnosticsFilter | null = null;

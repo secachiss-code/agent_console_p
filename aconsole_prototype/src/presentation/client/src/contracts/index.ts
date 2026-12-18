@@ -11,4 +11,5 @@ export * from "./analysis_command";
 export * from "./web_queue";
 export * from "./web";
 export * from "./concept";
+export * from "./finding_fix";
 export * from "./catalog";

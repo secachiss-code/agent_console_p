@@ -1,3 +1,4 @@
+import type { FixChoice } from "../contracts/finding_fix";
 import type {
   CheckStatus, FindingItem, FindingsPage, ProjectStatus, RunItem, RunsPage,
 } from "../contracts/project_state";
@@ -5,6 +6,7 @@ import {
   clock, describeCoverage, messageOf, ProjectStateFollower, type DiagnosticsFilter,
 } from "../store/project_state_follower";
 import type { WsClient } from "../transport/ws_client";
+import { FixControls } from "./fix_view";
 
 /** Open Settings → Extensions, at one card; ``back`` runs when Settings close. */
 export type OpenExtensions = (extension?: string, back?: () => void) => void;
@@ -13,7 +15,7 @@ const PAGE = 50;
 const MAX_PAGE = 100;
 const FILTERS: readonly (readonly [DiagnosticsFilter, string])[] = [
   ["all", "Все замечания"], ["session", "С начала сессии"],
-  ["failed", "Сбои проверок"], ["runs", "Запуски и замеры"],
+  ["failed", "Сбои проверок"], ["runs", "Запуски и замеры"], ["fixes", "Исправления"],
 ];
 const SEVERITY: Readonly<Record<string, string>> = {
   error: "⛔ Ошибка", warning: "⚠ Предупреждение", info: "ℹ Заметка",
@@ -38,6 +40,12 @@ export class DiagnosticsView {
   private readonly filter: HTMLSelectElement;
   private readonly severity: HTMLSelectElement;
   private readonly path: HTMLInputElement;
+  private readonly extension: HTMLSelectElement;
+  private readonly rule: HTMLInputElement;
+  private readonly scope: HTMLSelectElement;
+  private readonly fixes: FixControls;
+  private fixable = new Set<string>();
+  private total = 0;
   private readonly reset: HTMLButtonElement;
   private readonly follower: ProjectStateFollower;
   private seq = "";
@@ -52,25 +60,33 @@ export class DiagnosticsView {
     private readonly sessionId: string,
     private readonly summarized: (status: ProjectStatus) => void,
     private readonly openExtensions: OpenExtensions,
+    profiles: readonly string[] = [],
   ) {
     this.doc = host.ownerDocument;
     const tools = this.el("form", "workspace-toolbar");
     this.filter = this.choice("Показать", FILTERS);
     this.severity = this.choice("Важность", [["", "Любая"], ["error", "Ошибки"],
       ["warning", "Предупреждения"], ["info", "Заметки"]]);
+    this.extension = this.choice("Расширение", [["", "Все"]]);
+    this.rule = this.el("input");
+    this.rule.type = "search";
+    this.rule.placeholder = "Правило";
+    this.rule.setAttribute("aria-label", "Правило");
     this.path = this.el("input");
     this.path.type = "search";
     this.path.placeholder = "Файл или папка";
     this.path.setAttribute("aria-label", "Файл или папка");
     this.reset = this.button("Сбросить точку сравнения", () => { void this.resetBase(); });
     this.reset.title = "Считать новыми только проблемы, которые появятся с этого момента";
-    for (const select of [this.filter, this.severity]) {
+    for (const select of [this.filter, this.severity, this.extension]) {
       select.addEventListener("change", () => { void this.load(); });
       tools.append(select.parentElement ?? select);
     }
-    this.path.addEventListener("change", () => { void this.load(); });
+    for (const input of [this.path, this.rule]) {
+      input.addEventListener("change", () => { void this.load(); });
+    }
     tools.addEventListener("submit", (event) => { event.preventDefault(); void this.load(); });
-    tools.append(this.path, this.reset);
+    tools.append(this.rule, this.path, this.reset);
     this.summary = this.el("p", "index-progress");
     this.summary.setAttribute("role", "status");
     this.checks = this.el("ul", "diagnostics-checks");
@@ -78,12 +94,19 @@ export class DiagnosticsView {
     this.list = this.el("ul", "diagnostics-list");
     this.more = this.button("Показать ещё", () => { void this.load(true); });
     this.more.hidden = true;
-    host.append(tools, this.summary, this.checks, this.message, this.list, this.more);
+    this.fixes = new FixControls(this.doc, client, sessionId, profiles,
+      (text) => { this.message.textContent = text; }, () => this.chosen());
+    this.scope = this.choice("Объём", [["error", "Только ошибки"], ["filter", "Как в фильтре"]]);
+    this.scope.title = "Что берёт «Исправить выбранные»";
+    this.fixes.bar.prepend(this.scope.parentElement ?? this.scope);
+    host.append(tools, this.fixes.bar, this.summary, this.checks, this.message, this.list,
+      this.more);
     this.follower = new ProjectStateFollower(client, sessionId, () => { this.follow(); });
   }
 
   dispose(): void {
     this.disposed = true;
+    this.fixes.dispose();
     this.follower.dispose();
   }
 
@@ -115,11 +138,45 @@ export class DiagnosticsView {
     this.summary.textContent = parts.join(" · ");
     this.reset.disabled = !online;
     this.renderChecks(status);
+    this.renderExtensions(status);
     const seq = `${freshness.revision}:${freshness.state_seq}:${freshness.health}`;
     if (seq !== this.seq) {
       this.seq = seq;
       void this.load();
     }
+  }
+
+  /** The extensions of the enabled checks, for the filter; the chosen one stays. */
+  private renderExtensions(status: ProjectStatus): void {
+    this.fixable = new Set(status.checks.filter((check) => check.fixes)
+      .map((check) => `${check.extension_id}/${check.check_id}`));
+    const ids = [...new Set(status.checks.map((check) => check.extension_id))].sort();
+    const known = Array.from(this.extension.options, (option) => option.value).slice(1);
+    if (ids.join() === known.join()) return;
+    const chosen = this.extension.value;
+    this.extension.replaceChildren(this.text("option", "Все"), ...ids.map((id) => {
+      const option = this.text("option", id);
+      option.value = id;
+      return option;
+    }));
+    (this.extension.options[0] as HTMLOptionElement).value = "";
+    this.extension.value = ids.includes(chosen) ? chosen : "";
+  }
+
+  /** What «Исправить выбранные» takes: the filters of the list, errors only by default. */
+  private async chosen(): Promise<{ choice: FixChoice; total: number } | null> {
+    const filter = this.filter.value as DiagnosticsFilter;
+    if (filter !== "all" && filter !== "session") return null;
+    const choice: FixChoice = {
+      path: this.path.value.trim(), rule: this.rule.value.trim(),
+      severity: this.scope.value === "error" ? "error" : this.severity.value,
+      extension: this.extension.value, since_start: filter === "session",
+    };
+    if (choice.severity === this.severity.value) return { choice, total: this.total };
+    const page = await this.client.request("analysis.findings", {
+      session_id: this.sessionId, limit: 1, ...choice,
+    }) as FindingsPage;
+    return { choice, total: page.total };
   }
 
   private renderChecks(status: ProjectStatus): void {
@@ -201,7 +258,17 @@ export class DiagnosticsView {
     const request = ++this.request;
     const filter = this.filter.value as DiagnosticsFilter;
     const runs = filter === "failed" || filter === "runs";
-    this.severity.disabled = this.path.disabled = runs;
+    const fixes = filter === "fixes";
+    this.severity.disabled = this.path.disabled = this.rule.disabled = this.extension.disabled =
+      runs || fixes;
+    if (fixes) {
+      this.more.hidden = true;
+      this.message.textContent = "";
+      this.fixes.showHistory(this.list);
+      await this.fixes.refresh();
+      return;
+    }
+    this.fixes.showHistory(null);
     const page = {
       session_id: this.sessionId, cursor: next ? this.cursor ?? "" : "",
       limit: next ? PAGE : Math.min(MAX_PAGE, Math.max(PAGE, this.items.length)),
@@ -211,11 +278,13 @@ export class DiagnosticsView {
         ? await this.client.request("analysis.runs", { ...page, failed: filter === "failed" })
         : await this.client.request("analysis.findings", {
           ...page, path: this.path.value.trim(), severity: this.severity.value,
+          rule: this.rule.value.trim(), extension: this.extension.value,
           since_start: filter === "session",
         })) as RunsPage | FindingsPage;
       if (this.disposed || request !== this.request) return;
       this.items = next ? [...this.items, ...answer.items] : answer.items;
       this.cursor = answer.next_cursor ?? null;
+      this.total = answer.total;
       this.more.hidden = this.cursor === null;
       const rows = this.items.map((item) => "run_id" in item ? this.runRow(item)
         : this.findingRow(item));
@@ -253,7 +322,10 @@ export class DiagnosticsView {
       this.text("span", `${item.extension_id} · ${item.rule}`));
     const mark = MARKS[item.since_start ?? ""];
     if (mark) head.append(this.text("span", mark, "diagnostics-mark"));
-    row.append(head, this.text("p", item.message));
+    const actions = this.el("div", "diagnostics-actions");
+    actions.append(...this.fixes.actions(item,
+      this.fixable.has(`${item.extension_id}/${item.check_id}`)));
+    row.append(head, this.text("p", item.message), actions);
     return row;
   }
 

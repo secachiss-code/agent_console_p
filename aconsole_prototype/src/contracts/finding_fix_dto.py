@@ -1,0 +1,92 @@
+"""Browser commands and answers of «Исправить»: one finding or a filtered list at a time."""
+
+from __future__ import annotations
+
+import msgspec
+
+
+class FixTarget(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):
+    """Names one current finding the way the findings list shows it."""
+
+    extension_id: str
+    check_id: str
+    rule: str
+    path: str
+    line: int
+    message: str
+    severity: str = "warning"
+
+
+class FixChoice(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):
+    """The filters of the list «Исправить выбранные» takes its findings from."""
+
+    path: str = ""
+    rule: str = ""
+    severity: str = ""
+    extension: str = ""
+    since_start: bool = False
+
+
+class FixStartParams(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):
+    """``method``: ``auto`` uses the extension's safe fix, ``model`` a CLI session, ``smart``
+    the safe fix first and the model for the rest."""
+
+    session_id: str | None = None
+    findings: tuple[FixTarget, ...] = ()
+    choice: FixChoice | None = None
+    method: str = "smart"
+    profile_id: str = ""
+    model: str = ""
+    limit: int = 500
+
+
+class FixRefParams(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):
+    fix_id: str
+
+
+class FixQueueParams(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):
+    """``action``: ``pause``, ``resume``, ``stop`` or ``retry`` (the failed ones again)."""
+
+    action: str = ""
+    limit: int = 200
+
+
+class FixItem(msgspec.Struct, frozen=True, kw_only=True):
+    """``state``: queued, running, applied, review, failed, skipped, cancelled, discarded."""
+
+    fix_id: str
+    state: str
+    method: str
+    target: FixTarget
+    profile_id: str = ""
+    model: str = ""
+    created_at_ms: int = 0
+    finished_at_ms: int = 0
+    step: str = ""
+    """What the running fix does now, or how a finished one ended, in words."""
+    reason: str = ""
+    files: tuple[str, ...] = ()
+    tokens_in: int = 0
+    tokens_out: int = 0
+    tokens_cached: int = 0
+    cost_usd: float = 0.0
+    verified: bool = False
+    """The analyzer ran again on the changed copy and the finding was gone."""
+
+
+class FixQueue(msgspec.Struct, frozen=True, kw_only=True):
+    """``state``: idle, running or paused; ``counts`` by item state over the whole history."""
+
+    state: str
+    counts: dict[str, int]
+    items: tuple[FixItem, ...]
+    total: int
+    added: int = 0
+    """How many fixes the request queued."""
+
+
+class FixDetail(msgspec.Struct, frozen=True, kw_only=True):
+    item: FixItem
+    diff: str
+    answer: str = ""
+    """The last words of the model, when a model made the fix."""

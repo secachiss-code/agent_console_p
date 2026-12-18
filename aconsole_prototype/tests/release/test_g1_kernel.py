@@ -60,6 +60,7 @@ _EXPECTED_CONTRACT_FILES = (
     "cli_limits.ts",
     "command.ts",
     "concept.ts",
+    "finding_fix.ts",
     "index.ts",
     "mcp.ts",
     "project_state.ts",

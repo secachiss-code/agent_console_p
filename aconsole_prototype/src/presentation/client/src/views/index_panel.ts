@@ -17,6 +17,7 @@ export class IndexPanel {
   constructor(
     host: HTMLElement, client: WsClient, sessionId: string, link: DiagnosticsLink,
     openExtensions: OpenExtensions, createSearch: (host: HTMLElement) => { dispose(): void },
+    profiles: readonly string[] = [],
   ) {
     const doc = host.ownerDocument;
     const bar = doc.createElement("div");
@@ -40,7 +41,7 @@ export class IndexPanel {
     host.append(bar, this.code, this.diagnostics);
     this.search = createSearch(this.code);
     this.view = new DiagnosticsView(this.diagnostics, client, sessionId,
-      (status) => { this.summarize(status); }, openExtensions);
+      (status) => { this.summarize(status); }, openExtensions, profiles);
     this.select(false);
     this.unlink = link.connect((filter: DiagnosticsFilter) => {
       this.select(true);

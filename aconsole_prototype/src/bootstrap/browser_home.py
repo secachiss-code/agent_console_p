@@ -18,6 +18,7 @@ from bootstrap.browser_approvals import BrowserApprovals
 from bootstrap.browser_cache_rpc import CacheRpc
 from bootstrap.browser_errors import SHUTTING_DOWN, busy
 from bootstrap.browser_extension_rpc import ExtensionRpc
+from bootstrap.browser_fix_rpc import FixRpc
 from bootstrap.browser_gateway import browser_gateway, catchup
 from bootstrap.browser_project_rpc import ProjectRpc
 from bootstrap.browser_projects import BrowserProjects
@@ -92,6 +93,7 @@ class BrowserHome:
         self._terminals.register(router)
         ApprovalRpc(self._approvals).register(router)
         AnalysisRpc(self._projects).register(router)
+        FixRpc(self._projects).register(router)
         ExtensionRpc(self._extensions, self._projects, settings).register(router)
         concepts = ConceptRpc(self._projects, settings)
         concepts.register(router)
@@ -121,6 +123,7 @@ class BrowserHome:
         return endpoint.base_url if endpoint is not None else ""
 
     async def open_initial(self) -> None:
+        self._extensions.upgrade_bundled()
         await self._projects.open_initial()
 
     def _bind(self, operation: WorkspaceOperation) -> Handler:

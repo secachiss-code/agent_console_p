@@ -1758,6 +1758,15 @@ button.usage-part:focus-visible { outline: 2px solid var(--accent); }
 .diagnostics-head { display: flex; flex-wrap: wrap; gap: 0.2rem 0.8rem; }
 .diagnostics-head span { color: var(--muted); }
 .diagnostics-head .diagnostics-mark { color: var(--accent); }
+.diagnostics-actions { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.diagnostics-actions button { font-size: 0.8rem; padding: 0.15rem 0.5rem; }
+.fix-bar { align-items: center; }
+.fix-bar input { flex: 0 1 12rem; }
+.fix-bar .fix-state { color: var(--muted); font-size: 0.84rem; }
+.fix-bar .fix-controls { display: inline-flex; gap: 0.35rem; }
+.diagnostics-list > li[data-state="applied"] { border-left-color: var(--ok, var(--accent)); }
+.diagnostics-list > li[data-state="review"] { border-left-color: var(--warn); }
+.diagnostics-list pre.diff-text { margin: 0.3rem 0 0; max-height: 24rem; overflow: auto; font-size: 0.78rem; white-space: pre; }
 .extension-filters { display: flex; flex-wrap: wrap; gap: 0.4rem; }
 .extension-filters input { flex: 1 1 10rem; }
 .extension-card { display: grid; gap: 0.5rem; padding: 0.7rem 0.8rem; border: 1px solid var(--line); border-radius: 0.55rem; font-size: 0.86rem; }

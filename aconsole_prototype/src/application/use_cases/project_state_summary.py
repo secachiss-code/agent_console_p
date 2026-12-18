@@ -82,7 +82,8 @@ def _check(facts: CheckFacts) -> CheckStatus:
         extension_id=check.extension_id, check_id=check.spec.check_id, title=check.spec.title,
         kind=check.spec.kind.value, trigger=check.spec.trigger.value, running=facts.running,
         checked=targets.get(TargetState.FRESH, 0), pending=targets.get(TargetState.PENDING, 0),
-        failed=targets.get(TargetState.FAILED, 0), unread=facts.unread, reason=facts.reason)
+        failed=targets.get(TargetState.FAILED, 0), unread=facts.unread, reason=facts.reason,
+        fixes=check.spec.fixes)
 
 
 def _severities(counts: Mapping[FindingSeverity, int]) -> SeverityCounts:

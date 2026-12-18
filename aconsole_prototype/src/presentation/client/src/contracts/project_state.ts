@@ -27,6 +27,7 @@ export interface CheckStatus {
   readonly failed: number;
   readonly unread: number;
   readonly reason?: string;
+  readonly fixes?: boolean;
 }
 
 export interface SeverityCounts {

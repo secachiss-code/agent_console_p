@@ -44,6 +44,8 @@ class CheckStatus(msgspec.Struct, frozen=True, kw_only=True):
     unread: int
     reason: str = ""
     """Why the last run failed."""
+    fixes: bool = False
+    """The extension fixes findings of this check on its own («Автоисправление»)."""
 
 
 class SeverityCounts(msgspec.Struct, frozen=True, kw_only=True):
