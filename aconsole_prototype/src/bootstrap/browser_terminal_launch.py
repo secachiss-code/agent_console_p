@@ -62,8 +62,11 @@ class TerminalLauncher:
         web = home.web(self._approvals) if home.web is not None else None
         access = await open_access(home.state, raw.session_id, launch, profile, executable, web,
                                    home.economy)
+        caching = (await home.economy.launch(profile, executable)
+                   if home.economy is not None and launch is not None else None)
         launch, agent = await prepare_launch(
-            self._approvals, launch, capture, project, raw.session_id, profile, usage, access)
+            self._approvals, launch, capture, project, raw.session_id, profile, usage, access,
+            caching)
         if access is not None:
             access.agent = agent
 
@@ -91,10 +94,16 @@ class TerminalLauncher:
             session.resize(cols, rows)
         except (OSError, RuntimeError, LookupError, ValueError, AconsoleError) as error:
             abandon(self._approvals, agent, capture, access)
+            if home.economy is not None:
+                home.economy.ended()
             _ = await self._manager.stop(name)
             raise _invalid(f"Could not start {profile}: {error}") from error
         terminal = self._sessions[key] = BrowserTerminal(
             project, profile, handle.pty_id, session, launch, capture,
             access.kind if access else "none")
-        self._exits.add(follow_exit(self._approvals, agent, session, capture, usage, access), key)
+        exit_task = follow_exit(self._approvals, agent, session, capture, usage, access)
+        if home.economy is not None:
+            economy = home.economy
+            exit_task.add_done_callback(lambda _: economy.ended())
+        self._exits.add(exit_task, key)
         return terminal

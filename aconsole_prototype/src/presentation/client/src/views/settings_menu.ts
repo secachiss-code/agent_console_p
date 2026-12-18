@@ -1,6 +1,7 @@
 import type { WebState } from "../contracts/web";
 import type { WsClient } from "../transport/ws_client";
 import { LEVEL_NAMES } from "./approval_panel";
+import { CacheSettingsView } from "./cache_settings_view";
 import { ExtensionsView } from "./extensions_view";
 
 interface ApprovalSettings {
@@ -54,7 +55,7 @@ const MODES = [
   ["risk", "По критичности", "Без правила разрешаются действия до выбранного порога, об остальных AConsole спросит."],
 ] as const;
 const SECTIONS = [["actions", "Действия агентов"], ["rules", "Правила"], ["log", "Журнал решений"],
-  ["extensions", "Расширения"], ["web", "Web"]] as const;
+  ["extensions", "Расширения"], ["web", "Web"], ["cache", "Кэширование"]] as const;
 const WEB_POLICIES = [
   ["session", "Правило на сессию",
     "Первый вопрос агента к веб-модели в сессии ждёт вашего решения в разрешениях. Разрешение действует до конца сессии."],
@@ -84,7 +85,7 @@ export class SettingsMenu {
   private back: (() => void) | null = null;
 
   constructor(head: HTMLElement, root: HTMLElement, private readonly client: WsClient,
-    private readonly project = "") {
+    private readonly project = "", private readonly session: () => string | undefined = () => undefined) {
     this.doc = root.ownerDocument;
     const gear = this.el("button", "settings-gear");
     gear.type = "button";
@@ -173,6 +174,11 @@ export class SettingsMenu {
     if (this.section === "web") {
       this.body.replaceChildren();
       void this.webView();
+      return;
+    }
+    if (this.section === "cache") {
+      this.body.replaceChildren();
+      new CacheSettingsView(this.body, this.client, this.session, (text) => { this.say(text); });
       return;
     }
     const config = this.config;

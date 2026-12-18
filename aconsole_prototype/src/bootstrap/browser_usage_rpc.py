@@ -37,6 +37,8 @@ class UsageRpc:
         report["quota"] = quota_report(self._settings.connection)
         report["settings"] = {
             "context_economy": context_economy(self._settings.connection, space.project_id)}
+        if raw.scope != "all":
+            report["local_cache"] = resources.cache.stats()
         return report
 
     async def configure(self, principal: Principal, raw: object) -> dict[str, object]:

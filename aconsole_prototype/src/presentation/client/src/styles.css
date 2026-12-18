@@ -1717,6 +1717,16 @@ button.usage-part:focus-visible { outline: 2px solid var(--accent); }
 .usage-economy table { margin: 0.5rem 0; border-collapse: collapse; font-size: 0.85rem; font-variant-numeric: tabular-nums; }
 .usage-economy :is(th, td) { padding: 0.25rem 0.8rem 0.25rem 0; border-bottom: 1px solid var(--line); text-align: right; }
 .usage-economy :is(th, td):first-child { text-align: left; }
+.usage-cache summary { cursor: pointer; }
+.usage-cache-settings { margin: 0.5rem 0; }
+.usage-cache-facts { display: grid; grid-template-columns: max-content auto; gap: 0.2rem 1rem; margin: 0.5rem 0; font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+.usage-cache-facts dd { margin: 0; color: var(--muted); }
+.usage-cache-table h4 { margin: 0.8rem 0 0.3rem; font-size: 0.9rem; }
+.usage-cache-table table { border-collapse: collapse; font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+.usage-cache-table :is(th, td) { padding: 0.25rem 0.8rem 0.25rem 0; border-bottom: 1px solid var(--line); text-align: right; }
+.usage-cache-table :is(th, td):first-child { text-align: left; }
+.usage-cache-rate { display: inline-flex; align-items: center; gap: 0.4rem; min-width: 8rem; justify-content: flex-end; }
+.usage-cache-bar { display: inline-block; height: 0.5rem; max-width: 4rem; border-radius: 0.25rem; background: var(--accent); }
 .usage-unavailable { padding: 0.8rem; border-radius: 0.5rem; background: var(--panel-strong); }
 .index-overview { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); gap: 1.4rem 2rem; margin-top: 1rem; }
 .index-overview dl { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.3rem 1rem; margin: 0; font-size: 0.87rem; }

@@ -71,6 +71,9 @@ _PTY_METHODS = (
     "usage.read",
     "usage.events",
     "usage.configure",
+    "cache.settings.read",
+    "cache.settings.configure",
+    "cache.local.clear",
 )
 
 _SNAPSHOTS: tuple[tuple[str, dict[str, object]], ...] = (

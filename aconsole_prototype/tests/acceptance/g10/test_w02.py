@@ -77,6 +77,9 @@ _NEW_METHODS = (
     "usage.read",
     "usage.events",
     "usage.configure",
+    "cache.settings.read",
+    "cache.settings.configure",
+    "cache.local.clear",
 )
 _UI = Path(__file__).resolve().parents[3] / "src" / "presentation" / "client" / "src" / "contracts"
 _CATALOG_ENTRY = re.compile(r'^  "([^"]+)",$', re.MULTILINE)

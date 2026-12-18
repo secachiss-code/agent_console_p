@@ -25,6 +25,10 @@ the exact prefix bytes, so changing a time, lease, fence, or cursor value leaves
 it untouched while editing a stable body (for example a pinned concept
 revision) changes it.
 
+Stable sections also have a level (:mod:`prompt_cache_levels`) with its own
+hash in :attr:`StabilizedPrompt.levels`; ``layered=True`` orders the prefix by
+level, so the project part survives a change of module.
+
 The combined prefix and tail are checked against I10's 256 KiB package budget.
 The per-section I10 wire measurement is cross-checked against the bytes that
 were actually encoded, so the reported size can never drift from the wire.
@@ -36,6 +40,7 @@ import hashlib
 from dataclasses import dataclass
 from typing import ClassVar
 
+from application.context.prompt_cache_levels import LEVELS, level_hashes, level_of
 from application.context.token_budget_packer import (
     MAX_TOTAL_BYTES,
     ContextBudgetError,
@@ -53,8 +58,11 @@ __all__ = [
     "StabilizedPrompt",
     "TAIL_MAGIC",
     "TAIL_SCHEMA",
+    "LEVELS",
+    "level_of",
     "stabilize",
 ]
+
 
 PREFIX_SCHEMA = "ACONSOLE-PREFIX/1"
 TAIL_SCHEMA = "ACONSOLE-TAIL/1"
@@ -76,6 +84,8 @@ class StabilizedPrompt:
     prefix_sha256: str
     stable: tuple[Section, ...]
     tail_sections: tuple[Section, ...]
+    levels: tuple[tuple[str, str], ...] = ()
+    """``(level, sha256)`` of the levels that hold stable sections, least changed first."""
 
     @property
     def prefix_bytes(self) -> bytes:
@@ -129,6 +139,8 @@ class StabilizedPrompt:
 def stabilize(
     stable: tuple[Section, ...],
     tail: tuple[Section, ...],
+    *,
+    layered: bool = False,
 ) -> StabilizedPrompt:
     """Serialize ``stable`` once and append ``tail`` after it.
 
@@ -142,6 +154,9 @@ def stabilize(
     tail_sections = tuple(tail)
 
     ordered_stable = tuple(sorted(stable_sections, key=_stable_sort_key))
+    if layered:
+        ordered_stable = tuple(sorted(
+            ordered_stable, key=lambda section: LEVELS.index(level_of(section))))
     stable_frames = _measured_frames(ordered_stable)
     tail_frames = _measured_frames(tail_sections)
 
@@ -157,6 +172,7 @@ def stabilize(
         prefix_sha256=hashlib.sha256(prefix).hexdigest(),
         stable=ordered_stable,
         tail_sections=tail_sections,
+        levels=level_hashes(ordered_stable),
     )
 
 
@@ -172,9 +188,11 @@ class PromptCacheStabilizer:
         cls,
         stable: tuple[Section, ...],
         tail: tuple[Section, ...],
+        *,
+        layered: bool = False,
     ) -> StabilizedPrompt:
         """Freeze one prompt; see :func:`stabilize`."""
-        return stabilize(stable, tail)
+        return stabilize(stable, tail, layered=layered)
 
 
 def _stable_sort_key(section: Section) -> tuple[str, str, str, int, bool]:

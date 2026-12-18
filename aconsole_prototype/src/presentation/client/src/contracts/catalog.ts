@@ -84,6 +84,9 @@ export const liveRpcMethods = [
   "usage.read",
   "usage.events",
   "usage.configure",
+  "cache.settings.read",
+  "cache.settings.configure",
+  "cache.local.clear",
 ] as const;
 
 export type LiveRpcMethod = (typeof liveRpcMethods)[number];

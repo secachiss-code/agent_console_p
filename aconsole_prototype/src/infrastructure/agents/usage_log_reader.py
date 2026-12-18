@@ -30,6 +30,7 @@ from typing import BinaryIO
 import msgspec
 
 from application.use_cases.token_usage_event import TokenUsageEvent
+from infrastructure.agents.cache_observation import CacheObservation
 from infrastructure.agents.codex_quota_observation import observed_windows
 from infrastructure.agents.codex_usage_series import codex_events
 from infrastructure.agents.usage_fact import count, epoch_ms, is_object, text, usage_event
@@ -66,9 +67,11 @@ def read_log(
     moved = msgspec.structs.replace(cursor, offset=offset, tail=tail)
     more = len(chunk) == _MAX_READ and end > 0
     if source.kind is UsageLogKind.CLAUDE_TRANSCRIPT:
-        return UsageBatch(_claude([row for _, row in rows], source, project_id), moved, more)
-    events, moved = codex_events(rows, moved, source, project_id)
-    return UsageBatch(events, moved, more, quota=observed_windows(rows))
+        events, seen, flags = _claude([row for _, row in rows], source, project_id, moved.flags)
+        moved = msgspec.structs.replace(moved, flags=flags)
+        return UsageBatch(events, moved, more, observations=seen)
+    events, moved, seen = codex_events(rows, moved, source, project_id)
+    return UsageBatch(events, moved, more, quota=observed_windows(rows), observations=seen)
 
 
 def _resume(
@@ -131,10 +134,15 @@ def _rows(chunk: bytes, base: int) -> list[tuple[int, dict[str, object]]]:
 
 
 def _claude(
-    rows: list[dict[str, object]], source: UsageSource, project: str,
-) -> tuple[TokenUsageEvent, ...]:
+    rows: list[dict[str, object]], source: UsageSource, project: str, flags: tuple[str, ...],
+) -> tuple[tuple[TokenUsageEvent, ...], tuple[CacheObservation, ...], tuple[str, ...]]:
+    """Finished messages, their cache observations and the flags left for the next one."""
     events: dict[str, TokenUsageEvent] = {}
+    seen: list[CacheObservation] = []
+    waiting = list(flags)
     for row in rows:
+        if row.get("type") == "system" and row.get("subtype") == "compact_boundary":
+            waiting.append("compacted")
         message = row.get("message")
         if row.get("type") != "assistant" or not is_object(message):
             continue
@@ -154,7 +162,30 @@ def _claude(
             output=count(usage.get("output_tokens")), at_ms=epoch_ms(row.get("timestamp")),
             request_key=f"{session}:{message_id}",
         )
-    return tuple(events.values())
+        creation = usage.get("cache_creation")
+        split = creation if is_object(creation) else {}
+        seen.append(CacheObservation(
+            request_key=f"{session}:{message_id}", metric_source="claude_transcript",
+            flags=tuple(dict.fromkeys(waiting)),
+            write_5m=_maybe(split.get("ephemeral_5m_input_tokens")),
+            write_1h=_maybe(split.get("ephemeral_1h_input_tokens")),
+            coverage=_coverage(usage, split)))
+        waiting = []
+    return tuple(events.values()), tuple(seen), tuple(dict.fromkeys(waiting))
+
+
+def _maybe(value: object) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def _coverage(usage: dict[str, object], split: dict[str, object]) -> str:
+    """``inconsistent`` when the lifetimes of a cache write add up to more than the write."""
+    parts = [_maybe(split.get(name)) for name in ("ephemeral_5m_input_tokens",
+                                                   "ephemeral_1h_input_tokens")]
+    known = [part for part in parts if part is not None]
+    if known and sum(known) > count(usage.get("cache_creation_input_tokens")):
+        return "inconsistent"
+    return "complete"
 
 
 def _json(line: bytes) -> dict[str, object] | None:

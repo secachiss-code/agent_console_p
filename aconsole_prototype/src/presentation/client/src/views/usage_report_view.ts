@@ -9,6 +9,7 @@
  * the new text and would hide it in a common total.
  */
 
+import { cacheSection } from "./usage_cache_section";
 import {
   activeFilters, compact, deliveryModes, full, groupName, periodName, requests, sortRows, sourceCounts,
   stateName, tokens, type GroupKind, type SortColumn, type UsageCounters, type UsageEvent,
@@ -42,6 +43,8 @@ export interface UsageActions {
   moreEvents(): void;
   closeEvents(): void;
   economy(on: boolean): void;
+  /** Open «Настройки → Кэширование». */
+  cacheSettings?(): void;
 }
 
 type Series = readonly (readonly [Exclude<keyof UsageCounters, "known" | "requests_incomplete"
@@ -104,6 +107,8 @@ export class UsageReportView {
         ...groups.map((kind) => this.breakdown(kind, slice, state.filters)),
         this.quota(state.base), this.planUsage(slice), this.table(state), ...(state.events ? [this.eventList(state.events)] : []),
         ...(state.base.scope === "all" ? [] : [this.economy(state)]),
+        cacheSection(this.root.ownerDocument, { ...slice, local_cache: state.base.local_cache },
+          () => { this.actions.cacheSettings?.(); }),
         this.coverage(slice), this.explanation(),
       );
     }

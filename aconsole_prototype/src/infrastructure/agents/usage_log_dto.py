@@ -9,6 +9,7 @@ import msgspec
 
 from application.use_cases.token_usage_event import TokenUsageEvent
 from contracts.cli_limits_dto import CliQuotaWindow
+from infrastructure.agents.cache_observation import CacheObservation
 
 
 class UsageLogKind(StrEnum):
@@ -58,6 +59,14 @@ class UsageCursor(msgspec.Struct, frozen=True, kw_only=True, omit_defaults=True)
     """Codex: the last ``last_token_usage`` that came without a cumulative total."""
     active: bool = False
     """Codex: the log moved on since the last token record."""
+    canonical: bool = False
+    """Codex: the rollout gives ``token_usage_record`` lines; they are the facts."""
+    pending: dict[str, object] | None = None
+    """Codex: a snapshot no canonical record has covered yet (key, last, total, at)."""
+    flags: tuple[str, ...] = ()
+    """Events since the last request that can change the cached prefix."""
+    effort: str = ""
+    mode: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,6 +78,8 @@ class UsageBatch:
     unfinished: bool = False
     """The provider is still writing the last message."""
     quota: tuple[tuple[int, tuple[CliQuotaWindow, ...]], ...] = ()
+    observations: tuple[CacheObservation, ...] = ()
+    """Prompt cache facts of the events, by their provider request key."""
 
 
 @dataclass(frozen=True, slots=True)

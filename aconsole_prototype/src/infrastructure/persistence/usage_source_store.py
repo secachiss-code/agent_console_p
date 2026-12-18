@@ -24,6 +24,7 @@ from infrastructure.agents.usage_log_dto import (
     UsageLogSource,
     UsageSource,
 )
+from infrastructure.persistence.cache_diagnostics_store import save_observations
 from infrastructure.persistence.project_registry_store import ProjectRegistryQuery
 from infrastructure.persistence.token_usage_telemetry import insert_event
 
@@ -79,6 +80,7 @@ def save_batch(
             inserted += 1
         elif stored.provider_request_key and _differs(connection, project, stored):
             conflicts += 1
+    _ = save_observations(connection, project, batch.events, batch.observations)
     connection.execute(
         """UPDATE usage_sources SET cursor_json = ?, state = ?, detail = ?,
         is_complete = ?, conflicts = conflicts + ?, updated_at_epoch_ms = ?

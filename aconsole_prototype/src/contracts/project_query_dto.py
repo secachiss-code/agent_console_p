@@ -1,0 +1,38 @@
+"""Questions about the live project state; ``if_none_match`` names an answer already held."""
+
+from __future__ import annotations
+
+import msgspec
+
+
+class StatusQuery(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):
+    if_none_match: str = ""
+
+
+class FindingsQuery(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):
+    path: str = ""
+    """A file, or a folder with everything below it."""
+    rule: str = ""
+    severity: str = ""
+    since_start: bool = False
+    limit: int = 20
+    cursor: str = ""
+    detail: str = ""
+    """``compact`` or ``full``; empty takes the project's setting (full for the browser)."""
+    if_none_match: str = ""
+
+
+class RunsQuery(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):
+    run_id: str = ""
+    failed: bool = False
+    """Only the last failed runs of enabled checks."""
+    limit: int = 20
+    cursor: str = ""
+    if_none_match: str = ""
+
+
+class FileQuery(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):
+    path: str
+    detail: str = ""
+    """``compact`` or ``full``; empty takes the project's setting (full for the browser)."""
+    if_none_match: str = ""

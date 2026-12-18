@@ -257,7 +257,13 @@ export class ClientApplication {
         (id) => { this.openWorkspace(this.projectId, id); })
       : null;
     this.settingsMenu = live ? new SettingsMenu(
-      this.view.headActions, root, this.clientValue, projectNameOf(bootstrap.projectRoot ?? "")) : null;
+      this.view.headActions, root, this.clientValue, projectNameOf(bootstrap.projectRoot ?? ""),
+      () => this.shellValue.activeWorkspace?.sessionId
+        ?? this.storeValue.list(this.projectId)[0]?.sessionId) : null;
+    root.addEventListener("aconsole:settings", (event) => {
+      const section = event instanceof CustomEvent && typeof event.detail === "string" ? event.detail : undefined;
+      void this.settingsMenu?.open(section);
+    });
 
     this.unsubscribeStore = this.storeValue.subscribe((): void => {
       this.renderSessions();

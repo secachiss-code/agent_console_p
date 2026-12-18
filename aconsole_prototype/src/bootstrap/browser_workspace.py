@@ -160,7 +160,8 @@ class BrowserWorkspace:
 
         return SessionHome(root, profile, remember, self.services.usage(resources),
                            lambda: analysis.begin_session(session_id), analysis.read, web,
-                           ContextEconomy(project, session_id, self._settings, resources.writer))
+                           ContextEconomy(project, session_id, self._settings, resources.writer,
+                                          resources.cache, resources.reads))
 
     async def read_panel(self, principal: Principal, raw: object) -> dict[str, object]:
         if not isinstance(raw, browser_dto.WorkspacePanelParams):

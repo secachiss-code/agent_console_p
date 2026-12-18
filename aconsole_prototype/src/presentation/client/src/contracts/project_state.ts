@@ -52,6 +52,7 @@ export interface ProjectStatus {
   readonly totals: SeverityCounts;
   readonly failed_checks: number;
   readonly session?: SessionCounts | null;
+  readonly etag?: string;
 }
 
 export interface FindingItem {
@@ -74,6 +75,7 @@ export interface FindingsPage {
   readonly next_cursor?: string | null;
   readonly detail?: string;
   readonly truncated?: boolean;
+  readonly etag?: string;
 }
 
 export interface FunctionItem {
@@ -112,6 +114,7 @@ export interface RunsPage {
   readonly total: number;
   readonly items: readonly RunItem[];
   readonly next_cursor?: string | null;
+  readonly etag?: string;
 }
 
 export interface SymbolItem {
@@ -140,30 +143,5 @@ export interface FileContext {
   readonly findings: readonly FindingItem[];
   readonly truncated?: boolean;
   readonly detail?: string;
-}
-
-export interface StatusQuery {
-
-}
-
-export interface FindingsQuery {
-  readonly path?: string;
-  readonly rule?: string;
-  readonly severity?: string;
-  readonly since_start?: boolean;
-  readonly limit?: number;
-  readonly cursor?: string;
-  readonly detail?: string;
-}
-
-export interface RunsQuery {
-  readonly run_id?: string;
-  readonly failed?: boolean;
-  readonly limit?: number;
-  readonly cursor?: string;
-}
-
-export interface FileQuery {
-  readonly path: string;
-  readonly detail?: string;
+  readonly etag?: string;
 }

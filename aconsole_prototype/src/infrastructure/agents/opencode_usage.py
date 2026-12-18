@@ -14,6 +14,7 @@ import msgspec
 
 from application.use_cases.token_usage_event import TokenUsageEvent
 from core.tools.json_text_parser import JsonValue
+from infrastructure.agents.cache_observation import CacheObservation
 from infrastructure.agents.opencode_permission_client import OpenCodePermissions
 from infrastructure.agents.usage_fact import count, text, usage_event
 from infrastructure.agents.usage_log_dto import UsageBatch, UsageCursor, UsageSource
@@ -22,6 +23,7 @@ from infrastructure.agents.usage_source_error import UsageSourceError
 _PAGE = 50
 _RECENT = 5
 _MODEL_MESSAGES = ("assistant", "compaction")
+_SWITCHES = {"model-switched": "model_changed", "agent-switched": "config_changed"}
 
 
 def create_session(client: OpenCodePermissions) -> str | None:
@@ -55,12 +57,28 @@ def read_session(
     messages = _messages_after(client, source.provider_session_id, cursor.last_message)
     models = [row for row in messages if row.get("type") in _MODEL_MESSAGES]
     running = models[-1] if models and not _finished(models[-1]) else None
-    events = tuple(event for row in models if _finished(row)
-                   if (event := _event(source, project_id, row)) is not None)
     settled = messages if running is None else messages[:messages.index(running)]
+    events: list[TokenUsageEvent] = []
+    seen: list[CacheObservation] = []
+    flags = list(cursor.flags)
+    for row in settled:
+        kind = row.get("type")
+        if kind in _SWITCHES:
+            flags.append(_SWITCHES[str(kind)])
+        if kind not in _MODEL_MESSAGES or not _finished(row):
+            continue
+        event = _event(source, project_id, row)
+        if event is None:
+            continue
+        events.append(event)
+        seen.append(CacheObservation(
+            request_key=event.provider_request_key or "", metric_source="opencode_api",
+            flags=tuple(dict.fromkeys(flags))))
+        flags = ["compacted"] if kind == "compaction" else []
     last = text(settled[-1].get("id")) if settled else cursor.last_message
-    return UsageBatch(events, msgspec.structs.replace(cursor, last_message=last),
-                      unfinished=running is not None)
+    return UsageBatch(tuple(events), msgspec.structs.replace(
+        cursor, last_message=last, flags=tuple(dict.fromkeys(flags))),
+        unfinished=running is not None, observations=tuple(seen))
 
 
 def _messages_after(

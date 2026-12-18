@@ -228,3 +228,42 @@ def test_economy_setting_chooses_the_detail_and_every_answer_is_measured(tmp_pat
                             (session, "project_file_context", "full", 1)]
 
     asyncio.run(scenario())
+
+
+async def _ask(folder: Path, method: str, params: dict[str, object]) -> dict[str, object]:
+    reader, writer = await asyncio.open_unix_connection(folder / "project.sock")
+    writer.write(json.dumps({"method": method, "params": params}).encode() + b"\n")
+    await writer.drain()
+    line = await reader.readline()
+    writer.close()
+    return _json(line.decode())
+
+
+def test_conditional_reads_answer_unchanged_only_when_the_policy_allows(tmp_path: Path) -> None:
+    from contracts.cache_policy_dto import CachePolicy, CacheValues
+    from infrastructure.persistence.cache_policy_store import save_policy
+
+    async def scenario() -> None:
+        async with WorkspaceRig(tmp_path) as rig:
+            session, _, folder = await _launch(rig, "claude")
+            first = cast("dict[str, object]", (await _ask(folder, "project_status", {}))["result"])
+            etag = str(first["etag"])
+            assert len(etag) == 24
+            # Off by default: the same etag still gets the whole answer.
+            again = await _ask(folder, "project_status", {"if_none_match": etag})
+            assert "coverage" in cast("dict[str, object]", again["result"])
+            _ = save_policy(rig.settings.connection, rig.project, CachePolicy(
+                defaults=CacheValues(conditional_reads=True)), 0)
+            same = cast("dict[str, object]", (await _ask(
+                folder, "project_status", {"if_none_match": etag}))["result"])
+            assert (same["unchanged"], same["etag"]) == (True, etag)
+            other = await _ask(folder, "project_status", {"if_none_match": "stale"})
+            assert "coverage" in cast("dict[str, object]", other["result"])
+            resources = await rig.resources()
+            rows = await resources.writer.submit(lambda connection: connection.execute(
+                """SELECT unchanged FROM context_deliveries WHERE work_session_id = ?
+                ORDER BY at_ms, rowid""", (session,)).fetchall())
+            assert rows == [(0,), (0,), (1,), (0,)]
+            assert resources.cache.stats()["hits"] == 3
+
+    asyncio.run(scenario())

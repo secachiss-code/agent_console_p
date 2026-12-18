@@ -135,6 +135,9 @@ export class UsagePanel {
       moreEvents: () => { void this.moreEvents(); },
       closeEvents: () => { this.events = null; this.draw(); },
       economy: (on) => { void this.configure(on); },
+      cacheSettings: () => {
+        host.dispatchEvent(new CustomEvent("aconsole:settings", { detail: "cache", bubbles: true }));
+      },
     });
     doc.addEventListener("visibilitychange", this.onVisible);
     void this.load();

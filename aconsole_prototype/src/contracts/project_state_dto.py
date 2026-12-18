@@ -4,6 +4,11 @@ from __future__ import annotations
 
 import msgspec
 
+from contracts.project_query_dto import FileQuery as FileQuery
+from contracts.project_query_dto import FindingsQuery as FindingsQuery
+from contracts.project_query_dto import RunsQuery as RunsQuery
+from contracts.project_query_dto import StatusQuery as StatusQuery
+
 
 class Freshness(msgspec.Struct, frozen=True, kw_only=True):
     """Which state an answer describes, and why it may be incomplete."""
@@ -67,6 +72,7 @@ class ProjectStatus(msgspec.Struct, frozen=True, kw_only=True):
     totals: SeverityCounts
     failed_checks: int
     session: SessionCounts | None = None
+    etag: str = ""
 
 
 class FindingItem(msgspec.Struct, frozen=True, kw_only=True):
@@ -92,6 +98,7 @@ class FindingsPage(msgspec.Struct, frozen=True, kw_only=True):
     detail: str = "full"
     """``compact`` (at most 8 KiB) or ``full`` (at most 32 KiB)."""
     truncated: bool = False
+    etag: str = ""
 
 
 class FunctionItem(msgspec.Struct, frozen=True, kw_only=True):
@@ -133,6 +140,7 @@ class RunsPage(msgspec.Struct, frozen=True, kw_only=True):
     total: int
     items: tuple[RunItem, ...]
     next_cursor: str | None = None
+    etag: str = ""
 
 
 class SymbolItem(msgspec.Struct, frozen=True, kw_only=True):
@@ -165,33 +173,4 @@ class FileContext(msgspec.Struct, frozen=True, kw_only=True):
     truncated: bool = False
     detail: str = "full"
     """``compact`` (at most 8 KiB) or ``full``; a truncated compact answer has more in full."""
-
-
-class StatusQuery(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):
-    pass
-
-
-class FindingsQuery(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):
-    path: str = ""
-    """A file, or a folder with everything below it."""
-    rule: str = ""
-    severity: str = ""
-    since_start: bool = False
-    limit: int = 20
-    cursor: str = ""
-    detail: str = ""
-    """``compact`` or ``full``; empty takes the project's setting (full for the browser)."""
-
-
-class RunsQuery(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):
-    run_id: str = ""
-    failed: bool = False
-    """Only the last failed runs of enabled checks."""
-    limit: int = 20
-    cursor: str = ""
-
-
-class FileQuery(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):
-    path: str
-    detail: str = ""
-    """``compact`` or ``full``; empty takes the project's setting (full for the browser)."""
+    etag: str = ""

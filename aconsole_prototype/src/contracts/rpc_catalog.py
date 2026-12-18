@@ -86,6 +86,9 @@ class RpcCatalog:
         "usage.read",
         "usage.events",
         "usage.configure",
+        "cache.settings.read",
+        "cache.settings.configure",
+        "cache.local.clear",
     )
     DEAD: tuple[str, ...] = (
         "git/operation",

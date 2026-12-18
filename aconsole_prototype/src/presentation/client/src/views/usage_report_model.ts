@@ -51,6 +51,41 @@ export interface UsageDelivery {
   readonly answers: number;
   readonly bytes: number;
   readonly truncated: number;
+  readonly unchanged?: number;
+}
+/** Prompt cache counters of exact requests; ``r_tokens`` and ``r_requests`` are percents. */
+export interface CacheCounters {
+  readonly requests: number;
+  readonly with_read: number;
+  readonly fresh: number;
+  readonly cache_write: number;
+  readonly cache_read: number;
+  readonly output: number;
+  readonly input: number;
+  readonly r_tokens: number | null;
+  readonly r_requests: number | null;
+}
+export interface UsageCache extends Partial<CacheCounters> {
+  readonly known: boolean;
+  readonly diagnosed?: number;
+  readonly inconsistent?: number;
+  readonly causes?: readonly (CacheCounters & { readonly cause: string; readonly origin: string })[];
+  readonly gaps?: readonly (CacheCounters & { readonly gap: string })[];
+  readonly models?: readonly (CacheCounters & { readonly model: string })[];
+  readonly ttl_writes?: { readonly "5m": number | null; readonly "1h": number | null };
+  readonly warming?: { readonly requests: number; readonly known: boolean };
+}
+export interface LocalCacheStats {
+  readonly available: boolean;
+  readonly entries: number;
+  readonly bytes: number;
+  readonly capacity: number;
+  readonly ttl_s: number;
+  readonly hits: number;
+  readonly misses: number;
+  readonly expired: number;
+  readonly evictions: number;
+  readonly rejected: number;
 }
 export interface PlanUsage extends UsageCounters {
   readonly project_id: string;
@@ -76,6 +111,8 @@ export interface UsageReport {
   readonly plan_usage?: readonly PlanUsage[];
   readonly context?: { readonly deliveries: readonly UsageDelivery[] };
   readonly settings?: { readonly context_economy: boolean };
+  readonly cache?: UsageCache;
+  readonly local_cache?: LocalCacheStats;
 }
 export interface UsageEvent {
   readonly event_id: string;

@@ -6,10 +6,8 @@ of quarter hours away from UTC, so a slot lies inside one local day of any
 zone, and every figure of the report is a sum of the same slots under one
 filter. ``requests`` counts rows that are exactly one provider request; a row
 with confirmed tokens and unknown request boundaries (or an old row of unknown
-precision) is in the tokens and sets ``requests_incomplete``.
-
-The calendar period ``[from, to)`` is read in the IANA zone ``tz``: ``from``
-starts at its local midnight, ``to`` is the exclusive midnight of its date.
+precision) is in the tokens and sets ``requests_incomplete``. The period ``[from, to)``
+is read in the zone ``tz`` from local midnight to the exclusive midnight of ``to``.
 """
 
 from __future__ import annotations
@@ -20,6 +18,7 @@ from collections.abc import Callable, Iterable, Mapping
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
+from application.use_cases.usage_cache_report import cache_section
 from application.use_cases.usage_report_dto import ProjectUsage, UsageQuery, UsageSlot
 
 COUNTERS = ("fresh", "cache_write", "cache_read", "output")
@@ -96,21 +95,22 @@ def build_report(
          "plan_title": slots[0].plan_title, "node_title": slots[0].node_title,
          **_sum(slots)} for (project, plan, node, attempt), slots in plans.items()
     ]
-    delivered: defaultdict[tuple[str, str], list[int]] = defaultdict(lambda: [0, 0, 0])
+    delivered: defaultdict[tuple[str, str], list[int]] = defaultdict(lambda: [0, 0, 0, 0])
     for part in parts:
-        for mode, tool, answers, size, cut in part.deliveries:
+        for mode, tool, *counts in part.deliveries:
             total = delivered[mode, tool]
-            total[0] += answers
-            total[1] += size
-            total[2] += cut
+            for index, value in enumerate(counts):
+                total[index] += value
     context = {"deliveries": [
-        {"mode": mode, "tool": tool, "answers": answers, "bytes": size, "truncated": cut}
-        for (mode, tool), (answers, size, cut) in sorted(delivered.items())]}
+        {"mode": mode, "tool": tool, "answers": answers, "bytes": size, "truncated": cut,
+         "unchanged": same}
+        for (mode, tool), (answers, size, cut, same) in sorted(delivered.items())]}
     return {"scope": scope, "tz": query.tz.key, "bucket": query.bucket, "context": context,
             "period": {"from": query.start.isoformat(), "to": query.end.isoformat(),
                        "from_ms": query.start_ms, "to_ms": query.end_ms},
             "summary": summary, "series": series, "breakdown": breakdown,
-            "names": labels, "coverage": coverage, "plan_usage": plan_usage}
+            "names": labels, "coverage": coverage, "plan_usage": plan_usage,
+            "cache": cache_section(parts)}
 
 
 def day_rows(

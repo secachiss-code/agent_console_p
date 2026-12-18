@@ -36,8 +36,12 @@ async def prepare_launch(
     approvals: BrowserApprovals | None, launch: LocalPtyLaunch | None,
     capture: ClaudeQuotaCapture | None, project_id: str, session_id: str, profile: str,
     usage: UsageTracker, access: ProjectAccess | None,
+    caching: tuple[dict[str, object], dict[str, object]] | None = None,
 ) -> tuple[LocalPtyLaunch | None, AgentLaunch | None]:
-    """Return the launch with hooks and the hook environment, and its approval handle."""
+    """Return the launch with hooks and the hook environment, and its approval handle.
+
+    ``caching``: keys of the caching policy for the Claude settings document and
+    the OpenCode config of the private server."""
     if launch is None:
         await usage.unlinked(profile, "The agent runs isolated from AConsole hooks")
         return None, None
@@ -72,6 +76,7 @@ async def prepare_launch(
     env = (*env, *hook_environment(approvals.url, agent.token))
     if kind == "claude":
         document = dict(capture.settings) if capture else {}
+        document.update(caching[0] if caching else {})
         document["hooks"] = claude_hooks()
         args: tuple[str, ...] = ("--settings", msgspec.json.encode(document).decode())
     elif kind == "codex":
@@ -80,8 +85,10 @@ async def prepare_launch(
             uncovered("Codex did not accept the AConsole hooks")
             await unlinked("Codex did not accept the AConsole hooks")
     else:
+        config = {**(opencode_config(access.folder) if access else {}),
+                  **(caching[1] if caching else {})}
         server = OpenCodeServer(replace(launch, extra_env=env), strict=approvals.strict,
-                                config=opencode_config(access.folder) if access else None)
+                                config=config or None)
         if not await server.start():
             approvals.forget(agent)
             uncovered("The OpenCode server of this tab did not start")

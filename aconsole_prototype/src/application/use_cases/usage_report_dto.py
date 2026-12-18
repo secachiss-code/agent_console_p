@@ -61,6 +61,30 @@ class UsageSlot:
 
 
 @dataclass(frozen=True, slots=True)
+class CacheCell:
+    """Requests of one agent, model, pause, cause and lifetime with their cache counters.
+
+    ``cause`` is ``none`` for requests without a diagnostics row (old rows,
+    snapshots of unknown request count)."""
+
+    agent: str
+    model: str
+    gap: str
+    cause: str
+    origin: str
+    ttl: str
+    requests: int
+    with_read: int
+    fresh: int
+    cache_write: int
+    cache_read: int
+    output: int
+    write_5m: int | None
+    write_1h: int | None
+    inconsistent: int = 0
+
+
+@dataclass(frozen=True, slots=True)
 class SourceState:
     agent: str
     provider_session_id: str
@@ -83,5 +107,7 @@ class ProjectUsage:
     orphans: tuple[str, ...] = ()
     """Titles of sessions with neither a source nor saved usage."""
     notes: tuple[str, ...] = ()
-    deliveries: tuple[tuple[str, str, int, int, int], ...] = ()
-    """``(mode, tool, answers, bytes, truncated)`` of project answers given to agents."""
+    deliveries: tuple[tuple[str, str, int, int, int, int], ...] = ()
+    """``(mode, tool, answers, bytes, truncated, unchanged)`` of project answers to agents."""
+    cache: tuple[CacheCell, ...] | None = None
+    """``None``: this database keeps no cache diagnostics (a revision before 0023)."""

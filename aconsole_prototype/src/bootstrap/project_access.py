@@ -22,8 +22,15 @@ from application.use_cases.read_project_state import ReadProjectState
 from bootstrap.agent_web import AgentWeb
 from bootstrap.approval_card_dto import AgentLaunch
 from bootstrap.context_economy import ContextEconomy
-from contracts.project_state_dto import FileQuery, FindingsQuery, ProjectStatus, RunsQuery
+from bootstrap.project_answer_etag import Answer, conditional
+from contracts.project_state_dto import (
+    FileQuery,
+    FindingsQuery,
+    ProjectStatus,
+    RunsQuery,
+)
 from contracts.project_tools import DECODERS, DESCRIPTIONS
+from contracts.project_unchanged_dto import Unchanged
 from contracts.web_tool_dto import WEB_QUERIES
 from core.errors.aconsole_error import AconsoleError
 from infrastructure.agents.approval_hook_launch import agent_kind
@@ -112,7 +119,8 @@ class ProjectAccess:
             if self._economy is not None and request.method.startswith("project_"):
                 await self._economy.delivered(
                     request.method, getattr(result, "detail", "full"), len(answer),
-                    bool(getattr(result, "truncated", False)))
+                    bool(getattr(result, "truncated", False)),
+                    unchanged=isinstance(result, Unchanged))
             return answer
         except msgspec.DecodeError as error:
             message = f"Invalid request: {error}"
@@ -137,12 +145,14 @@ class ProjectAccess:
             return await self._web.call(self.agent, query)
         detail = "full" if self._economy is None else self._economy.default_detail()
         if isinstance(query, FindingsQuery):
-            return await self._read.findings(self._session, query, default=detail)
-        if isinstance(query, RunsQuery):
-            return await self._read.runs(self._session, query)
-        if isinstance(query, FileQuery):
-            return await self._read.file_context(self._session, query, default=detail)
-        return await self._read.status(self._session)
+            found: Answer = await self._read.findings(self._session, query, default=detail)
+        elif isinstance(query, RunsQuery):
+            found = await self._read.runs(self._session, query)
+        elif isinstance(query, FileQuery):
+            found = await self._read.file_context(self._session, query, default=detail)
+        else:
+            found = await self._read.status(self._session)
+        return conditional(self._session, request.method, query, found, self._economy)
 
 
 async def open_access(

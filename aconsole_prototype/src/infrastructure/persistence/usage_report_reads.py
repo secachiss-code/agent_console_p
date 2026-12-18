@@ -24,6 +24,7 @@ from application.use_cases.usage_report_dto import (
     UsageSlot,
 )
 from infrastructure.persistence.context_delivery_store import delivery_totals
+from infrastructure.persistence.usage_cache_reads import cache_cells
 
 _SPENT = "fresh_input_tokens + cache_write_tokens + output_tokens + cache_read_tokens > 0"
 
@@ -100,8 +101,12 @@ def _project(connection: sqlite3.Connection, project_id: str, query: UsageQuery)
     orphans = () if query.session_id else _orphans(connection, project_id, sources is not None)
     deliveries = delivery_totals(connection, query.session_id, query.start_ms, query.end_ms,
                                  query.session_ids)
+    cache = (cache_cells(connection, where, params,
+                         "e.requests_known" if "requests_known" in columns else "NULL")
+             if _columns(connection, "cache_request_diagnostics") else None)
     return ProjectUsage(project_id, slots, sources, _titles(connection, project_id), orphans,
-                        deliveries=deliveries)
+                        deliveries=deliveries, cache=cache)
+
 
 
 def _where(project_id: str, query: UsageQuery) -> tuple[str, list[object]]:

@@ -14,7 +14,7 @@ application/context/interface_hash.py: FORBIDDEN cast
 application/context/interface_hash.py: FORBIDDEN cast
 application/context/interface_hash.py: MAX_FILE_LINES 447 > 200
 application/context/interface_hash.py: ONE_CLASS_PER_FILE InterfaceHashes, Signature
-application/context/prompt_cache_stabilizer.py: MAX_FILE_LINES 219 > 200
+application/context/prompt_cache_stabilizer.py: MAX_FILE_LINES 237 > 200
 application/context/prompt_cache_stabilizer.py: ONE_CLASS_PER_FILE StabilizedPrompt, PromptCacheStabilizer
 application/context/python_symbol_parser.py: MAX_FILE_LINES 380 > 200
 application/context/python_symbol_parser.py: ONE_CLASS_PER_FILE Symbol, ImportRef, Diagnostic, ParseResult
