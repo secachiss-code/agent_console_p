@@ -85,6 +85,7 @@ def test_browser_failure_is_named(tmp_path: Path) -> None:
 
 class _Scripts(msgspec.Struct):
     matches: list[str]
+    js: list[str]
 
 
 class _Manifest(msgspec.Struct):
@@ -97,7 +98,7 @@ def _companion(client: Path) -> bytes:
     source = Path(__file__).parents[3] / "src/presentation/client/companion/manifest.json"
     folder = client / "companion"
     folder.mkdir(parents=True)
-    for name in ("background.js", "bridge.js", "site.js"):
+    for name in ("background.js", "bridge.js", "site.js", "overlay.js", "popup.js", "popup.html"):
         _ = (folder / name).write_text(name, encoding="utf-8")
     _ = (folder / "manifest.json").write_bytes(source.read_bytes())
     return source.read_bytes()
@@ -116,7 +117,8 @@ def test_companion_is_copied_for_this_address_only(tmp_path: Path) -> None:
 
     version, folder = asyncio.run(prepare())
     manifest = msgspec.json.decode((folder / "manifest.json").read_bytes(), type=_Manifest)
-    page, sites = manifest.content_scripts
+    page, sites, overlay = manifest.content_scripts
+    assert overlay.js == ["overlay.js"] and overlay.matches == sites.matches
     assert page.matches == manifest.host_permissions == [
         "http://127.0.0.1:8765/*", "http://localhost:8765/*"]
     assert manifest.version_name == version and asyncio.run(prepare())[0] == version

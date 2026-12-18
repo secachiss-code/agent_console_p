@@ -18,7 +18,8 @@ from urllib.parse import urlsplit
 from contracts.web_dto import WebCompanion
 
 _MANIFEST = "manifest.json"
-_FILES = ("background.js", "bridge.js", "site.js", _MANIFEST)
+_FILES = ("background.js", "bridge.js", "site.js", "overlay.js", "popup.js", "popup.html",
+          _MANIFEST)
 
 
 @final

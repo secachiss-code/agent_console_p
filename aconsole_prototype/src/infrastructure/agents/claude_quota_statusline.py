@@ -34,7 +34,9 @@ def main() -> None:
         windows.append({"label": label, "used_percent": used,
                         "resets_at": reset if type(reset) is int else None})
     output = Path(sys.argv[1])
-    _write(output, windows)
+    # A redraw without ``rate_limits`` (before the first reply, API-key login) keeps the last ones.
+    if windows:
+        _write(output, windows)
     if _object(data) and isinstance(data.get("transcript_path"), str):
         session = data.get("session_id")
         # One file per session: ``/clear`` and ``/resume`` change it within one process.

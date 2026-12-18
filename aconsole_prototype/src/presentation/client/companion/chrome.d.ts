@@ -26,7 +26,15 @@ declare const chrome: {
     };
     readonly onInstalled: { addListener(listener: () => void): void };
   };
-  readonly storage: { readonly local: ChromeArea; readonly session: ChromeArea };
+  readonly storage: {
+    readonly local: ChromeArea;
+    readonly session: ChromeArea;
+    readonly onChanged: { addListener(listener: (changes: Record<string, unknown>, area: string) => void): void };
+  };
+  readonly action: {
+    setBadgeText(details: { text: string }): Promise<void>;
+    setBadgeBackgroundColor(details: { color: string }): Promise<void>;
+  };
   readonly tabs: {
     create(options: { url: string; active: boolean; index?: number; windowId?: number }): Promise<{ id?: number }>;
     query(filter: { url: string[] }): Promise<{ id?: number }[]>;

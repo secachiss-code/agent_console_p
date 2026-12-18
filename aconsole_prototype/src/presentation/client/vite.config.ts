@@ -1,4 +1,4 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { copyFile, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { build } from "esbuild";
 import { defineConfig, type Plugin } from "vite";
@@ -12,13 +12,14 @@ function companion(): Plugin {
     configResolved(config) { folder = resolve(config.root, config.build.outDir, "companion"); },
     async closeBundle() {
       await build({
-        entryPoints: ["background", "bridge", "site"].map((name) => resolve(import.meta.dirname, `companion/${name}.ts`)),
+        entryPoints: ["background", "bridge", "site", "overlay", "popup"].map((name) => resolve(import.meta.dirname, `companion/${name}.ts`)),
         outdir: folder, bundle: true, format: "iife", target: "chrome120", charset: "utf8", logLevel: "warning",
       });
       const read = async (name: string) =>
         JSON.parse(await readFile(resolve(import.meta.dirname, name), "utf8")) as Record<string, unknown>;
       const manifest = { ...await read("companion/manifest.json"), version: (await read("package.json"))["version"] };
       await writeFile(resolve(folder, "manifest.json"), JSON.stringify(manifest, null, 2));
+      await copyFile(resolve(import.meta.dirname, "companion/popup.html"), resolve(folder, "popup.html"));
     },
   };
 }

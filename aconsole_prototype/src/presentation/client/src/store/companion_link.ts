@@ -1,6 +1,7 @@
 import {
   COMPANION, PAGE, PROTOCOL, type Answer, type DeliveryReply, type FromPage, type Job, type JobState, type ToPage,
 } from "../../companion/messages";
+import type { LimitRow } from "../../companion/limits";
 import type { WebClaim, WebDelivery } from "../contracts/web_queue";
 import type { WsClient } from "../transport/ws_client";
 import { detailsOf, messageOf } from "./project_state_follower";
@@ -212,4 +213,17 @@ export class CompanionLink {
   private changed(): void {
     for (const listener of [...this.listeners]) listener();
   }
+}
+
+let lastLimits = "";
+let lastLimitsAt = 0;
+
+/** Hand the CLI limits of this page to the companion: on a change, and once a minute so it knows they are live. */
+export function shareLimits(rows: readonly LimitRow[]): void {
+  const key = JSON.stringify(rows);
+  if (key === lastLimits && Date.now() - lastLimitsAt < 60_000) return;
+  lastLimits = key;
+  lastLimitsAt = Date.now();
+  const message: FromPage = { kind: "limits", rows };
+  window.postMessage({ from: PAGE, message }, window.location.origin);
 }

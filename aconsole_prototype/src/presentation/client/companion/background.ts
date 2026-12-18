@@ -2,6 +2,7 @@ import {
   PROTOCOL, pageMessage, siteMessage, type Answer, type Delivery, type DeliveryReply, type FromPage,
   type FromSite, type Job, type JobState, type TabJob, type ToPage, type ToSite,
 } from "./messages";
+import { LIMITS_KEY, SHOWN_KEY, keptRows, merge, severity, tightest, type LimitRow } from "./limits";
 
 /**
  * Keeps which tab works on which attempt, and answers until AConsole has saved them.
@@ -144,6 +145,7 @@ async function fromPage(message: FromPage, sender: ChromeSender): Promise<unknow
     return null;
   }
   if (message.kind === "send") return handOver(message.job, sender);
+  if (message.kind === "limits") return keepLimits(message.rows);
   // A refused answer stays: it may be the only copy.
   if (message.error === "") await chrome.storage.local.remove(`answer:${message.id}`);
   for (const [tab, found] of await jobs()) {
@@ -203,6 +205,32 @@ async function fromSite(message: FromSite, tab: number, sender: ChromeSender): P
   await tell({ kind: "answer", answer });
   return { error: "" };
 }
+
+/** Limits are kept for the popup and the sites; one write at a time, pages send them often. */
+function keepLimits(rows: readonly LimitRow[]): Promise<null> {
+  return inOrder(async () => {
+    const kept = (await chrome.storage.local.get(LIMITS_KEY))[LIMITS_KEY];
+    const next = merge((kept ?? {}) as Parameters<typeof merge>[0], rows, Date.now());
+    await chrome.storage.local.set({ [LIMITS_KEY]: next });
+    await badge();
+    return null;
+  });
+}
+
+/** The tightest window on the icon, as percent left, while limits are shown. */
+async function badge(): Promise<void> {
+  const stored = await chrome.storage.local.get(null);
+  const top = stored[SHOWN_KEY] === false ? null : tightest(keptRows(stored[LIMITS_KEY]), Date.now());
+  await chrome.action.setBadgeText({ text: top === null ? "" : String(Math.round(100 - top)) });
+  if (top !== null) {
+    const colors = { normal: "#2f9e6a", warning: "#c98a12", critical: "#d64545" } as const;
+    await chrome.action.setBadgeBackgroundColor({ color: colors[severity(top)] });
+  }
+}
+
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === "local" && SHOWN_KEY in changes) void badge();
+});
 
 /** The manifest, not the message, says which side a tab belongs to. */
 function isPage(sender: ChromeSender): boolean {

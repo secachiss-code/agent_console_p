@@ -4,13 +4,26 @@
   "description": "Вставляет задачу AConsole на сайт и возвращает ответ в проект.",
   "version": "0.0.0",
   "version_name": "@BUILD@",
-  "permissions": ["storage", "scripting"],
-  "host_permissions": ["@ACONSOLE@/*", "@LOCALHOST@/*"],
-  "background": { "service_worker": "background.js" },
+  "permissions": [
+    "storage",
+    "scripting"
+  ],
+  "host_permissions": [
+    "@ACONSOLE@/*",
+    "@LOCALHOST@/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
   "content_scripts": [
     {
-      "matches": ["@ACONSOLE@/*", "@LOCALHOST@/*"],
-      "js": ["bridge.js"],
+      "matches": [
+        "@ACONSOLE@/*",
+        "@LOCALHOST@/*"
+      ],
+      "js": [
+        "bridge.js"
+      ],
       "run_at": "document_start"
     },
     {
@@ -25,8 +38,31 @@
         "https://chatgpt.com/*",
         "https://claude.ai/*"
       ],
-      "js": ["site.js"],
+      "js": [
+        "site.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://gemini.google.com/*",
+        "https://kimi.com/*",
+        "https://www.kimi.com/*",
+        "https://perplexity.ai/*",
+        "https://www.perplexity.ai/*",
+        "https://chat.deepseek.com/*",
+        "https://chat.z.ai/*",
+        "https://chatgpt.com/*",
+        "https://claude.ai/*"
+      ],
+      "js": [
+        "overlay.js"
+      ],
       "run_at": "document_idle"
     }
-  ]
+  ],
+  "action": {
+    "default_title": "AConsole — лимиты CLI",
+    "default_popup": "popup.html"
+  }
 }

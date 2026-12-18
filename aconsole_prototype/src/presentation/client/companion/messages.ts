@@ -1,5 +1,7 @@
 /** What AConsole, the companion and a site tab tell each other. */
 
+import { limitRows, type LimitRow } from "./limits";
+
 /** The protocol of the daemon, the page and the companion; an older part gets no work. */
 export const PROTOCOL = 2;
 
@@ -54,7 +56,9 @@ export interface Answer {
 export type FromPage =
   | { readonly kind: "hello"; readonly version: string; readonly protocol: number }
   | { readonly kind: "send"; readonly job: Job }
-  | { readonly kind: "done"; readonly id: string; readonly attempt: string; readonly error: string };
+  | { readonly kind: "done"; readonly id: string; readonly attempt: string; readonly error: string }
+  /** The CLI limits the page sees; an older companion drops this message. */
+  | { readonly kind: "limits"; readonly rows: readonly LimitRow[] };
 
 export type ToPage =
   | { readonly kind: "ready"; readonly version: string; readonly protocol: number; readonly instance: string }
@@ -117,6 +121,10 @@ export function pageMessage(raw: unknown): FromPage | null {
   if (typeof raw !== "object" || raw === null) return null;
   const item = raw as Record<string, unknown>;
   if (item["kind"] === "hello" && text(item["version"], 80) && typeof item["protocol"] === "number") return raw as FromPage;
+  if (item["kind"] === "limits") {
+    const rows = limitRows(item["rows"]);
+    return rows === null ? null : { kind: "limits", rows };
+  }
   if (item["kind"] === "done" && text(item["id"], 80) && text(item["attempt"], 80) && text(item["error"], 2000)) return raw as FromPage;
   if (item["kind"] !== "send" || typeof item["job"] !== "object" || item["job"] === null) return null;
   const job = item["job"] as Record<string, unknown>;

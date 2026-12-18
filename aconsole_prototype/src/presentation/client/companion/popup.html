@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>AConsole — лимиты</title>
+  <style>
+    body { margin: 0; width: 320px; padding: 14px; background: #151d29; color: #f1f5f9;
+      font: 13px/1.45 Inter, system-ui, sans-serif; }
+    header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+    h1 { margin: 0; font-size: 14px; font-weight: 700; }
+    label { display: flex; align-items: center; gap: 8px; cursor: pointer; color: #cbd5e1; }
+    input { accent-color: #7cb9ff; width: 16px; height: 16px; margin: 0; }
+    p.hint { margin: 12px 0 0; color: #7d8ba0; font-size: 11px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Лимиты CLI</h1>
+    <label><input id="shown" type="checkbox"> Показывать</label>
+  </header>
+  <main id="limits"></main>
+  <p class="hint">Когда включено, лимиты видны на значке расширения и отдельным окном на сайтах моделей.</p>
+  <script src="popup.js"></script>
+</body>
+</html>

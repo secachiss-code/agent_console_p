@@ -53,3 +53,25 @@ def quota_report(settings: ProjectRegistryQuery) -> list[dict[str, object]]:
                        "resets_at_ms": reset, "source": source, "observed_at_ms": updated,
                        "severity": QuotaPolicy().evaluate(state, False).severity.value})
     return result
+
+
+def load_windows(
+    settings: ProjectRegistryQuery, profile: str,
+) -> tuple[tuple[CliQuotaWindow, ...], int | None]:
+    """Last confirmed, still open windows of a profile and when the newest was seen."""
+    with closing(settings.execute(
+        """SELECT window_kind, utilization_pct, resets_at_epoch_ms, updated_at_epoch_ms
+        FROM quota_snapshots WHERE provider_id = ? AND resets_at_epoch_ms > ?
+        ORDER BY window_kind""",
+        (profile, int(time() * 1000)),
+    )) as cursor:
+        rows: list[tuple[object, ...]] = cursor.fetchall()
+    windows: list[CliQuotaWindow] = []
+    newest: int | None = None
+    for kind, used, reset, updated in rows:
+        if not isinstance(used, (float, int)) or not isinstance(reset, int):
+            continue
+        windows.append(CliQuotaWindow(str(kind), float(used), reset // 1000))
+        if isinstance(updated, int) and (newest is None or updated > newest):
+            newest = updated
+    return tuple(windows), newest

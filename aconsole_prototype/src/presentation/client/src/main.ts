@@ -1,5 +1,5 @@
 import { CreateSessionPresenter, isDeletedSession } from "./presenters/create_session_presenter";
-import { CompanionLink } from "./store/companion_link";
+import { CompanionLink, shareLimits } from "./store/companion_link";
 import { ApprovalQueue, type ApprovalCoverage } from "./store/approval_queue";
 import { DiagnosticsLink } from "./store/project_state_follower";
 import { SessionStore, type SessionRecord } from "./store/session_store";
@@ -10,7 +10,7 @@ import {
   type WsClientState,
 } from "./transport/ws_client";
 import { markStopped, SessionTerminalView, type SessionPlaces } from "./views/session_terminal_view";
-import { AgentLimitsSidebar } from "./views/agent_limits_sidebar";
+import { AgentLimitsSidebar, groupByAgent } from "./views/agent_limits_sidebar";
 import { ApprovalPanel } from "./views/approval_panel";
 import { SettingsMenu } from "./views/settings_menu";
 import { liveWorkspacePanels } from "./views/live_workspace_panels";
@@ -236,6 +236,9 @@ export class ClientApplication {
       ? new AgentLimitsSidebar(this.view.limitsHost, this.clientValue, (id) =>
           this.storeValue.list(this.projectId).find((session) => session.sessionId === id)?.title,
         (rows) => {
+          shareLimits(groupByAgent(rows).map((row) => ({ profile: row.profile_id, status: row.status,
+            windows: row.windows.map((w) => ({ label: w.label, used: w.used_percent, resetsAt: w.resets_at })),
+            updatedAt: row.updated_at })));
           const next = new Map(rows.map((row) => [row.session_id,
             { profile: row.profile_id, busy: row.busy === true }]));
           const same = next.size === this.running.size &&

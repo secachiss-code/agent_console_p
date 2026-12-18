@@ -1,9 +1,9 @@
 """Project-scoped list of running terminal processes and their usage windows.
 
-Account-wide limits (Codex, OpenCode) are read by a short-lived probe once a
-minute. The last good windows stay visible while a new probe runs or after it
-fails, so the sidebar never blanks between refreshes; only an expired window
-(``resets_at`` in the past) is dropped.
+Account-wide limits (Claude, Codex, OpenCode) are read by a short-lived probe
+once a minute; Claude also reports them through its statusline. The last good
+windows stay visible while a new probe runs, after it fails and after a daemon
+restart (from ``quota_snapshots``); only an expired window is dropped.
 """
 
 from __future__ import annotations
@@ -19,10 +19,10 @@ import msgspec
 from bootstrap.browser_terminal_entry import BrowserTerminal, TerminalKey
 from bootstrap.settings_lease import SettingsLease
 from contracts.cli_limits_dto import CliLimitStatus, CliQuotaWindow, RunningCliLimits
-from infrastructure.agents.claude_quota_capture import ClaudeQuotaCapture
+from infrastructure.agents.claude_account_limits import fetch_claude_limits
 from infrastructure.agents.codex_account_limits import fetch_codex_limits
 from infrastructure.agents.opencode_account_limits import fetch_opencode_limits
-from infrastructure.persistence.quota_snapshot_store import save_windows
+from infrastructure.persistence.quota_snapshot_store import load_windows, save_windows
 from infrastructure.pty.local_pty_launch import LocalPtyLaunch
 
 _REFRESH_S = 60.0
@@ -49,9 +49,11 @@ class _AccountRead:
             self.windows, self.updated_at = fresh, observed_ms
 
 
-def _account_fetch(launch: LocalPtyLaunch | None) -> _Fetch | None:
+def _account_fetch(launch: LocalPtyLaunch | None, *, claude: bool) -> _Fetch | None:
     if launch is None:
         return None
+    if claude:
+        return fetch_claude_limits
     stem = launch.executable.stem.lower()
     if stem == "codex":
         return fetch_codex_limits
@@ -60,12 +62,16 @@ def _account_fetch(launch: LocalPtyLaunch | None) -> _Fetch | None:
     return None
 
 
+type _Seen = tuple[tuple[CliQuotaWindow, ...], int]
+
+
 class BrowserTerminalLimits:
     def __init__(self, settings: SettingsLease | None = None) -> None:
         self._settings: SettingsLease | None = settings
         self._accounts: dict[tuple[str, Path], _AccountRead] = {}
-        self._saved: dict[tuple[str, Path], int] = {}
-        self._claude: dict[TerminalKey, tuple[tuple[CliQuotaWindow, ...], int]] = {}
+        self._saved: dict[tuple[str, str], int] = {}
+        self._claude: dict[TerminalKey, _Seen] = {}
+        self._stored: dict[str, _Seen | None] = {}
 
     def list(
         self, project: str, terminals: Iterable[tuple[TerminalKey, BrowserTerminal]],
@@ -76,41 +82,66 @@ class BrowserTerminalLimits:
                      for session_id, terminal in running)
 
     def _entry(self, session_id: str, terminal: BrowserTerminal) -> RunningCliLimits:
-        if terminal.claude is not None:
-            return self._claude_entry(
-                (terminal.project_id, session_id), terminal.profile, terminal.claude)
-        launch = terminal.launch
-        fetch = _account_fetch(launch)
-        if launch is None or fetch is None:
-            unsupported = CliLimitStatus.UNSUPPORTED
-            return RunningCliLimits(session_id, terminal.profile, unsupported, (), None)
-        key = (terminal.profile, launch.executable)
-        read = self._account(key, launch, fetch)
-        if (self._settings is not None and read.updated_at is not None
-                and self._saved.get(key) != read.updated_at):
-            save_windows(self._settings.connection, terminal.profile, "account_probe",
-                         read.windows, read.updated_at)
-            self._saved[key] = read.updated_at
-        windows = _fresh(read.windows)
-        if windows:
-            status = CliLimitStatus.READY
-        elif not read.task.done():
-            status = CliLimitStatus.WAITING
-        else:
-            status = CliLimitStatus.UNAVAILABLE
-        return RunningCliLimits(session_id, terminal.profile, status, windows,
-                                None if read.updated_at is None else read.updated_at // 1000)
+        """The newest open windows among the statusline, the account probe and the last snapshot.
 
-    def _claude_entry(
-        self, key: TerminalKey, profile: str, capture: ClaudeQuotaCapture,
-    ) -> RunningCliLimits:
-        at, current = capture.read_observation()
-        if current:
-            self._claude[key] = (current, at // 1000)
-        windows, updated_at = self._claude.get(key, ((), None))
-        windows = _fresh(windows)
-        status = CliLimitStatus.READY if windows else CliLimitStatus.WAITING
-        return RunningCliLimits(key[1], profile, status, windows, updated_at)
+        Every source may be silent for a while: Claude draws its statusline only
+        after a reply, a probe may fail or still run. The last confirmed windows
+        stay on screen with their age instead of a "waiting" note.
+        """
+        profile, launch = terminal.profile, terminal.launch
+        fetch = _account_fetch(launch, claude=terminal.claude is not None)
+        if terminal.claude is None and (launch is None or fetch is None):
+            unsupported = CliLimitStatus.UNSUPPORTED
+            return RunningCliLimits(session_id, profile, unsupported, (), None)
+        seen: list[tuple[_Seen, str]] = []
+        if terminal.claude is not None:
+            key = (terminal.project_id, session_id)
+            at, current = terminal.claude.read_observation()
+            if current:
+                self._claude[key] = (current, at)
+            if key in self._claude:
+                seen.append((self._claude[key], "statusline"))
+        read: _AccountRead | None = None
+        if launch is not None and fetch is not None:
+            read = self._account((profile, launch.executable), launch, fetch)
+            if read.updated_at is not None:
+                seen.append(((read.windows, read.updated_at), "account_probe"))
+        for (windows, observed), source in seen:
+            self._save(profile, source, windows, observed)
+        stored = self._snapshot(profile)
+        if stored is not None:
+            seen.append((stored, "snapshot"))
+        best: _Seen | None = None
+        for (windows, observed), _source in seen:
+            fresh = _fresh(windows)
+            if fresh and (best is None or observed > best[1]):
+                best = (fresh, observed)
+        if best is not None:
+            return RunningCliLimits(session_id, profile, CliLimitStatus.READY,
+                                    best[0], best[1] // 1000)
+        probing = read is not None and not read.task.done()
+        status = CliLimitStatus.WAITING if probing or terminal.claude is not None \
+            else CliLimitStatus.UNAVAILABLE
+        return RunningCliLimits(session_id, profile, status, (), None)
+
+    def _save(
+        self, profile: str, source: str, windows: tuple[CliQuotaWindow, ...], observed: int,
+    ) -> None:
+        if self._settings is None or not windows or self._saved.get((profile, source)) == observed:
+            return
+        save_windows(self._settings.connection, profile, source, windows, observed)
+        self._saved[(profile, source)] = observed
+
+    def _snapshot(self, profile: str) -> _Seen | None:
+        """Windows saved by an earlier run, read once: live sources are newer afterwards."""
+        if profile not in self._stored:
+            found: _Seen | None = None
+            if self._settings is not None:
+                windows, observed = load_windows(self._settings.connection, profile)
+                if windows and observed is not None:
+                    found = (windows, observed)
+            self._stored[profile] = found
+        return self._stored[profile]
 
     def _account(
         self, key: tuple[str, Path], launch: LocalPtyLaunch, fetch: _Fetch,
@@ -137,6 +168,7 @@ class BrowserTerminalLimits:
         self._accounts.clear()
         self._saved.clear()
         self._claude.clear()
+        self._stored.clear()
 
 
 async def _fetch_observation(
