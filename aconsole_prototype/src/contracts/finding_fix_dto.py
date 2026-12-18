@@ -45,6 +45,8 @@ class FixStartParams(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_f
     ``auto_single``: every checked change of one file applies; ``always_review``: all wait."""
     request_id: str = ""
     """The same id twice starts one batch: a lost answer can be asked for again."""
+    parallel: int = 1
+    """Fixes run at once, 1–8; two fixes of one file never run together."""
     title: str = ""
     expected: int = 0
     """How many findings the preview showed; another count refuses the start."""

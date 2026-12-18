@@ -16,6 +16,7 @@ export interface FixBatch {
   readonly stopped?: boolean;
   readonly finished_at_ms?: number;
   readonly scope?: string;
+  readonly parallel?: number;
 }
 
 export interface FixTokens {

@@ -53,9 +53,10 @@ class FixWorker:
         self._usage = usage
         self._settled = settled
 
-    async def run(self, item: FixItem, agent: Agent | None) -> FixItem:
+    async def run(self, item: FixItem, agent: Agent | None, slot: int = 0) -> FixItem:
+        """``slot`` names the batch's copy folder this run may use alone."""
         steps = self.steps
-        steps.activity.clear()
+        steps.begin(item.attempt_id)
         item = steps.step(item, "check", "Жду свежую проверку")
         if not await checks.settle(self._analysis):
             return steps.end(item, "failed", "Проверки не закончились вовремя")
@@ -69,22 +70,22 @@ class FixWorker:
             return steps.end(item, "skipped", "Замечания уже нет")
         line = found.finding.line
         if item.method in ("auto", "smart") and check.spec.fixes:
-            item = await self._safe(item, check)
+            item = await self._safe(item, check, slot)
             if item.state != "running":
                 return item
         elif item.method == "auto":
             return steps.end(item, "failed", "Анализатор не исправляет сам; выберите агента")
         if agent is None:
             return steps.end(item, "failed", "Безопасного исправления нет; выберите CLI")
-        return await self._model(item, check, agent, line)
+        return await self._model(item, check, agent, line, slot)
 
-    async def _safe(self, item: FixItem, check: EnabledCheck) -> FixItem:
+    async def _safe(self, item: FixItem, check: EnabledCheck, slot: int) -> FixItem:
         """The ended item, or the running one when a model should try."""
         item = self.steps.step(msgspec.structs.replace(item, tried=(*item.tried, "safe")), "safe")
         inputs = [path for path in self._analysis.queue.files
                   if matches(path, check.spec.inputs)]
         copy = await asyncio.to_thread(WorkCopy, self._root, [item.target.path, *inputs],
-                                       self._folder(item))
+                                       self._folder(item, slot))
         try:
             outcome = await checks.safe_fix(self._extensions, self._root, copy, check,
                                             item.target.rule, item.target.path)
@@ -101,11 +102,12 @@ class FixWorker:
         finally:
             await asyncio.to_thread(copy.close)
 
-    async def _model(self, item: FixItem, check: EnabledCheck, agent: Agent, line: int) -> FixItem:
+    async def _model(self, item: FixItem, check: EnabledCheck, agent: Agent, line: int,
+                     slot: int) -> FixItem:
         steps = self.steps
         item = steps.step(msgspec.structs.replace(item, tried=(*item.tried, "model")), "copy")
         files = list(self._analysis.queue.files)
-        copy = await asyncio.to_thread(WorkCopy, self._root, files, self._folder(item))
+        copy = await asyncio.to_thread(WorkCopy, self._root, files, self._folder(item, slot))
         launch, policy, token = await self._launches.prepare(
             item.batch_id, item.profile_id, agent.executable, item.model)
         try:
@@ -162,9 +164,9 @@ class FixWorker:
         return item
 
     @staticmethod
-    def _folder(item: FixItem) -> Path:
-        """One stable copy folder per batch; each attempt empties it first."""
-        return Path(tempfile.gettempdir()) / f"aconsole-fix-{item.batch_id or item.fix_id}"
+    def _folder(item: FixItem, slot: int) -> Path:
+        """One stable copy folder per slot of a batch; each attempt empties it first."""
+        return Path(tempfile.gettempdir()) / f"aconsole-fix-{item.batch_id or item.fix_id}-{slot}"
 
 
 def _top(files: list[str]) -> str:

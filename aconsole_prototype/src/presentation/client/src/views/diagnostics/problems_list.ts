@@ -3,6 +3,7 @@ import type { CheckStatus, FindingItem, FindingsPage } from "../../contracts/pro
 import type { DiagnosticsFilters, DiagnosticsStore } from "../../store/diagnostics_store";
 import { messageOf } from "../../store/project_state_follower";
 import type { JsonValue, WsClient } from "../../transport/ws_client";
+import { afterPress, gateKey } from "../../ui/press_gate";
 import { button, el, meter, worst } from "./dom";
 import { clip, findings, MARKS, ruleTitle, SEVERITY } from "./labels";
 
@@ -33,6 +34,7 @@ export class ProblemsList {
   private open = new Set<string>();
   private closed = new Set<string>();
   private small = false;
+  private readonly gate = gateKey("problems");
   private checks: readonly CheckStatus[] = [];
 
   constructor(
@@ -63,10 +65,13 @@ export class ProblemsList {
       return;
     }
     if (request !== this.request) return;
-    const focused = this.doc.activeElement instanceof HTMLElement
-      && this.element.contains(this.doc.activeElement) ? this.doc.activeElement.dataset.key : undefined;
-    this.element.replaceChildren(host);
-    if (focused) this.element.querySelector<HTMLElement>(`[data-key="${CSS.escape(focused)}"]`)?.focus();
+    afterPress(this.doc, this.gate, () => {
+      if (request !== this.request) return;
+      const focused = this.doc.activeElement instanceof HTMLElement
+        && this.element.contains(this.doc.activeElement) ? this.doc.activeElement.dataset.key : undefined;
+      this.element.replaceChildren(host);
+      if (focused) this.element.querySelector<HTMLElement>(`[data-key="${CSS.escape(focused)}"]`)?.focus();
+    });
   }
 
   private async fill(host: HTMLElement, level: Level, request: number, depth: number,

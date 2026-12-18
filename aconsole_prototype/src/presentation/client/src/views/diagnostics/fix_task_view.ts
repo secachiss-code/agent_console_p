@@ -24,6 +24,7 @@ export class FixTaskView {
   private tab: Tab = "activity";
   private item: FixItem | null = null;
   private diffFor = "";
+  private headFor = "";
 
   constructor(
     doc: Document, private readonly client: WsClient,
@@ -72,6 +73,10 @@ export class FixTaskView {
   }
 
   private drawHead(item: FixItem): void {
+    const key = JSON.stringify([item.fix_id, item.attempt_id, item.state, item.step, item.reason,
+      item.model_reported, item.profile_id, item.model]);
+    if (key === this.headFor) return;  // The buttons stay the same nodes between refreshes.
+    this.headFor = key;
     const doc = this.doc;
     const target = item.target;
     const title = el(doc, "h4", "", `${target.rule} · ${target.path}:${target.line}`);

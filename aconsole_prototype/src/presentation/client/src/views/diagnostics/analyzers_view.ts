@@ -2,6 +2,7 @@ import type { CheckStatus, ProjectStatus, RunItem, RunsPage } from "../../contra
 import type { DiagnosticsStore } from "../../store/diagnostics_store";
 import { clock, messageOf } from "../../store/project_state_follower";
 import type { WsClient } from "../../transport/ws_client";
+import { afterPress, gateKey } from "../../ui/press_gate";
 import { segmented } from "../../ui/glass";
 import type { OpenExtensions } from "../diagnostics_view";
 import { button, el } from "./dom";
@@ -33,6 +34,8 @@ export class AnalyzersView {
   private items: RunItem[] = [];
   private request = 0;
   private counts = new Map<string, number>();
+  private readonly gate = gateKey("analyzers");
+  private drawnChecks = "";
 
   constructor(
     doc: Document, private readonly client: WsClient, private readonly sessionId: string,
@@ -69,6 +72,15 @@ export class AnalyzersView {
   }
 
   render(status: ProjectStatus): void {
+    const key = JSON.stringify([status.checks, [...this.counts]]);
+    if (key === this.drawnChecks) return;
+    afterPress(this.doc, `${this.gate}:checks`, () => {
+      this.drawnChecks = key;
+      this.drawChecks(status);
+    });
+  }
+
+  private drawChecks(status: ProjectStatus): void {
     const rows = status.checks.length ? status.checks.map((check) => this.checkRow(check))
       : [this.emptyRow()];
     const focused = this.doc.activeElement instanceof HTMLElement && this.checks.contains(this.doc.activeElement)
@@ -86,20 +98,24 @@ export class AnalyzersView {
         cursor: next ? this.cursor ?? "" : "",
       }) as RunsPage;
       if (request !== this.request) return;
-      this.items = next ? [...this.items, ...page.items] : [...page.items];
-      this.cursor = page.next_cursor ?? null;
-      this.more.hidden = this.cursor === null;
-      const open = new Set(Array.from(this.runs.querySelectorAll<HTMLElement>("details[open]"),
-        (node) => node.dataset.run ?? ""));
-      this.runs.replaceChildren(...this.items.map((run) => this.runRow(run, open.has(run.run_id))));
-      this.runsNote.textContent = page.total === 0
-        ? (this.store.runsFailed ? "Сбоев проверок нет." : "Запусков ещё не было.")
-        : `Показано ${this.items.length} из ${page.total}`;
+      afterPress(this.doc, `${this.gate}:runs`, () => { this.showRuns(page, next); });
     } catch (error) {
       if (request !== this.request) return;
       if (next) void this.loadRuns();
       else this.runsNote.textContent = messageOf(error);
     }
+  }
+
+  private showRuns(page: RunsPage, next: boolean): void {
+    this.items = next ? [...this.items, ...page.items] : [...page.items];
+    this.cursor = page.next_cursor ?? null;
+    this.more.hidden = this.cursor === null;
+    const open = new Set(Array.from(this.runs.querySelectorAll<HTMLElement>("details[open]"),
+      (node) => node.dataset.run ?? ""));
+    this.runs.replaceChildren(...this.items.map((run) => this.runRow(run, open.has(run.run_id))));
+    this.runsNote.textContent = page.total === 0
+      ? (this.store.runsFailed ? "Сбоев проверок нет." : "Запусков ещё не было.")
+      : `Показано ${this.items.length} из ${page.total}`;
   }
 
   private emptyRow(): HTMLElement {

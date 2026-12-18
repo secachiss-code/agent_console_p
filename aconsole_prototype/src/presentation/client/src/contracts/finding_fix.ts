@@ -30,6 +30,7 @@ export interface FixStartParams {
   readonly limit?: number;
   readonly apply?: string;
   readonly request_id?: string;
+  readonly parallel?: number;
   readonly title?: string;
   readonly expected?: number;
 }

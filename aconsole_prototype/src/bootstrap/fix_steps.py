@@ -31,8 +31,14 @@ class FixSteps:
     def __init__(self, events: FixEventLog, show: Callable[[FixItem | None], None]) -> None:
         self.events = events
         self._show = show
-        self.activity: deque[str] = deque(maxlen=12)
-        """What the agent of the running fix did last, newest last."""
+        self._activity: dict[str, deque[str]] = {}
+        """What the agent of each running attempt did last, newest last."""
+
+    def activity(self, attempt: str) -> tuple[str, ...]:
+        return tuple(self._activity.get(attempt, ()))
+
+    def begin(self, attempt: str) -> None:
+        self._activity[attempt] = deque(maxlen=12)
 
     def step(self, item: FixItem, stage: str, step: str = "") -> FixItem:
         now = now_ms()
@@ -52,13 +58,15 @@ class FixSteps:
         seq = self.events.add(item.attempt_id, "state", f"{state}: {reason}", item.stage)
         item = msgspec.structs.replace(
             item, state=state, step="", reason=reason, finished_at_ms=now, stage_at_ms=0,
-            stages=spent(item, now), activity=tuple(self.activity), events=seq)
+            stages=spent(item, now), activity=self.activity(item.attempt_id), events=seq)
+        _ = self._activity.pop(item.attempt_id, None)
         self._show(item)
         return item
 
     def seen(self, attempt: str, line: str) -> None:
         """One action of the agent, as the CLI described it."""
-        self.activity.append(f"{time.strftime('%H:%M:%S')} {line}")
+        self._activity.setdefault(attempt, deque(maxlen=12)).append(
+            f"{time.strftime('%H:%M:%S')} {line}")
         _ = self.events.add(attempt, "activity", line, "model")
         self._show(None)
 

@@ -8,6 +8,7 @@ import {
 } from "../store/project_state_follower";
 import type { JsonValue, WsClient } from "../transport/ws_client";
 import { segmented } from "../ui/glass";
+import { afterPress, gateKey } from "../ui/press_gate";
 import { AnalyzersView } from "./diagnostics/analyzers_view";
 import { button, el } from "./diagnostics/dom";
 import { FixDialog } from "./diagnostics/fix_dialog";
@@ -42,6 +43,8 @@ export class DiagnosticsView {
   private seq = "";
   private fixTimer: ReturnType<typeof setTimeout> | null = null;
   private disposed = false;
+  private readonly gate = gateKey("diagnostics");
+  private summaryFor = "";
 
   constructor(
     host: HTMLElement, private readonly client: WsClient, private readonly sessionId: string,
@@ -140,6 +143,16 @@ export class DiagnosticsView {
   }
 
   private drawSummary(status: ProjectStatus, online: boolean): void {
+    const key = JSON.stringify([status.totals, status.session, status.failed_checks, status.coverage,
+      status.freshness.health, Math.floor((status.freshness.observed_at_ms ?? 0) / 60_000), online]);
+    if (key === this.summaryFor) return;  // The counters stay the same nodes.
+    afterPress(this.doc, `${this.gate}:summary`, () => {
+      this.summaryFor = key;
+      this.paintSummary(status, online);
+    });
+  }
+
+  private paintSummary(status: ProjectStatus, online: boolean): void {
     const doc = this.doc;
     const { errors = 0, warnings = 0, notes = 0 } = status.totals;
     const appeared = status.session?.appeared ?? 0;

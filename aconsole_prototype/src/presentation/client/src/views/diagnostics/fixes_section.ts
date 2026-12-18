@@ -2,6 +2,7 @@ import type { FixBatches, FixBatchView } from "../../contracts/fix_batch";
 import type { DiagnosticsStore } from "../../store/diagnostics_store";
 import { clock, messageOf } from "../../store/project_state_follower";
 import type { WsClient } from "../../transport/ws_client";
+import { afterPress, gateKey } from "../../ui/press_gate";
 import { button, el } from "./dom";
 import { FixSessionView } from "./fix_session_view";
 import { BATCH_STATES, METHOD_WORDS } from "./fix_words";
@@ -15,6 +16,8 @@ export class FixesSection {
   private readonly session: FixSessionView;
   private batches: readonly FixBatchView[] = [];
   private request = 0;
+  private readonly gate = gateKey("fix-batches");
+  private listed = "";
 
   constructor(doc: Document, private readonly client: WsClient, private readonly store: DiagnosticsStore,
     say: (text: string) => void, private readonly changed: (batches: readonly FixBatchView[]) => void) {
@@ -51,9 +54,14 @@ export class FixesSection {
       await this.session.open(chosen);
       return;
     }
-    this.note.textContent = this.batches.length ? "" :
-      "Исправлений ещё не было. Выберите замечания в «Проблемах» и нажмите «Исправить».";
-    this.list.replaceChildren(...this.batches.map((view) => this.row(view)));
+    const key = JSON.stringify(this.batches.map((view) => [view.batch.batch_id, view.state, view.processed]));
+    if (key === this.listed) return;
+    afterPress(this.doc, this.gate, () => {
+      this.listed = key;
+      this.note.textContent = this.batches.length ? "" :
+        "Исправлений ещё не было. Выберите замечания в «Проблемах» и нажмите «Исправить».";
+      this.list.replaceChildren(...this.batches.map((view) => this.row(view)));
+    });
   }
 
   private row(view: FixBatchView): HTMLElement {

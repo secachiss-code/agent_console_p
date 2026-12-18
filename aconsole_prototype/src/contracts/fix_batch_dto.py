@@ -25,6 +25,8 @@ class FixBatch(msgspec.Struct, frozen=True, kw_only=True):
     finished_at_ms: int = 0
     scope: str = ""
     """The filter or group the findings were chosen by, in words."""
+    parallel: int = 1
+    """How many fixes of the batch run at once, each in its own copy and CLI session."""
 
 
 class FixTokens(msgspec.Struct, frozen=True, kw_only=True):

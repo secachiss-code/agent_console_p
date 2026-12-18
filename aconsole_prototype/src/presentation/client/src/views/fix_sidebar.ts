@@ -1,5 +1,6 @@
 import type { FixBatches, FixBatchView } from "../contracts/fix_batch";
 import type { WsClient } from "../transport/ws_client";
+import { afterPress, gateKey } from "../ui/press_gate";
 
 const NOTICE = "fix.changed";
 const THROTTLE_MS = 600;
@@ -20,6 +21,7 @@ export class FixSidebar {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private request = 0;
   private shown = "";
+  private readonly gate = gateKey("fix-sidebar");
 
   constructor(doc: Document, private readonly client: WsClient, private readonly open: (batchId: string) => void) {
     this.doc = doc;
@@ -64,9 +66,11 @@ export class FixSidebar {
   private draw(batches: readonly FixBatchView[]): void {
     const key = batches.map((view) => `${view.batch.batch_id}:${view.state}:${view.processed}`).join("|");
     if (key === this.shown) return;
-    this.shown = key;
-    this.element.hidden = batches.length === 0;
-    this.element.replaceChildren(...batches.map((view) => this.row(view)));
+    afterPress(this.doc, this.gate, () => {
+      this.shown = key;
+      this.element.hidden = batches.length === 0;
+      this.element.replaceChildren(...batches.map((view) => this.row(view)));
+    });
   }
 
   private row(view: FixBatchView): HTMLElement {

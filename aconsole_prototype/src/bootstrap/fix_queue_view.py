@@ -29,11 +29,8 @@ class FixQueueView:
         counts = Counter(item.state for item in items)
         state = "paused" if self.paused and counts["queued"] else \
             "running" if counts["running"] or counts["queued"] else "idle"
-        running = next((item for item in items if item.state == "running"), None)
-        if running is not None:
-            activity = tuple(self._activity())
-            items = [msgspec.structs.replace(item, activity=activity)
-                     if item is running else item for item in items]
+        items = [msgspec.structs.replace(item, activity=self._activity(item.attempt_id))
+                 if item.state == "running" else item for item in items]
         waiting = [item.created_at_ms for item in items if item.state in OPEN]
         batch = [item for item in items if waiting and item.created_at_ms >= min(waiting)]
         return FixQueue(state=state, counts=dict(counts), total=len(items),
@@ -82,5 +79,7 @@ class FixQueueView:
         return [item for item in self.history.items.values()
                 if item.state == "applied_pending_check"]
 
-    def _activity(self) -> list[str]:
-        return []
+    def _activity(self, attempt: str) -> tuple[str, ...]:
+        """What the agent of a running attempt did last."""
+        del attempt
+        return ()

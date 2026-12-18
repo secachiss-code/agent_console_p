@@ -38,7 +38,7 @@ class FixQueueCommands(FixQueueView, ABC):
 
     def add(self, targets: tuple[FixTarget, ...], method: str, profile: str, model: str, *,
             apply: str = "review_model", request_id: str = "", title: str = "",
-            session_id: str = "", scope: str = "") -> tuple[str, int, int]:
+            session_id: str = "", scope: str = "", parallel: int = 1) -> tuple[str, int, int]:
         """Start a batch; the answer is its id, how many fixes it took and how many findings
         were already waiting. The same ``request_id`` again names the same batch."""
         known = self.find_request(request_id)
@@ -56,7 +56,7 @@ class FixQueueCommands(FixQueueView, ABC):
             self.history.save_batch(FixBatch(
                 batch_id=batch_id, title=title or _title(taken), created_at_ms=now_ms(),
                 method=method, profile_id=profile, model=model, apply=apply, total=len(taken),
-                session_id=session_id, request_id=request_id, scope=scope))
+                session_id=session_id, request_id=request_id, scope=scope, parallel=parallel))
         for target in taken:
             fix_id = f"fix_{uuid4().hex[:16]}"
             self.history.save(FixItem(

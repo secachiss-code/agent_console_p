@@ -1,4 +1,4 @@
-"""The queue of fixes of one project: batches, one fix at a time, pause, stop and retry.
+"""The queue of fixes of one project: batches, several fixes at once, pause, stop and retry.
 
 A start makes a batch with a fixed scope; a finding already waiting in another
 batch stays there. A retry is a new attempt of the same fix, so the batch's
@@ -24,6 +24,7 @@ from bootstrap.fix_apply import FixApply
 from bootstrap.fix_batch_views import OPEN, batch_view
 from bootstrap.fix_launch import FixLaunches
 from bootstrap.fix_queue_commands import FixQueueCommands, ended
+from bootstrap.fix_slots import FixSlots
 from bootstrap.fix_steps import FixSteps, now_ms
 from bootstrap.fix_usage import FixUsage
 from bootstrap.fix_worker import FixWorker
@@ -58,8 +59,8 @@ class FindingFixes(FixQueueCommands):
         self.paused = False
         self._wake = asyncio.Event()
         self._task: asyncio.Task[None] | None = None
-        self._current: asyncio.Task[FixItem] | None = None
-        self._current_ran = False
+        self._slots = FixSlots()
+        self._ran = False
         self._confirming = False
         for item in tuple(self.history.items.values()):
             if item.state in OPEN:
@@ -69,7 +70,7 @@ class FindingFixes(FixQueueCommands):
 
     @property
     def busy(self) -> bool:
-        return self._current is not None or any(
+        return len(self._slots) > 0 or any(
             item.state == "queued" and self._runnable(item) for item in self.history.items.values())
 
     async def apply(self, fix_id: str) -> FixItem:
@@ -91,21 +92,21 @@ class FindingFixes(FixQueueCommands):
     async def close(self) -> None:
         if self._notice is not None:
             self._notice.cancel()
+        tasks: list[asyncio.Task[object]] = [*self._slots.tasks.values()]
         if self._task is not None:
-            _ = self._task.cancel()
-            _ = await asyncio.gather(self._task, return_exceptions=True)
+            tasks.append(self._task)
+        for task in tasks:
+            _ = task.cancel()
+        _ = await asyncio.wait(tasks) if tasks else None
 
     @override
-    def _activity(self) -> list[str]:
-        return list(self.steps.activity)
+    def _activity(self, attempt: str) -> tuple[str, ...]:
+        return self.steps.activity(attempt)
 
     @override
     def _stop_running(self, batch_id: str) -> None:
-        running = next((item for item in self.history.items.values()
-                        if item.state == "running"), None)
-        if self._current is not None and running is not None \
-                and batch_id in ("", running.batch_id):
-            _ = self._current.cancel()
+        for task in self._slots.of_batch(batch_id):
+            _ = task.cancel()
 
     @override
     def _start(self) -> None:
@@ -115,35 +116,43 @@ class FindingFixes(FixQueueCommands):
 
     async def _serve(self) -> None:
         while True:
-            queued = next((item for item in self.history.items.values()
-                           if item.state == "queued" and self._runnable(item)), None)
-            if queued is None:
-                if self._current_ran or self.pending_confirmations():
-                    self._current_ran = False
+            self._wake.clear()
+            queued = [item for item in self.history.items.values()
+                      if item.state == "queued" and self._runnable(item)]
+            for item, slot in self._slots.pick(queued, self.history.batches):
+                task = asyncio.create_task(self._run_one(item, slot), name=f"fix-{item.fix_id}")
+                self._slots.hold(item, slot, task)
+            if not self._slots:
+                if self._ran or self.pending_confirmations():
+                    self._ran = False
                     if await checks.settle(self._analysis):
                         await self._settled()
                     continue  # Fixes may have been asked for meanwhile.
-                self._wake.clear()
                 _ = await self._wake.wait()
                 continue
-            self._current_ran = True
-            self._current = asyncio.create_task(
-                self._worker.run(queued, self._agent(queued.profile_id)))
+            waker = asyncio.create_task(self._wake.wait())
             try:
-                _ = await self._current
-            except asyncio.CancelledError:
-                latest = self.history.items[queued.fix_id]
-                if latest.state in OPEN:
-                    _ = self.steps.end(latest, "cancelled", "Остановлено")
-                if self._current.cancelled() and not _cancelling():
-                    continue
-                raise
-            except Exception as error:
-                _LOG.exception("fix %s failed", queued.fix_id)
-                _ = self.steps.end(self.history.items[queued.fix_id], "failed", str(error))
+                _ = await asyncio.wait([waker, *self._slots.tasks.values()],
+                                       return_when=asyncio.FIRST_COMPLETED)
             finally:
-                self._current = None
+                _ = waker.cancel()
+
+    async def _run_one(self, queued: FixItem, slot: int) -> FixItem:
+        self._ran = True
+        try:
+            return await self._worker.run(queued, self._agent(queued.profile_id), slot)
+        except asyncio.CancelledError:
+            latest = self.history.items[queued.fix_id]
+            if latest.state in OPEN:
+                _ = self.steps.end(latest, "cancelled", "Остановлено")
+            raise
+        except Exception as error:
+            _LOG.exception("fix %s failed", queued.fix_id)
+            return self.steps.end(self.history.items[queued.fix_id], "failed", str(error))
+        finally:
+            self._slots.free(queued.fix_id)
             self._finish_batches()
+            self._wake.set()
 
     async def _settled(self) -> None:
         """The checks caught up: measure the project and confirm written changes."""
@@ -169,10 +178,10 @@ class FindingFixes(FixQueueCommands):
 
     @override
     def _show(self, item: FixItem | None) -> None:
+        """Save at once, announce at most every 0.4 s: a burst of CLI lines is one notice."""
         if item is not None:
             self.history.save(item)
-            self._send()
-        elif self._notice is None:
+        if self._notice is None:
             self._notice = asyncio.get_running_loop().call_later(_NOTICE_S, self._send)
 
     def _send(self) -> None:
@@ -181,7 +190,3 @@ class FindingFixes(FixQueueCommands):
             self._notice = None
         _ = self._notify()
 
-
-def _cancelling() -> bool:
-    task = asyncio.current_task()
-    return task is not None and task.cancelling() > 0
