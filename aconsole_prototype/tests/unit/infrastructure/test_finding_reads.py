@@ -14,6 +14,7 @@ from domain.analysis.analysis_dto import Finding
 from domain.analysis.analysis_enums import SessionMark
 from domain.analysis.session_comparison import fingerprint
 from domain.quality.finding_enums import FindingSeverity
+from infrastructure.persistence.finding_groups import GROUP_BY, read_groups
 from infrastructure.persistence.finding_reads import FindingsList, file_findings, read_findings
 from infrastructure.persistence.migrations.state.upgrade import upgrade
 from infrastructure.persistence.project_connection import open_project_writer
@@ -142,6 +143,7 @@ def test_marks_and_parts_agree_with_a_plain_comparison(tmp_path: Path, seed: int
             and chosen.rule in ("", item.rule) and chosen.severity in ("", item.severity)
             and (not chosen.appeared or expected[item.message] in ("new", "worse"))}
         assert len(items) == len({item.position for item in items})
+        _check_groups(connection, chosen, items)
 
     facts = compare_session(connection, "ses")
     marks = Counter((expected[item.message], item.severity) for item in every)
@@ -155,6 +157,76 @@ def test_marks_and_parts_agree_with_a_plain_comparison(tmp_path: Path, seed: int
         found = file_findings(connection, find_baseline(connection, "ses"), path, 100)
         assert {item.item.finding.message: item.mark for item in found} == {
             item.message: expected[item.message] for item in every if item.path == path}
+    connection.close()
+
+
+def _check_groups(
+    connection: sqlite3.Connection, chosen: FindingsFilter, items: list[MarkedFinding],
+) -> None:
+    """Every kind of group, read in pages of two, sums to the filtered list."""
+    base = find_baseline(connection, "ses")
+    for by in GROUP_BY:
+        for parent in ("", "pkg") if by == "directory" else ("",):
+            below = [item.item for item in items if not parent
+                     or item.item.finding.path.startswith(f"{parent}/")]
+            expected: Counter[str] = Counter()
+            for item in below:
+                path = item.finding.path
+                if by == "rule":
+                    expected[f"{item.extension_id}/{item.check_id}/{item.finding.rule}"] += 1
+                elif by == "check":
+                    expected[f"{item.extension_id}/{item.check_id}"] += 1
+                elif by == "file":
+                    expected[path] += 1
+                else:
+                    rest = path.removeprefix(f"{parent}/") if parent else path
+                    head = rest.split("/")[0]
+                    expected[f"{parent}/{head}" if parent else head] += 1
+            seen: Counter[str] = Counter()
+            offset = 0
+            while True:
+                part = read_groups(connection, base, chosen, by, parent, offset, 2)
+                assert part.total == len(below)
+                assert part.groups == len(expected)
+                assert part.errors + part.warnings + part.notes == part.total
+                assert part.files == len({item.finding.path for item in below})
+                for row in part.rows:
+                    seen[row.key] += row.errors + row.warnings + row.notes
+                offset += len(part.rows)
+                if len(part.rows) < 2:
+                    break
+            assert seen == expected
+
+
+def test_search_and_check_narrow_the_list(tmp_path: Path) -> None:
+    database = tmp_path / "state.db"
+    upgrade(database)
+    connection = open_project_writer(database)
+    connection.execute("PRAGMA foreign_keys = OFF").close()
+    for check, key, rule, path, text in (("one", "k1", "S603", "src/a.py", "subprocess call"),
+                                         ("two", "k2", "S603", "src/b.py", "Other 100%_x"),
+                                         ("two", "k3", "E1", "tests/c.py", "plain")):
+        _save(connection, key, (Finding(rule, FindingSeverity.WARNING, path, 1, 1, text,
+                                        rule + path),))
+        connection.execute("""INSERT INTO analysis_targets
+            VALUES ('ext', ?, ?, ?, 'tool', 'fresh', 'run')""", (check, path, key)).close()
+
+    def paths(chosen: FindingsFilter) -> list[str]:
+        return [item.item.finding.path
+                for item in read_findings(connection, None, chosen, None, 10).items]
+
+    assert paths(FindingsFilter(search="SUBPROCESS")) == ["src/a.py"]
+    assert paths(FindingsFilter(search="100%_")) == ["src/b.py"]
+    assert paths(FindingsFilter(search="s603", check_id="two")) == ["src/b.py"]
+    assert paths(FindingsFilter(search="tests/")) == ["tests/c.py"]
+    rules = read_groups(connection, None, FindingsFilter(), "rule", "", 0, 10)
+    assert [(row.check_id, row.rule, row.warnings) for row in rules.rows] == [
+        ("one", "S603", 1), ("two", "E1", 1), ("two", "S603", 1)]
+    folders = read_groups(connection, None, FindingsFilter(), "directory", "", 0, 10)
+    assert [(row.path, row.leaf, row.files) for row in folders.rows] == [
+        ("src", False, 2), ("tests", False, 1)]
+    files = read_groups(connection, None, FindingsFilter(), "directory", "src", 0, 10)
+    assert [(row.path, row.leaf) for row in files.rows] == [("src/a.py", True), ("src/b.py", True)]
     connection.close()
 
 

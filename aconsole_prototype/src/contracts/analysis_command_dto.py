@@ -18,8 +18,36 @@ class AnalysisFindingsParams(
     severity: str = ""
     extension: str = ""
     since_start: bool = False
+    check_id: str = ""
+    search: str = ""
     limit: int = 20
     cursor: str = ""
+
+
+class AnalysisGroupsParams(
+    msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True,
+):
+    session_id: str | None = None
+    group_by: str = "rule"
+    parent: str = ""
+    path: str = ""
+    rule: str = ""
+    severity: str = ""
+    extension: str = ""
+    check_id: str = ""
+    search: str = ""
+    since_start: bool = False
+    limit: int = 50
+    cursor: str = ""
+
+
+class AnalysisSnippetParams(
+    msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True,
+):
+    path: str
+    line: int
+    digest: str = ""
+    session_id: str | None = None
 
 
 class AnalysisRunsParams(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):

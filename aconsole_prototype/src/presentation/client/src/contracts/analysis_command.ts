@@ -11,8 +11,32 @@ export interface AnalysisFindingsParams {
   readonly severity?: string;
   readonly extension?: string;
   readonly since_start?: boolean;
+  readonly check_id?: string;
+  readonly search?: string;
   readonly limit?: number;
   readonly cursor?: string;
+}
+
+export interface AnalysisGroupsParams {
+  readonly session_id?: string | null;
+  readonly group_by?: string;
+  readonly parent?: string;
+  readonly path?: string;
+  readonly rule?: string;
+  readonly severity?: string;
+  readonly extension?: string;
+  readonly check_id?: string;
+  readonly search?: string;
+  readonly since_start?: boolean;
+  readonly limit?: number;
+  readonly cursor?: string;
+}
+
+export interface AnalysisSnippetParams {
+  readonly path: string;
+  readonly line: number;
+  readonly digest?: string;
+  readonly session_id?: string | null;
 }
 
 export interface AnalysisRunsParams {

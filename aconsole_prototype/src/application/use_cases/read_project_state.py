@@ -11,17 +11,22 @@ from typing import final
 import msgspec
 
 from application.interfaces.outbound.project_state_protocol import (
-    FindingsFilter,
     IProjectStateSource,
     MarkedFinding,
 )
+from application.use_cases.project_state_paging import (
+    check_limit,
+    cursor_position,
+    findings_filter,
+    invalid,
+    list_mark,
+    stale_cursor,
+)
 from application.use_cases.project_state_summary import freshness, summarize
+from application.use_cases.read_finding_groups import read_groups
 from contracts import project_state_dto as dto
-from core.errors.aconsole_error import AconsoleError
-from core.errors.error_category import ErrorCategory
-from core.errors.error_code import ErrorCode
+from contracts.finding_group_dto import GroupsPage, GroupsQuery
 from domain.analysis.analysis_dto import Run
-from domain.analysis.check_keys import digest
 from domain.quality.finding_enums import FindingSeverity
 
 MAX_ANSWER = 32 * 1024
@@ -48,17 +53,17 @@ class ReadProjectState:
     ) -> dto.FindingsPage:
         """``default``: the detail of a query that names none."""
         if query.severity and query.severity not in FindingSeverity:
-            raise _invalid("severity must be error, warning or info")
-        _check_limit(query.limit)
+            raise invalid("severity must be error, warning or info")
+        check_limit(query.limit)
         detail, room = _detail(query.detail, default)
-        known, after = _position(query.cursor)
-        part = await self._source.findings(session_id, FindingsFilter(
-            query.path.removeprefix("./").rstrip("/"), query.rule, query.severity,
-            query.since_start, query.extension), after=after, limit=query.limit + 1)
-        mark = _mark(part.facts.revision, part.version, repr((session_id, query.path, query.rule,
-                     query.severity, query.since_start, query.extension)))
+        known, after = cursor_position(query.cursor)
+        part = await self._source.findings(session_id, findings_filter(query), after=after,
+                                           limit=query.limit + 1)
+        mark = list_mark(part.facts.revision, part.version, repr((
+            session_id, query.path, query.rule, query.severity, query.since_start,
+            query.extension, query.check_id, query.search)))
         if query.cursor and known != mark:
-            raise _stale()
+            raise stale_cursor()
         items = tuple(_item(found, detail) for found in part.items[:query.limit])
         page, _ = self._fit(items, room)
         if not page and items:
@@ -71,9 +76,12 @@ class ReadProjectState:
             next_cursor=f"{mark}:{after or 0}" if more else None, detail=detail,
             truncated=any(item.truncated for item in page))
 
+    async def groups(self, session_id: str | None, query: GroupsQuery) -> GroupsPage:
+        return await read_groups(self._source, session_id, query)
+
     async def runs(self, session_id: str | None, query: dto.RunsQuery) -> dto.RunsPage:
         del session_id  # The history is the same for every session.
-        _check_limit(query.limit)
+        check_limit(query.limit)
         history = await self._source.runs()
         revision = history.facts.revision
         chosen = [run for run in history.runs
@@ -82,10 +90,10 @@ class ReadProjectState:
         items = [self._run(run, revision,
                            MAX_ANSWER - 3 * _ENVELOPE if query.run_id else _ENVELOPE)
                  for run in chosen]
-        mark = _mark(revision, repr(items), repr((query.run_id, query.failed)))
-        known, after = _position(query.cursor)
+        mark = list_mark(revision, repr(items), repr((query.run_id, query.failed)))
+        known, after = cursor_position(query.cursor)
         if query.cursor and known != mark:
-            raise _stale()
+            raise stale_cursor()
         start = after or 0
         page, _ = self._fit(items[start:start + query.limit], MAX_ANSWER - _ENVELOPE)
         end = start + len(page)
@@ -100,7 +108,7 @@ class ReadProjectState:
         details = await self._source.file(session_id, path)
         record = details.record
         if record is None:
-            raise _invalid(f"The inventory has no file {path[:200]}",
+            raise invalid(f"The inventory has no file {path[:200]}",
                            "Use a path relative to the project root")
         findings, left = self._fit(
             tuple(_item(found, detail) for found in details.findings), room)
@@ -165,36 +173,8 @@ def _item(found: MarkedFinding, detail: str = "full") -> dto.FindingItem:
 def _detail(asked: str, default: str) -> tuple[str, int]:
     """The chosen detail and the room for the items of its answer."""
     if asked not in _DETAILS:
-        raise _invalid("detail must be compact or full")
+        raise invalid("detail must be compact or full")
     detail = asked or default
     if detail == "compact":
         return detail, COMPACT_ANSWER - _COMPACT_ENVELOPE
     return "full", MAX_ANSWER - _ENVELOPE
-
-
-def _mark(revision: int, version: str, question: str) -> str:
-    """A cursor is valid for the same question, revision and list."""
-    return f"{revision}-{digest(question, version)[:12]}"
-
-
-def _position(cursor: str) -> tuple[str, int | None]:
-    if not cursor:
-        return "", None
-    mark, _, position = cursor.partition(":")
-    if not position.isdecimal() or len(position) > 18:
-        raise _stale()
-    return mark, int(position)
-
-
-def _check_limit(limit: int) -> None:
-    if not 1 <= limit <= _MAX_LIMIT:
-        raise _invalid(f"limit must be between 1 and {_MAX_LIMIT}")
-
-
-def _stale() -> AconsoleError:
-    return _invalid("The list has changed since this cursor was issued",
-                    "Start again without a cursor")
-
-
-def _invalid(message: str, hint: str = "") -> AconsoleError:
-    return AconsoleError(ErrorCode.INVALID_PARAMS, ErrorCategory.VALIDATION, message, hint=hint)

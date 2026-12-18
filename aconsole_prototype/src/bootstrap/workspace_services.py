@@ -8,9 +8,12 @@ from pathlib import Path
 from typing import final
 
 from bootstrap.browser_errors import busy
+from bootstrap.context_economy import ContextEconomy
 from bootstrap.extension_services import ExtensionServices
 from bootstrap.finding_fixes import FindingFixes
 from bootstrap.fix_agent_dto import Agent
+from bootstrap.fix_launch import FixLaunches
+from bootstrap.fix_usage import FixUsage
 from bootstrap.project_analysis import ProjectAnalysis
 from bootstrap.settings_lease import SettingsLease
 from bootstrap.usage_collector import UsageCollector
@@ -39,6 +42,7 @@ class WorkspaceServices:
     def __init__(
         self, project_id: str, roots: ProjectRegistryStore, settings: SettingsLease,
         state_dir: Path | None, extensions: ExtensionServices, notify: Callable[[], object],
+        fix_notify: Callable[[], object] | None = None,
     ) -> None:
         self._project = project_id
         self._roots = roots
@@ -46,6 +50,7 @@ class WorkspaceServices:
         self._state_dir = state_dir
         self._extensions = extensions
         self._notify = notify
+        self._fix_notify = fix_notify or notify
         self._analysis: tuple[ProjectResources, ProjectAnalysis] | None = None
         self._usage: tuple[ProjectResources, UsageCollector] | None = None
         self._fixes: tuple[ProjectAnalysis, FindingFixes] | None = None
@@ -68,8 +73,14 @@ class WorkspaceServices:
         analysis = self.analysis(resources)
         if self._fixes is None or self._fixes[0] is not analysis:
             folder = self._extensions.folder.parent / "projects" / self._project / "fixes"
+
+            def economy(session: str) -> ContextEconomy:
+                return ContextEconomy(self._project, session, self._settings, resources.writer,
+                                      resources.cache, resources.reads)
+
             self._fixes = analysis, FindingFixes(
-                self.root(), analysis, self._extensions, folder, self._notify, self._agent)
+                self.root(), analysis, self._extensions, folder, self._fix_notify, self._agent,
+                FixLaunches(economy), lambda: FixUsage(self.usage(resources), resources))
         return self._fixes[1]
 
     def _agent(self, profile: str) -> Agent | None:
@@ -101,7 +112,8 @@ class WorkspaceServices:
 
     def busy(self) -> bool:
         return (self._analysis is not None and self._analysis[1].busy) \
-            or (self._usage is not None and self._usage[1].recovering)
+            or (self._usage is not None and self._usage[1].recovering) \
+            or (self._fixes is not None and self._fixes[1].busy)
 
     def pause(self, paused: bool) -> None:
         if self._analysis is not None:
@@ -113,9 +125,10 @@ class WorkspaceServices:
 
     async def close(self) -> None:
         self._closed = True
-        if self._usage is not None:
-            await self._usage[1].close()
+        # A running fix ends first: its last usage is read before the collector stops.
         if self._fixes is not None:
             await self._fixes[1].close()
+        if self._usage is not None:
+            await self._usage[1].close()
         if self._analysis is not None:
             await self._analysis[1].close()

@@ -46,9 +46,11 @@ class ContextEconomy:
         """Whether an answer equal to ``if_none_match`` may come back as ``unchanged``."""
         return caching.conditional_reads(self._settings, self._project, self.profile)
 
-    async def launch(self, profile: str, executable: Path) -> tuple[dict[str, object],
-                                                                    dict[str, object]]:
-        """Claude settings and OpenCode config keys of the caching policy for this launch."""
+    async def launch(
+        self, profile: str, executable: Path, model: str = "",
+    ) -> tuple[dict[str, object], dict[str, object]]:
+        """Claude settings and OpenCode config keys of the caching policy for this launch;
+        ``model`` brings the overrides of the model the launch is known to use."""
         self.profile = profile
         self.token = token = object()
         chosen = caching.policy(self._settings, self._project)
@@ -59,7 +61,7 @@ class ContextEconomy:
         try:
             return await caching.launch_settings(
                 self._settings, self._reads, self._project, self._session, profile, executable,
-                token)
+                token, model)
         except Exception:
             _LOG.exception("could not apply the caching policy to session %s", self._session)
             return {}, {}

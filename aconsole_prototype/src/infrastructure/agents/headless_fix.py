@@ -2,7 +2,8 @@
 
 Claude Code runs with ``-p``, Codex with ``exec``, OpenCode with ``run``. Each
 may read and edit files of the copy, never run commands, and answers in JSON
-lines from which the last words and the token counts are taken.
+lines from which the last words and the token counts are taken. Every line of
+stdout and stderr also goes to ``output`` as it comes, for the visible log.
 """
 
 from __future__ import annotations
@@ -11,34 +12,40 @@ import asyncio
 import json
 import os
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TypeGuard
 
+from infrastructure.agents.headless_answer import AgentAnswer as AgentAnswer
+from infrastructure.agents.headless_answer import dict_of, json_object
+from infrastructure.agents.headless_answer import read_answer as read_answer
 from infrastructure.agents.headless_events import describe
 from infrastructure.runtime.process_wait import terminate_and_reap
 
 _CAP = 8 * 1024 * 1024
-_OPENCODE = json.dumps({"permission": {"shell": "deny", "bash": "deny", "webfetch": "deny"}})
+_LINE = 64 * 1024
+_PERMISSION: dict[str, object] = {"permission": {"shell": "deny", "bash": "deny",
+                                                 "webfetch": "deny"}}
 
 
 @dataclass(frozen=True, slots=True)
-class AgentAnswer:
-    ok: bool
-    text: str
-    """The agent's last words, or the reason it failed."""
-    tokens_in: int = 0
-    tokens_out: int = 0
-    tokens_cached: int = 0
-    cost_usd: float = 0.0
+class AgentLaunch:
+    """What the caching policy and the permissions of a fix add to one run."""
+
+    claude_settings: dict[str, object]
+    opencode_config: dict[str, object]
 
 
-def command(kind: str, executable: Path, model: str, prompt: str, folder: Path) -> list[str]:
+def command(
+    kind: str, executable: Path, model: str, prompt: str, folder: Path,
+    settings: dict[str, object] | None = None,
+) -> list[str]:
     """``kind``: ``claude``, ``codex`` or ``opencode``."""
     chosen = ["--model", model] if model else []
     if kind == "claude":
+        extra = ["--settings", json.dumps(settings)] if settings else []
         return [str(executable), "-p", prompt, "--output-format", "stream-json", "--verbose",
-                *chosen,
+                *chosen, *extra,
                 "--permission-mode", "acceptEdits", "--allowedTools", "Read,Edit,Write,Glob,Grep",
                 "--disallowedTools", "Bash,WebFetch,WebSearch"]
     if kind == "codex":
@@ -47,31 +54,68 @@ def command(kind: str, executable: Path, model: str, prompt: str, folder: Path) 
     return [str(executable), "run", "--format", "json", *chosen, prompt]
 
 
+def opencode_config(extra: dict[str, object]) -> str:
+    """The caching keys of the launch, merged deeply, with the permissions of a fix on top."""
+    return json.dumps(merge(extra, _PERMISSION))
+
+
+def merge(base: dict[str, object], extra: dict[str, object]) -> dict[str, object]:
+    """``extra`` over ``base``; nested objects are merged, not replaced."""
+    found = dict(base)
+    for key, value in extra.items():
+        old: object = found.get(key)
+        found[key] = merge(old, value) if _is_dict(old) and _is_dict(value) else value
+    return found
+
+
 async def run_agent(
     kind: str, executable: Path, model: str, prompt: str, folder: Path, timeout_s: float,
     seen: Callable[[str], None] = lambda _: None,
+    output: Callable[[str, str], None] = lambda _kind, _line: None,
+    launch: AgentLaunch | None = None,
 ) -> AgentAnswer:
-    """``seen`` gets a short line for every action of the agent while it works."""
-    environment = {**os.environ, "OPENCODE_CONFIG_CONTENT": _OPENCODE} if kind == "opencode" \
-        else dict(os.environ)
-    process = await asyncio.create_subprocess_exec(
-        *command(kind, executable, model, prompt, folder), cwd=folder, env=environment,
-        stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE, start_new_session=True, limit=_CAP)
+    """``seen`` gets a short line for every action of the agent while it works; ``output``
+    gets ``("out" | "err", line)`` for every line the CLI prints."""
+    environment = dict(os.environ)
+    if kind == "opencode":
+        environment["OPENCODE_CONFIG_CONTENT"] = opencode_config(
+            launch.opencode_config if launch else {})
+    settings = launch.claude_settings if launch and kind == "claude" else None
+    try:
+        process = await asyncio.create_subprocess_exec(
+            *command(kind, executable, model, prompt, folder, settings), cwd=folder,
+            env=environment, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE, start_new_session=True, limit=_CAP)
+    except OSError as error:
+        return AgentAnswer(False, f"The CLI did not start: {error}")
     lines: list[str] = []
-    errors = bytearray()
+    errors: list[str] = []
+    seen_ids: dict[str, str] = {}
 
-    async def follow() -> None:
-        assert process.stdout is not None and process.stderr is not None
-        stderr = asyncio.create_task(process.stderr.read(_CAP))
+    async def read_out() -> None:
+        assert process.stdout is not None
         while raw := await process.stdout.readline():
-            line = raw.decode("utf-8", "replace")
+            line = raw[:_LINE].decode("utf-8", "replace")
             lines.append(line)
-            event = _object(line)
-            said = describe(event) if event is not None else None
+            output("out", line.rstrip("\n"))
+            event = json_object(line)
+            if event is None:
+                continue
+            _identify(event, seen_ids)
+            said = describe(event)
             if said:
                 seen(said)
-        errors.extend(await stderr)
+
+    async def read_err() -> None:
+        assert process.stderr is not None
+        while raw := await process.stderr.readline():
+            line = raw[:_LINE].decode("utf-8", "replace").rstrip("\n")
+            if sum(map(len, errors)) < _CAP:
+                errors.append(line)
+            output("err", line)
+
+    async def follow() -> None:
+        _ = await asyncio.gather(read_out(), read_err())
         _ = await process.wait()
 
     try:
@@ -83,65 +127,27 @@ async def run_agent(
     except BaseException:
         await terminate_and_reap(process)
         raise
-    answer = read_answer("".join(lines))
+    answer = replace(read_answer("".join(lines)), session=seen_ids.get("session", ""),
+                     model=seen_ids.get("model", ""), exit_code=process.returncode)
     if process.returncode != 0:
-        tail = errors.decode("utf-8", "replace").strip().splitlines()
+        tail = [line for line in errors if line.strip()]
         reason = tail[-1][:300] if tail else answer.text[:300]
-        return AgentAnswer(False, f"The agent exited with {process.returncode}: {reason}",
-                           answer.tokens_in, answer.tokens_out, answer.tokens_cached,
-                           answer.cost_usd)
+        return replace(answer, ok=False,
+                       text=f"The agent exited with {process.returncode}: {reason}")
     return answer
 
 
-def read_answer(output: str) -> AgentAnswer:
-    """Take the words and the usage from the JSON or JSON lines a CLI printed."""
-    text, ok = "", True
-    tokens = [0, 0, 0]
-    cost = 0.0
-    for line in output.splitlines():
-        event = _object(line)
-        if event is None:
-            continue
-        kind = event.get("type")
-        part = _dict(event.get("part")) or {}
-        item = _dict(event.get("item")) or {}
-        usage = _dict(event.get("usage")) or _dict(part.get("tokens"))
-        if kind == "result":  # Claude Code
-            text, ok = str(event.get("result", "")), event.get("is_error") is not True
-            cost += _number(event.get("total_cost_usd"))
-        elif kind == "item.completed" and item.get("type") == "agent_message":  # Codex
-            text = str(item.get("text", ""))
-        elif kind == "text" and part.get("text"):  # OpenCode
-            text = str(part.get("text"))
-        elif kind in ("error", "turn.failed"):
-            text, ok = str(event.get("message") or event.get("error") or line)[:500], False
-        if kind == "step_finish":
-            cost += _number(part.get("cost"))
-        if usage is not None and kind in ("result", "turn.completed", "step_finish"):
-            cache = _dict(usage.get("cache")) or {}
-            tokens[0] += int(_number(usage.get("input_tokens", usage.get("input"))))
-            tokens[1] += int(_number(usage.get("output_tokens", usage.get("output"))))
-            tokens[2] += int(_number(usage.get("cache_read_input_tokens"))
-                             + _number(usage.get("cached_input_tokens"))
-                             + _number(cache.get("read")))
-    return AgentAnswer(ok, text.strip()[-4000:], tokens[0], tokens[1], tokens[2], cost)
-
-
-def _object(line: str) -> dict[str, object] | None:
-    try:
-        decoded: object = json.loads(line)  # pyright: ignore[reportAny]
-    except ValueError:
-        return None
-    return _dict(decoded)
-
-
-def _dict(value: object) -> dict[str, object] | None:
-    return value if _is_dict(value) else None
+def _identify(event: dict[str, object], found: dict[str, str]) -> None:
+    """The session id and model a CLI names in its first events."""
+    part = dict_of(event.get("part")) or {}
+    session = event.get("session_id") or event.get("thread_id") or event.get("sessionID") \
+        or part.get("sessionID")
+    if isinstance(session, str) and session and "session" not in found:
+        found["session"] = session
+    model = event.get("model") if event.get("type") == "system" else part.get("modelID")
+    if isinstance(model, str) and model and "model" not in found:
+        found["model"] = model
 
 
 def _is_dict(value: object) -> TypeGuard[dict[str, object]]:
     return isinstance(value, dict)
-
-
-def _number(value: object) -> float:
-    return float(value) if isinstance(value, int | float) and not isinstance(value, bool) else 0.0

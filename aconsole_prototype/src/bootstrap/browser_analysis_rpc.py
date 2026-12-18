@@ -10,6 +10,7 @@ from bootstrap.browser_projects import BrowserProjects
 from bootstrap.browser_sessions import require_session
 from bootstrap.project_analysis import ProjectAnalysis
 from contracts import analysis_command_dto as dto
+from contracts import finding_group_dto as group_dto
 from contracts import project_state_dto as state
 from presentation.transport.rpc_router import RpcRouter
 
@@ -23,6 +24,8 @@ class AnalysisRpc:
         router.register("analysis.status", dto.AnalysisStatusParams, self.status)
         router.register("analysis.findings", dto.AnalysisFindingsParams, self.findings)
         router.register("analysis.runs", dto.AnalysisRunsParams, self.runs)
+        router.register("analysis.groups", dto.AnalysisGroupsParams, self.groups)
+        router.register("analysis.snippet", dto.AnalysisSnippetParams, self.snippet)
         router.register("analysis.fileContext", dto.AnalysisFileParams, self.file_context)
         router.register("analysis.run", dto.AnalysisRunParams, self.run)
         router.register("analysis.resetBaseline", dto.AnalysisBaselineParams, self.reset)
@@ -38,8 +41,24 @@ class AnalysisRpc:
         analysis = await self._open(principal, raw.session_id)
         return await analysis.read.findings(raw.session_id, state.FindingsQuery(
             path=raw.path, rule=raw.rule, severity=raw.severity, extension=raw.extension,
-            since_start=raw.since_start,
+            since_start=raw.since_start, check_id=raw.check_id, search=raw.search,
             limit=raw.limit, cursor=raw.cursor))
+
+    async def groups(self, principal: Principal, raw: object) -> group_dto.GroupsPage:
+        if not isinstance(raw, dto.AnalysisGroupsParams):
+            raise _invalid("Invalid groups request.")
+        analysis = await self._open(principal, raw.session_id)
+        return await analysis.read.groups(raw.session_id, group_dto.GroupsQuery(
+            group_by=raw.group_by, parent=raw.parent, path=raw.path, rule=raw.rule,
+            severity=raw.severity, extension=raw.extension, check_id=raw.check_id,
+            search=raw.search, since_start=raw.since_start, limit=raw.limit, cursor=raw.cursor))
+
+    async def snippet(self, principal: Principal, raw: object) -> group_dto.Snippet:
+        if not isinstance(raw, dto.AnalysisSnippetParams) or raw.line < 1:
+            raise _invalid("Invalid snippet request.")
+        analysis = await self._open(principal, raw.session_id)
+        return await analysis.snippet(group_dto.SnippetQuery(
+            path=raw.path, line=raw.line, digest=raw.digest))
 
     async def runs(self, principal: Principal, raw: object) -> state.RunsPage:
         if not isinstance(raw, dto.AnalysisRunsParams):

@@ -25,6 +25,8 @@ class FixChoice(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields
     severity: str = ""
     extension: str = ""
     since_start: bool = False
+    check_id: str = ""
+    search: str = ""
 
 
 class FixStartParams(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):
@@ -38,6 +40,14 @@ class FixStartParams(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_f
     profile_id: str = ""
     model: str = ""
     limit: int = 500
+    apply: str = "review_model"
+    """``review_model``: a safe fix of one file applies after its check, a model's change waits;
+    ``auto_single``: every checked change of one file applies; ``always_review``: all wait."""
+    request_id: str = ""
+    """The same id twice starts one batch: a lost answer can be asked for again."""
+    title: str = ""
+    expected: int = 0
+    """How many findings the preview showed; another count refuses the start."""
 
 
 class FixRefParams(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):
@@ -45,14 +55,42 @@ class FixRefParams(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fie
 
 
 class FixQueueParams(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):
-    """``action``: ``pause``, ``resume``, ``stop`` or ``retry`` (the failed ones again)."""
+    """``action``: ``pause``, ``resume``, ``stop`` or ``retry`` (the failed ones again);
+    ``batch_id`` limits the action to one batch."""
 
     action: str = ""
     limit: int = 200
+    batch_id: str = ""
+
+
+class FixVerify(msgspec.Struct, frozen=True, kw_only=True):
+    """What the analyzer counted in the checked files before the change and on the copy."""
+
+    rule_before: int
+    rule_after: int
+    errors_before: int
+    errors_after: int
+    confirmed: str = ""
+    """After the change reached the project: ``yes``, ``no`` (still reported) or empty."""
+
+
+class FixPrompt(msgspec.Struct, frozen=True, kw_only=True):
+    """The text a model got: a stable start shared by the batch and the task of this fix."""
+
+    stable_hash: str
+    stable_bytes: int
+    tail_hash: str
+    tail_bytes: int
+    policy: str = ""
+    """How the project's caching policy reached the launch, in words."""
+    local_hits: int = 0
+    local_misses: int = 0
 
 
 class FixItem(msgspec.Struct, frozen=True, kw_only=True):
-    """``state``: queued, running, applied, review, failed, skipped, cancelled, discarded."""
+    """``state``: queued, running, review, applied_pending_check, applied, applied_unconfirmed,
+    failed, conflict, skipped, cancelled, discarded. A record of version 1 (before batches)
+    that says ``applied`` was applied, but never confirmed by a new check."""
 
     fix_id: str
     state: str
@@ -82,6 +120,26 @@ class FixItem(msgspec.Struct, frozen=True, kw_only=True):
     cost_usd: float = 0.0
     verified: bool = False
     """The analyzer ran again on the changed copy and the finding was gone."""
+    record: int = 1
+    batch_id: str = ""
+    attempt: int = 1
+    attempt_id: str = ""
+    tried: tuple[str, ...] = ()
+    """The ways really tried, in order: ``safe`` and ``model``; ``method`` is the chosen one."""
+    apply: str = ""
+    provider_session: str = ""
+    """The id the CLI gave its own session; empty while unknown."""
+    model_reported: str = ""
+    """The model the CLI said it used; empty while unknown."""
+    usage: str = ""
+    """Where the tokens come from: ``canonical`` (the provider's log), ``cli`` (the CLI's own
+    totals, preliminary) or empty (no model ran)."""
+    tokens_write: int = 0
+    exit_code: int | None = None
+    events: int = 0
+    """Events kept for this attempt; ``fix.events`` reads them."""
+    check: FixVerify | None = None
+    prompt: FixPrompt | None = None
 
 
 class TrendPoint(msgspec.Struct, frozen=True, kw_only=True):
@@ -106,6 +164,10 @@ class FixQueue(msgspec.Struct, frozen=True, kw_only=True):
     batch_done: int = 0
     trend: tuple[TrendPoint, ...] = ()
     """Errors and warnings of the project, measured before and after fixes."""
+    batch_id: str = ""
+    """The batch the request started or found again."""
+    duplicates: int = 0
+    """Findings of the request already waiting in the queue."""
 
 
 class FixDetail(msgspec.Struct, frozen=True, kw_only=True):

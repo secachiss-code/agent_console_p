@@ -14,8 +14,10 @@ from typing import final
 import msgspec
 
 from contracts.finding_fix_dto import FixItem, TrendPoint
+from contracts.fix_batch_dto import FixBatch
 
 _DECODER = msgspec.json.Decoder(FixItem)
+_BATCH = msgspec.json.Decoder(FixBatch)
 _POINT = msgspec.json.Decoder(TrendPoint)
 _POINTS = 500
 _COMPACT_AT = 4 * 1024 * 1024
@@ -27,6 +29,9 @@ class FixHistory:
         self._folder = folder
         self._log = folder / "history.jsonl"
         self._trend = folder / "trend.jsonl"
+        self._batches = folder / "batches.jsonl"
+        self.batches: dict[str, FixBatch] = {}
+        """By id, oldest first; a record of an earlier version has no batch."""
         self.items: dict[str, FixItem] = {}
         """By id, in the order the fixes were asked for."""
         self.trend: list[TrendPoint] = []
@@ -40,6 +45,12 @@ class FixHistory:
             _ = stream.write(msgspec.json.encode(item) + b"\n")
         if self._log.stat().st_size > _COMPACT_AT:
             self._compact()
+
+    def save_batch(self, batch: FixBatch) -> None:
+        self.batches[batch.batch_id] = batch
+        self._folder.mkdir(parents=True, exist_ok=True)
+        with self._batches.open("ab") as stream:
+            _ = stream.write(msgspec.json.encode(batch) + b"\n")
 
     def measure(self, point: TrendPoint) -> None:
         """Keep a new measurement; an unchanged one only when an hour has passed."""
@@ -64,6 +75,12 @@ class FixHistory:
             return ""
 
     def _load(self) -> None:
+        try:
+            for line in self._batches.read_bytes().splitlines():
+                batch = _BATCH.decode(line)
+                self.batches[batch.batch_id] = batch
+        except (OSError, msgspec.DecodeError):
+            pass
         try:
             for line in self._trend.read_bytes().splitlines()[-_POINTS:]:
                 self.trend.append(_POINT.decode(line))

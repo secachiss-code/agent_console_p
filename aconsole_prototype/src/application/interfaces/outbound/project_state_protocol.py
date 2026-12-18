@@ -64,8 +64,11 @@ class FindingsFilter:
     rule: str = ""
     severity: str = ""
     appeared: bool = False
-    extension: str = ""
     """Only findings that are new or worse for the asking session."""
+    extension: str = ""
+    check_id: str = ""
+    search: str = ""
+    """A piece of the path, the rule or the message, in any case."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -83,6 +86,37 @@ class FindingsPart:
     """Changes whenever the filtered list does."""
     total: int
     items: tuple[MarkedFinding, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class FindingGroupRow:
+    key: str
+    extension_id: str
+    check_id: str
+    rule: str
+    path: str
+    """The file, or the folder below the asked parent; empty for other kinds."""
+    leaf: bool
+    """A file, not a folder."""
+    errors: int
+    warnings: int
+    notes: int
+    files: int
+    sample: str
+    """One message of the group, for a rule that has no title."""
+
+
+@dataclass(frozen=True, slots=True)
+class FindingGroups:
+    facts: StateFacts
+    version: str
+    total: int
+    files: int
+    errors: int
+    warnings: int
+    notes: int
+    groups: int
+    rows: tuple[FindingGroupRow, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -110,6 +144,11 @@ class IProjectStateSource(Protocol):
     async def findings(
         self, session_id: str | None, chosen: FindingsFilter, *, after: int | None, limit: int,
     ) -> FindingsPart: ...
+
+    async def groups(
+        self, session_id: str | None, chosen: FindingsFilter, by: str, parent: str, *,
+        offset: int, limit: int,
+    ) -> FindingGroups: ...
 
     async def runs(self) -> RunHistory: ...
 

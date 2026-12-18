@@ -16,6 +16,8 @@ export interface FixChoice {
   readonly severity?: string;
   readonly extension?: string;
   readonly since_start?: boolean;
+  readonly check_id?: string;
+  readonly search?: string;
 }
 
 export interface FixStartParams {
@@ -26,6 +28,10 @@ export interface FixStartParams {
   readonly profile_id?: string;
   readonly model?: string;
   readonly limit?: number;
+  readonly apply?: string;
+  readonly request_id?: string;
+  readonly title?: string;
+  readonly expected?: number;
 }
 
 export interface FixRefParams {
@@ -35,6 +41,25 @@ export interface FixRefParams {
 export interface FixQueueParams {
   readonly action?: string;
   readonly limit?: number;
+  readonly batch_id?: string;
+}
+
+export interface FixVerify {
+  readonly rule_before: number;
+  readonly rule_after: number;
+  readonly errors_before: number;
+  readonly errors_after: number;
+  readonly confirmed?: string;
+}
+
+export interface FixPrompt {
+  readonly stable_hash: string;
+  readonly stable_bytes: number;
+  readonly tail_hash: string;
+  readonly tail_bytes: number;
+  readonly policy?: string;
+  readonly local_hits?: number;
+  readonly local_misses?: number;
 }
 
 export interface FixItem {
@@ -59,6 +84,20 @@ export interface FixItem {
   readonly tokens_cached?: number;
   readonly cost_usd?: number;
   readonly verified?: boolean;
+  readonly record?: number;
+  readonly batch_id?: string;
+  readonly attempt?: number;
+  readonly attempt_id?: string;
+  readonly tried?: readonly string[];
+  readonly apply?: string;
+  readonly provider_session?: string;
+  readonly model_reported?: string;
+  readonly usage?: string;
+  readonly tokens_write?: number;
+  readonly exit_code?: number | null;
+  readonly events?: number;
+  readonly check?: FixVerify | null;
+  readonly prompt?: FixPrompt | null;
 }
 
 export interface TrendPoint {
@@ -76,6 +115,8 @@ export interface FixQueue {
   readonly batch_total?: number;
   readonly batch_done?: number;
   readonly trend?: readonly TrendPoint[];
+  readonly batch_id?: string;
+  readonly duplicates?: number;
 }
 
 export interface FixDetail {

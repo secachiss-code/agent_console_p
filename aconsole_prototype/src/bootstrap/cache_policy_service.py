@@ -29,6 +29,7 @@ from application.use_cases.cache_policy import (
 )
 from bootstrap.settings_lease import SettingsLease
 from infrastructure.agents.cli_capabilities import capability
+from infrastructure.agents.headless_fix import merge
 from infrastructure.persistence.cache_db import CacheDb
 from infrastructure.persistence.cache_diagnostics_store import cache_stats
 from infrastructure.persistence.cache_policy_store import read_policy
@@ -95,10 +96,11 @@ async def profiles_view(
 
 async def launch_settings(
     settings: SettingsLease, reads: SqliteReadPool, project: str, session: str, profile: str,
-    executable: Path, token: object,
+    executable: Path, token: object, model: str = "",
 ) -> tuple[dict[str, object], dict[str, object]]:
     """``(claude settings keys, opencode config keys)`` for one launch, remembered as running
-    under ``token`` until ``ended`` names the same token."""
+    under ``token`` until ``ended`` names the same token. ``model``: the model the launch
+    uses, when it is known, for its own overrides."""
     chosen = policy(settings, project)
     if not chosen.auto and not _launch_changes(chosen, profile):
         # Nothing to pass: the CLI keeps its own behaviour and is not asked for its version.
@@ -107,19 +109,16 @@ async def launch_settings(
     able = await capability(executable, profile)
     windows = quota_report(settings.connection)
     values = _gated(launch_values(chosen, profile, able,
-                                  await stats(reads, project, able.kind)), windows, profile)
+                                  await stats(reads, project, able.kind), model),
+                    windows, profile)
     _launched[project, session] = (token, profile, values)
     opencode: dict[str, object] = {}
     if able.kind == "opencode":
         opencode = opencode_settings(values, "")
-        for model in chosen.models:
-            per_model = _gated(launch_values(chosen, profile, able, CacheStats(), model),
+        for other in chosen.models:
+            per_model = _gated(launch_values(chosen, profile, able, CacheStats(), other),
                                windows, profile)
-            extra = opencode_settings(per_model, model).get("providers")
-            if isinstance(extra, dict):
-                merged = opencode.setdefault("providers", {})
-                if isinstance(merged, dict):
-                    merged.update(extra)  # pyright: ignore[reportUnknownMemberType]
+            opencode = merge(opencode, opencode_settings(per_model, other))
     return (claude_settings(values) if able.kind == "claude" else {}), opencode
 
 

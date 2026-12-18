@@ -46,16 +46,14 @@ def read_findings(
     connection: sqlite3.Connection, base: Baseline | None, chosen: FindingsFilter,
     after: int | None, limit: int,
 ) -> FindingsList:
-    condition, values = _condition(chosen)
-    total, version = _version(connection, condition, values)
+    condition, values = condition_of(chosen)
+    total, version = version_of(connection, condition, values)
     started = "" if base is None else f"{base.revision}:{base.created_at_ms}"
     version = digest(started, version)
     if not chosen.appeared:
         items = _part(connection, condition, values, after, limit)
         return FindingsList(version, total, _marked(connection, base, items))
-    # The marked list carries the check of a finding in its own row.
-    own = condition.replace("target.extension_id", "f.extension_id")
-    found = [] if base is None else appeared(connection, base, own, values)
+    found = [] if base is None else appeared(connection, base, own_condition(condition), values)
     start = 0 if after is None else next(
         (index for index, (ident, _) in enumerate(found, 1) if ident == after), len(found))
     marks = dict(found[start:start + limit])
@@ -73,7 +71,7 @@ def file_findings(
         connection, "f.path = :path", {"path": path}, None, limit))
 
 
-def _condition(chosen: FindingsFilter) -> tuple[str, dict[str, object]]:
+def condition_of(chosen: FindingsFilter) -> tuple[str, dict[str, object]]:
     """Name only the filters in use, so that the indexes can serve them."""
     parts, values = ["1"], dict[str, object]()
     if chosen.path:
@@ -87,10 +85,24 @@ def _condition(chosen: FindingsFilter) -> tuple[str, dict[str, object]]:
     if chosen.extension:
         parts.append("target.extension_id = :extension")
         values["extension"] = chosen.extension
+    if chosen.check_id:
+        parts.append("target.check_id = :check_id")
+        values["check_id"] = chosen.check_id
+    if chosen.search.strip():
+        # instr() takes the text as it is: nothing in it means a pattern.
+        parts.append("""(instr(lower(f.path), :search) OR instr(lower(f.rule), :search)
+            OR instr(lower(f.message), :search))""")
+        values["search"] = chosen.search.strip().lower()
     return " AND ".join(parts), values
 
 
-def _version(
+def own_condition(condition: str) -> str:
+    """The marked list carries the check of a finding in its own row."""
+    return condition.replace("target.extension_id", "f.extension_id").replace(
+        "target.check_id", "f.check_id")
+
+
+def version_of(
     connection: sqlite3.Connection, condition: str, values: dict[str, object],
 ) -> tuple[int, str]:
     """Count the list and name the reports it is made of: a report never changes."""
@@ -139,3 +151,4 @@ def _marked(
     marks = marks_in(connection, base, {item.finding.path for _, item in items})
     other = SessionMark.NO_BASE if base is None else SessionMark.KNOWN
     return tuple(MarkedFinding(ident, item, marks.get(ident, other)) for ident, item in items)
+

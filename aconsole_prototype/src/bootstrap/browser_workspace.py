@@ -75,7 +75,8 @@ class BrowserWorkspace:
         self.services = WorkspaceServices(
             project_id, self._roots, settings, state_dir,
             extensions or ExtensionServices(config, settings),
-            lambda: socket.publish_notice("analysis.changed", project_id=project_id))
+            lambda: socket.publish_notice("analysis.changed", project_id=project_id),
+            lambda: socket.publish_notice("fix.changed", project_id=project_id))
 
     def is_open(self) -> bool:
         return self.projects.is_active(self.project_id)

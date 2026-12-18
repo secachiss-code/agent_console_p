@@ -28,11 +28,19 @@ _SKIPPED = frozenset({".git", ".claude", ".codex", ".opencode", "__pycache__", "
 
 @final
 class WorkCopy:
-    """``paths`` are copied from ``root``; files that cannot be read are left out."""
+    """``paths`` are copied from ``root``; files that cannot be read are left out.
 
-    def __init__(self, root: Path, paths: Iterable[str]) -> None:
+    ``folder``: a stable place for the copy (one per batch); whatever an earlier
+    attempt left there is removed first, so every attempt starts from the project."""
+
+    def __init__(self, root: Path, paths: Iterable[str], folder: Path | None = None) -> None:
         self.root = root
-        self.folder = Path(tempfile.mkdtemp(prefix="aconsole-fix-"))
+        if folder is None:
+            self.folder = Path(tempfile.mkdtemp(prefix="aconsole-fix-"))
+        else:
+            shutil.rmtree(folder, ignore_errors=True)
+            folder.mkdir(parents=True, mode=0o700)
+            self.folder = folder
         self._before: dict[str, bytes] = {}
         project = ProjectRoot(root)
         for path in paths:

@@ -14,10 +14,13 @@ from application.interfaces.outbound import project_state_protocol as port
 from application.use_cases.read_project_state import ReadProjectState
 from bootstrap.analysis_coordinator import AnalysisCoordinator
 from bootstrap.extension_services import ExtensionServices
+from bootstrap.finding_snippet import read_snippet
+from contracts.finding_group_dto import Snippet, SnippetQuery
 from infrastructure.index.project_indexer import ProjectIndexer
 from infrastructure.index.project_indexer_dto import IndexState
 from infrastructure.persistence import analysis_reads as reads
 from infrastructure.persistence import state_fact_reads as facts
+from infrastructure.persistence.finding_groups import read_groups
 from infrastructure.persistence.finding_reads import file_findings, read_findings
 from infrastructure.persistence.project_db_registry import ProjectResources
 from infrastructure.persistence.session_baseline_store import capture_baseline
@@ -46,6 +49,7 @@ class ProjectAnalysis:
         self, root: Path, resources: ProjectResources, extensions: ExtensionServices,
         notify: Callable[[], object],
     ) -> None:
+        self._root = root
         self._resources = resources
         self._extensions = extensions
         self._notify = notify
@@ -110,6 +114,28 @@ class ProjectAnalysis:
                 connection, find_baseline(connection, session_id), chosen, after, limit))
 
         return await self._view(load)
+
+    async def groups(
+        self, session_id: str | None, chosen: port.FindingsFilter, by: str, parent: str, *,
+        offset: int, limit: int,
+    ) -> port.FindingGroups:
+        def load(connection: sqlite3.Connection, live: facts.LiveState) -> port.FindingGroups:
+            found = read_groups(connection, find_baseline(connection, session_id), chosen, by,
+                                parent, offset, limit)
+            return port.FindingGroups(facts.read_facts(connection, live), *found)
+
+        return await self._view(load)
+
+    async def snippet(self, query: SnippetQuery) -> Snippet:
+        """Lines around a finding, from the file as it is on disk now."""
+        path = query.path.removeprefix("./")
+
+        def load(connection: sqlite3.Connection, _: facts.LiveState) -> tuple[str, str] | None:
+            found = facts.find_record(connection, path)
+            return None if found is None else (found[0].digest, found[0].state.value)
+
+        record = await self._view(load)
+        return await asyncio.to_thread(read_snippet, self._root, path, query, record)
 
     async def runs(self) -> port.RunHistory:
         return await self._view(lambda connection, live: port.RunHistory(

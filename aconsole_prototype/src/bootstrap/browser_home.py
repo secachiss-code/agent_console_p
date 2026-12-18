@@ -93,7 +93,7 @@ class BrowserHome:
         self._terminals.register(router)
         ApprovalRpc(self._approvals).register(router)
         AnalysisRpc(self._projects).register(router)
-        FixRpc(self._projects).register(router)
+        FixRpc(self._projects, settings).register(router)
         ExtensionRpc(self._extensions, self._projects, settings).register(router)
         concepts = ConceptRpc(self._projects, settings)
         concepts.register(router)

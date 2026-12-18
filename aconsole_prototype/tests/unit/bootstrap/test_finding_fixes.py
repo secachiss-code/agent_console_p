@@ -66,8 +66,9 @@ async def _target(analysis: ProjectAnalysis, path: str, rule: str) -> FixTarget:
 
 
 async def _done(fixes: FindingFixes) -> list[FixItem]:
+    """Wait until nothing runs, waits, or waits for the project's check to confirm it."""
     async with asyncio.timeout(120):
-        while (queue := fixes.view(50)).state != "idle":
+        while (queue := fixes.view(50)).state != "idle" or fixes.pending_confirmations():
             await asyncio.sleep(0.05)
     return list(queue.items)
 
@@ -78,10 +79,20 @@ def test_safe_fix_of_the_extension_is_checked_and_applied(tmp_path: Path) -> Non
             _ = (rig.root / "app.py").write_text("import os\n\nx = 1\n", encoding="utf-8")
             analysis, fixes = await _ruff(rig)
             target = await _target(analysis, "app.py", "F401")
-            assert fixes.add((target,), "auto", "", "") == 1
+            batch_id, added, duplicates = fixes.add((target,), "auto", "", "", request_id="r1")
+            assert (added, duplicates) == (1, 0)
+            assert fixes.add((target,), "auto", "", "", request_id="r1") == (batch_id, 1, 0)
             (item,) = await _done(fixes)
-            assert (item.state, item.method, item.verified, item.files) == (
-                "applied", "auto", True, ("app.py",)), item
+            assert (item.state, item.method, item.verified, item.files, item.tried) == (
+                "applied", "auto", True, ("app.py",), ("safe",)), item
+            assert item.check is not None and item.check.confirmed == "yes"
+            assert (item.check.rule_before, item.check.rule_after) == (1, 0)
+            view = fixes.batch(batch_id, 0, 10)
+            assert (view.batch.total, view.processed, view.confirmed, view.state) == (
+                1, 1, 1, "done")
+            kinds = {event.kind for event in fixes.events_page(item.fix_id, "", 0, 100).items}
+            assert {"stage", "state"} <= kinds
+            assert view.tokens.coverage == "none"
             assert (rig.root / "app.py").read_text(encoding="utf-8") == "\nx = 1\n"
             assert "-import os" in fixes.history.text(item.fix_id, "diff")
             assert item.stage == "apply" and 0 < item.started_at_ms <= item.finished_at_ms
@@ -109,10 +120,15 @@ def test_model_fixes_in_a_fresh_session_on_a_copy_after_the_safe_fix_found_none(
             _ = rig.profile("claude", _CLAUDE)
             analysis, fixes = await _ruff(rig)
             target = await _target(analysis, "calc.py", "F841")
-            _ = fixes.add((target,), "smart", "claude", "haiku")
+            _ = fixes.add((target,), "smart", "claude", "haiku", apply="auto_single")
             (item,) = await _done(fixes)
-            assert (item.state, item.method, item.verified) == ("applied", "model", True), item
+            assert (item.state, item.method, item.verified, item.tried) == (
+                "applied", "smart", True, ("safe", "model")), item
             assert (item.tokens_in, item.tokens_out, item.tokens_cached) == (10, 5, 3)
+            assert item.usage == "cli" and item.prompt is not None
+            assert item.prompt.stable_bytes > 0 and item.prompt.tail_bytes > 0
+            log = fixes.events_page(item.fix_id, "", 0, 500).items
+            assert any(event.kind == "out" and '"result"' in event.text for event in log)
             fixed = "def run():\n    return 2\n"
             assert (rig.root / "calc.py").read_text(encoding="utf-8") == fixed
             folder, argv = msgspec.json.decode(seen.read_bytes(), type=tuple[str, list[str]])
@@ -129,8 +145,21 @@ def test_model_fixes_in_a_fresh_session_on_a_copy_after_the_safe_fix_found_none(
             review = (await _done(fixes))[0]
             assert (review.state, review.files) == ("review", ("calc.py", "notes.txt")), review
             assert (rig.root / "calc.py").read_text(encoding="utf-8") == source
-            assert (await fixes.apply(review.fix_id)).state == "applied"
+            assert (await fixes.apply(review.fix_id)).state == "applied_pending_check"
             assert (rig.root / "notes.txt").read_text(encoding="utf-8") == "why\n"
+            assert (await _done(fixes))[0].state == "applied"
+            # Deciding again gives the known result, not a second write.
+            assert (await fixes.apply(review.fix_id)).state == "applied"
+
+            # By default a model's change of one file waits to be looked at.
+            _ = (rig.root / "calc.py").write_text(source, encoding="utf-8")
+            _ = await _settled(analysis)
+            os.environ["FAKE_EDITS"] = '{"calc.py": "def run():\\n    return 2\\n"}'
+            _ = fixes.add((await _target(analysis, "calc.py", "F841"),), "model", "claude", "")
+            waiting = (await _done(fixes))[0]
+            assert waiting.state == "review", waiting
+            assert fixes.discard(waiting.fix_id).state == "discarded"
+            assert (rig.root / "calc.py").read_text(encoding="utf-8") == source
 
             # A model that changes nothing fails, and the project stays as it was.
             _ = (rig.root / "calc.py").write_text(source, encoding="utf-8")
@@ -140,7 +169,9 @@ def test_model_fixes_in_a_fresh_session_on_a_copy_after_the_safe_fix_found_none(
             failed = (await _done(fixes))[0]
             assert failed.state == "failed" and failed.reason, failed
             fixes.control("retry")
-            assert (await _done(fixes))[0].state == "failed"
+            again = (await _done(fixes))[0]
+            assert (again.fix_id, again.state, again.attempt) == (failed.fix_id, "failed", 2)
+            assert fixes.batch(again.batch_id, 0, 10).batch.total == 1
 
     asyncio.run(scenario())
 
