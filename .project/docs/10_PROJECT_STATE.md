@@ -42,10 +42,10 @@ ZIP с `extension.toml` в корне. Образцы — `aconsole_prototype/ex
 |---|---|
 | `id`, `title`, `publisher`, `version` (X.Y.Z), `description`, `languages` | Карточка |
 | `api = 1`, `platform` (`linux-x86_64`, `linux-aarch64`), `entry` | Совместимость и исполняемый файл |
-| `[[checks]]`: `id`, `title`, `kind` (`lint`, `security`, `profile`), `scope` (`file`, `project`), `trigger` (`on_change`, `manual`), `files`, `inputs`, `timeout_s` | Что и когда проверяется. `profile` запускается только вручную |
+| `[[checks]]`: `id`, `title`, `kind` (`lint`, `security`, `profile`), `scope` (`file`, `project`), `trigger` (`on_change`, `manual`), `files`, `inputs`, `timeout_s`, `fixes`, `environment` | Что и когда проверяется. `profile` запускается только вручную |
 | `[[checks.settings]]`: `name`, `title`, `type` (`string`, `integer`, `boolean`, `choice`), `default`, `choices`, `required` | Настройки для проекта |
 
-Протокол v1. На stdin приходит `{"protocol":1,"check","revision","root","paths","inputs","settings"}`. На stdout ожидается `{"protocol":1,"findings":[{"rule","severity","path","line","column","message"}]}` или `{"protocol":1,"profile":{"scenario","duration_ms","functions":[…]}}`. Код 0 означает «отчёт сформирован», в том числе с замечаниями. Другой код, тайм-аут, отчёт больше 8 МиБ или с чужим путём — сбой инструмента; его причина берётся из stderr.
+Протокол v1. На stdin приходит `{"protocol":1,"check","revision","root","paths","inputs","settings","mode","focus","rules"}` (`mode`: `check` или `fix`). На stdout ожидается `{"protocol":1,"findings":[{"rule","severity","path","line","column","message"}]}` или `{"protocol":1,"profile":{"scenario","duration_ms","functions":[…]}}`. Код 0 означает «отчёт сформирован», в том числе с замечаниями. Другой код, тайм-аут, отчёт больше 8 МиБ или с чужим путём — сбой инструмента; его причина берётся из stderr.
 
 Среда запуска: пакет в `/ext` и снимок в `/work` только для чтения, `/usr` системы только для чтения, свои `/tmp` и домашний каталог, без сети. Окружение пользователя, базы AConsole и другие проекты не видны. Если Bubblewrap или `/usr/bin/python3` недоступны, индекс продолжает работать, а страница расширений называет причину.
 
@@ -74,6 +74,26 @@ python scripts/extension_catalog.py renew KEYS OUT       # не реже раз�
 Проверить локально: `python -m http.server -d OUT 8799 --bind 127.0.0.1`, затем запустить демон с `ACONSOLE_CATALOG_URL=http://127.0.0.1:8799` и `ACONSOLE_CATALOG_ROOT=OUT/metadata/1.root.json`.
 
 Пакеты лежат в `<каталог settings.db>/extensions/`, имя — SHA-256. Установка атомарна: сбой оставляет прежнюю версию. Идущая проверка удерживает свой пакет до конца. Удаление останавливает задачи, выключает проверки и сохраняет историю.
+
+## Исправление замечаний
+
+«Индекс → Диагностика» даёт у каждого замечания «Автоисправление» (если проверка объявила `fixes = true`) и «Исправить моделью», а над списком — выбор CLI и модели, «Объём» («Только ошибки» по умолчанию или «Как в фильтре») и «Исправить выбранные». Фильтры списка: важность, расширение, правило, файл или папка. Выбор CLI и модели хранится в `localStorage` (`aconsole.fix.profile`, `aconsole.fix.model`).
+
+Одна очередь на проект, исправления идут по одному (`bootstrap/finding_fixes.py`, `fix_worker.py`):
+
+1. Дождаться, пока индекс увидит файлы и проверки отработают; найти замечание среди текущих (правило, путь, текст; строка может сдвинуться). Нет — `skipped`.
+2. `auto` и `smart`: безопасное исправление самого расширения — запуск в песочнице с `mode: fix` и `rules`, ответ — новые тексты файлов (`files`). Токены не тратятся.
+3. `model` и `smart` без безопасного исправления: копия проиндексированных файлов во временном каталоге и новая CLI-сессия без терминала (`infrastructure/agents/headless_fix.py`): Claude Code `-p --output-format json --permission-mode acceptEdits` без Bash и сети, Codex `exec --json --sandbox workspace-write`, OpenCode `run --format json` с запретом shell. Задача — замечание, фрагмент кода, символ и связи файла из индекса.
+4. Анализатор повторно проверяет копию (`mode: check`, для проверки проекта — `focus` на изменённые файлы). Успех — правило замечания встречается в файле реже, а других ошибок не прибавилось.
+5. Изменение одного файла применяется само, только если файл проекта всё ещё имеет байты, с которых сделана копия (`fix_patch.py`); иначе — `failed`. Несколько файлов, новые или удалённые — `review` с «Применить» и «Отклонить».
+
+Состояния: `queued`, `running`, `applied`, `review`, `failed`, `skipped`, `cancelled`, `discarded`. «Пауза» ждёт конца текущего, «Остановить» прерывает текущее и снимает очередь, «Повторить неудачные» ставит `failed` и `cancelled` снова. История — фильтр «Исправления»: способ, CLI и модель, токены и стоимость, diff и последние слова модели. Она лежит в `data/projects/<id>/fixes/` (`history.jsonl`, `<id>.diff`, `<id>.patch`, `<id>.answer`) и не попадает в список сессий. RPC: `fix.start`, `fix.queue`, `fix.detail`, `fix.apply`, `fix.discard`.
+
+Пределы: повторно запускается только проверка самого замечания; CLI запускаются без песочницы AConsole, но в копии проекта; модели берутся из ввода (подсказки — только для Claude).
+
+### Окружение Pyright и пакеты из сборки
+
+Проверка с `environment = "python"` получает `site-packages` из `.venv` или `venv` проекта по пути `/env`, только для чтения. Pyright 1.1.0 добавляет `/env` в `extraPaths` своей копии настроек проекта (пути переписаны относительно неё) и разрешает сторонние импорты. Ruff 1.1.0 считает ошибками только `F\d+` и `E9`, не помечает `assert` (S101) в `tests/`, `test_*.py`, `*_test.py`, `conftest.py` и умеет `mode: fix`. При старте демона пакеты из сборки обновляют установленные более старые версии сами; включённые проверки и настройки сохраняются.
 
 ## Хранение
 
