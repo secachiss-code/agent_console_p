@@ -1,4 +1,6 @@
 import { Terminal } from "@xterm/xterm";
+import { resolveMode, uiPrefs, watchUiPrefs } from "../store/ui_prefs";
+import { terminalTheme } from "../ui/skins";
 
 const OUTPUT_FRAME_KIND = 0x01;
 const HEADER_BYTES = 17;
@@ -68,22 +70,18 @@ export function parseUuid(value: string): Uint8Array | null {
 
 export class TerminalView {
   private readonly terminal: Terminal;
+  private readonly stopPrefs: () => void;
 
   constructor(parent: HTMLElement) {
     this.terminal = new Terminal({
       cursorBlink: true,
       fontFamily: "IBM Plex Mono, ui-monospace, monospace",
-      // The dense surface of the Liquid Glass theme (--solid) and its palette.
-      theme: {
-        background: "#0d131c", foreground: "#e6edf5", cursor: "#7cb9ff", cursorAccent: "#0d131c",
-        selectionBackground: "rgba(124, 185, 255, 0.32)",
-        black: "#1b2533", red: "#ff6b6b", green: "#4fce8f", yellow: "#f0b429",
-        blue: "#7cb9ff", magenta: "#c49bff", cyan: "#5fd4e0", white: "#d5dee9",
-        brightBlack: "#5b6b80", brightRed: "#ff8a8a", brightGreen: "#7fe0ad", brightYellow: "#ffd166",
-        brightBlue: "#a8d1ff", brightMagenta: "#dbbfff", brightCyan: "#8fe6ef", brightWhite: "#f1f5f9",
-      },
+      theme: terminalTheme(uiPrefs().theme, resolveMode(uiPrefs().mode)),
     });
     this.terminal.open(parent);
+    this.stopPrefs = watchUiPrefs((prefs) => {
+      this.terminal.options.theme = terminalTheme(prefs.theme, resolveMode(prefs.mode));
+    });
   }
 
   write(data: string | Uint8Array): void {
@@ -100,7 +98,7 @@ export class TerminalView {
 
   reset(): void { this.terminal.reset(); }
 
-  dispose(): void { this.terminal.dispose(); }
+  dispose(): void { this.stopPrefs(); this.terminal.dispose(); }
 
   handleOutput(frame: ArrayBuffer, activePtyId: string): boolean {
     return handleOutput(frame, activePtyId, this.terminal);

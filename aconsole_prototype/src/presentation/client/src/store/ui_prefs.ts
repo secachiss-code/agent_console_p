@@ -3,16 +3,25 @@ export type UiLayout = "cards" | "panels";
 export type UiDensity = "normal" | "compact";
 export type UiGlass = "full" | "reduced";
 export type UiMotion = "system" | "reduced";
+/** The colour skin: «Графит» (black console, graphite column) or the blue glass of 0.2.29. */
+export type UiTheme = "graphite" | "glass" | "emerald" | "amethyst" | "steel";
+/** Light or dark; «system» follows prefers-color-scheme. */
+export type UiModeChoice = "dark" | "light" | "system";
+export type UiMode = "dark" | "light";
+
+export const UI_THEMES: readonly UiTheme[] = ["graphite", "glass", "emerald", "amethyst", "steel"];
 
 export interface UiPrefs {
   readonly layout: UiLayout;
   readonly density: UiDensity;
   readonly glass: UiGlass;
   readonly motion: UiMotion;
+  readonly theme: UiTheme;
+  readonly mode: UiModeChoice;
 }
 
 export const DEFAULT_UI_PREFS: UiPrefs = {
-  layout: "cards", density: "normal", glass: "full", motion: "system",
+  layout: "cards", density: "normal", glass: "full", motion: "system", theme: "graphite", mode: "dark",
 };
 
 export const UI_PREFS_KEY = "aconsole.ui";
@@ -43,6 +52,8 @@ export function parseUiPrefs(raw: unknown, legacySkin: string | null = null): Ui
     density: pick(record["density"], ["normal", "compact"], DEFAULT_UI_PREFS.density),
     glass: pick(record["glass"], ["full", "reduced"], DEFAULT_UI_PREFS.glass),
     motion: pick(record["motion"], ["system", "reduced"], DEFAULT_UI_PREFS.motion),
+    theme: pick(record["theme"], UI_THEMES, DEFAULT_UI_PREFS.theme),
+    mode: pick(record["mode"], ["dark", "light", "system"], DEFAULT_UI_PREFS.mode),
   };
 }
 
@@ -88,6 +99,10 @@ export function watchUiPrefs(listener: (prefs: UiPrefs) => void): () => void {
       current = null;
       emit(uiPrefs());
     });
+    // «Тема: как в системе» follows the system while the page is open.
+    systemLight()?.addEventListener("change", () => {
+      if (uiPrefs().mode === "system") emit(uiPrefs());
+    });
   }
   listener(uiPrefs());
   return () => { listeners.delete(listener); };
@@ -99,6 +114,19 @@ export function applyUiPrefs(root: HTMLElement, prefs: UiPrefs): void {
   root.dataset.density = prefs.density;
   root.dataset.glass = prefs.glass;
   root.dataset.motion = prefs.motion;
+  root.dataset.theme = prefs.theme;
+  root.dataset.mode = resolveMode(prefs.mode);
+}
+
+function systemLight(): MediaQueryList | null {
+  return typeof window === "undefined" || typeof window.matchMedia !== "function"
+    ? null : window.matchMedia("(prefers-color-scheme: light)");
+}
+
+/** The mode the page shows now: «system» becomes light or dark. */
+export function resolveMode(choice: UiModeChoice): UiMode {
+  if (choice !== "system") return choice;
+  return systemLight()?.matches === true ? "light" : "dark";
 }
 
 function emit(prefs: UiPrefs): void {

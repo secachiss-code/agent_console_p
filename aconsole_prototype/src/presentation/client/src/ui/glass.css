@@ -13,10 +13,14 @@
   --c-text: #f1f5f9;
   --c-text-2: #a5b4c7;
   --c-accent: #7cb9ff;
+  --c-accent-2: #3d6bb8;
   --c-ok: #4fce8f;
   --c-warn: #f0b429;
   --c-error: #ff6b6b;
   --c-glass-border: rgb(255 255 255 / 12%);
+  /* The neutral tint of hovers and wells: white on dark, ink on light. */
+  --c-ink: #ffffff;
+  --c-on-accent: #08101c;
 
   /* The names every view already uses. */
   --bg: var(--c-base);
@@ -36,6 +40,9 @@
   --glass-3: rgb(28 39 53 / 86%);
   --glass-4: rgb(21 29 41 / 90%);
   --solid: #0d131c;
+  /* Skin slots: the left column and the console surface. */
+  --sidebar-bg: var(--glass-1);
+  --console-bg: var(--solid);
   --blur-1: 20px;
   --blur-2: 14px;
   --blur-3: 24px;
@@ -120,8 +127,8 @@
 
 body {
   background:
-    radial-gradient(1200px 700px at 12% -10%, rgb(124 185 255 / 9%), transparent 60%),
-    radial-gradient(900px 600px at 100% 110%, rgb(79 206 143 / 5%), transparent 60%),
+    radial-gradient(1200px 700px at 12% -10%, color-mix(in srgb, var(--c-accent) 9%, transparent), transparent 60%),
+    radial-gradient(900px 600px at 100% 110%, color-mix(in srgb, var(--c-ok) 5%, transparent), transparent 60%),
     var(--c-base);
   background-attachment: fixed;
   color: var(--c-text);
@@ -130,7 +137,7 @@ body {
 
 code, pre, kbd, samp, .xterm { font-family: var(--mono); }
 
-::selection { background: rgb(124 185 255 / 32%); }
+::selection { background: color-mix(in srgb, var(--c-accent) 32%, transparent); }
 
 /* ---- glass surfaces ------------------------------------------------------ */
 
@@ -166,14 +173,14 @@ code, pre, kbd, samp, .xterm { font-family: var(--mono); }
   padding: 0 var(--s-3);
   border: 1px solid var(--c-glass-border);
   border-radius: var(--r-ctl);
-  background: rgb(11 16 25 / 60%);
+  background: color-mix(in srgb, var(--c-base) 60%, transparent);
   color: var(--c-text);
   transition: border-color var(--t-hover) var(--ease), box-shadow var(--t-hover) var(--ease);
 }
 :where(textarea) { padding: var(--s-2) var(--s-3); line-height: 1.5; }
 /* xterm's hidden input keeps its own geometry. */
 .xterm .xterm-helper-textarea { min-height: 0; padding: 0; border: 0; }
-:where(input, select, textarea):hover:not(:disabled) { border-color: rgb(255 255 255 / 22%); }
+:where(input, select, textarea):hover:not(:disabled) { border-color: color-mix(in srgb, var(--c-ink) 22%, transparent); }
 :where(input, select, textarea):focus-visible { border-color: var(--c-accent); }
 :where(input, select, textarea)[aria-invalid="true"] { border-color: var(--c-error); }
 :where(input[type="checkbox"], input[type="radio"]) { accent-color: var(--c-accent); width: 1rem; height: 1rem; }
@@ -207,8 +214,8 @@ code, pre, kbd, samp, .xterm { font-family: var(--mono); }
   width: 44px;
   height: 24px;
   border-radius: var(--r-pill);
-  background: rgb(255 255 255 / 8%);
-  box-shadow: inset 0 1px 2px rgb(0 0 0 / 40%), inset 0 0 0 1px rgb(255 255 255 / 6%);
+  background: color-mix(in srgb, var(--c-ink) 8%, transparent);
+  box-shadow: inset 0 1px 2px rgb(0 0 0 / 40%), inset 0 0 0 1px color-mix(in srgb, var(--c-ink) 6%, transparent);
   transition: background-color var(--t-toggle) var(--ease), box-shadow var(--t-toggle) var(--ease);
 }
 .glass-switch-thumb {
@@ -225,19 +232,19 @@ code, pre, kbd, samp, .xterm { font-family: var(--mono); }
 .glass-switch[aria-checked="true"] .glass-switch-thumb { transform: translateX(20px); }
 .glass-switch[aria-checked="true"] .glass-switch-track {
   background: color-mix(in srgb, var(--c-ok) 55%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c-ok) 70%, transparent), 0 0 14px rgb(79 206 143 / 30%);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c-ok) 70%, transparent), 0 0 14px color-mix(in srgb, var(--c-ok) 30%, transparent);
 }
 .glass-switch[aria-checked="true"] { color: var(--c-text); }
 .glass-switch[data-state="waiting"] .glass-switch-track {
   background: color-mix(in srgb, var(--c-accent) 55%, transparent);
-  box-shadow: inset 0 0 0 1px var(--c-accent), 0 0 16px rgb(124 185 255 / 40%);
+  box-shadow: inset 0 0 0 1px var(--c-accent), 0 0 16px color-mix(in srgb, var(--c-accent) 40%, transparent);
 }
 .glass-switch[data-state="busy"] .glass-switch-track { animation: glass-pulse 1.8s ease-in-out infinite; }
 .glass-switch:is([data-state="starting"], [data-state="stopping"]) .glass-switch-thumb::after {
   content: "";
   position: absolute;
   inset: 3px;
-  border: 2px solid rgb(11 16 25 / 55%);
+  border: 2px solid color-mix(in srgb, var(--c-base) 55%, transparent);
   border-top-color: transparent;
   border-radius: 50%;
   animation: glass-spin 0.8s linear infinite;
@@ -250,8 +257,8 @@ code, pre, kbd, samp, .xterm { font-family: var(--mono); }
 .glass-switch[data-state="offline"] .glass-switch-thumb { background: var(--c-text-2); }
 
 @keyframes glass-pulse {
-  0%, 100% { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c-ok) 70%, transparent), 0 0 6px rgb(79 206 143 / 20%); }
-  50% { box-shadow: inset 0 0 0 1px var(--c-ok), 0 0 18px rgb(79 206 143 / 55%); }
+  0%, 100% { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c-ok) 70%, transparent), 0 0 6px color-mix(in srgb, var(--c-ok) 20%, transparent); }
+  50% { box-shadow: inset 0 0 0 1px var(--c-ok), 0 0 18px color-mix(in srgb, var(--c-ok) 55%, transparent); }
 }
 @keyframes glass-spin { to { transform: rotate(360deg); } }
 
@@ -267,7 +274,7 @@ code, pre, kbd, samp, .xterm { font-family: var(--mono); }
   padding: 3px;
   border: 1px solid var(--c-glass-border);
   border-radius: var(--r-pill);
-  background: rgb(11 16 25 / 45%);
+  background: color-mix(in srgb, var(--c-base) 45%, transparent);
   box-shadow: inset 0 1px 2px rgb(0 0 0 / 35%);
 }
 .segmented-thumb {
@@ -276,8 +283,8 @@ code, pre, kbd, samp, .xterm { font-family: var(--mono); }
   left: 0;
   z-index: -1;
   border-radius: var(--r-pill);
-  background: linear-gradient(180deg, rgb(124 185 255 / 30%), rgb(124 185 255 / 16%));
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 18%), inset 0 0 0 1px rgb(124 185 255 / 45%), 0 4px 14px rgb(0 0 0 / 30%);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--c-accent) 30%, transparent), color-mix(in srgb, var(--c-accent) 16%, transparent));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 18%), inset 0 0 0 1px color-mix(in srgb, var(--c-accent) 45%, transparent), 0 4px 14px rgb(0 0 0 / 30%);
   pointer-events: none;
   transition: transform var(--t-toggle) var(--ease), width var(--t-toggle) var(--ease), height var(--t-toggle) var(--ease),
     opacity var(--t-hover) var(--ease);
@@ -300,7 +307,7 @@ code, pre, kbd, samp, .xterm { font-family: var(--mono); }
 /* ---- Status Indicator ---------------------------------------------------- */
 
 .status-dot, .client-connection::before {
-  box-shadow: 0 0 0 3px rgb(255 255 255 / 4%);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--c-ink) 4%, transparent);
 }
 
 /* ---- Glass Dialog -------------------------------------------------------- */
@@ -360,7 +367,7 @@ dialog[open]:is(.glass-dialog, .settings-dialog, .session-dialog, .workbench-con
   font-size: 0.78rem;
   cursor: pointer;
 }
-.settings-link:hover { background: rgb(124 185 255 / 10%); }
+.settings-link:hover { background: color-mix(in srgb, var(--c-accent) 10%, transparent); }
 
 /* ---- pictogram buttons --------------------------------------------------- */
 
@@ -378,8 +385,8 @@ dialog[open]:is(.glass-dialog, .settings-dialog, .session-dialog, .workbench-con
   color: var(--c-text-2);
   cursor: pointer;
 }
-.icon-button:hover { background: rgb(255 255 255 / 7%); color: var(--c-text); }
-.icon-button[aria-pressed="true"] { background: rgb(124 185 255 / 16%); color: var(--c-accent); }
+.icon-button:hover { background: color-mix(in srgb, var(--c-ink) 7%, transparent); color: var(--c-text); }
+.icon-button[aria-pressed="true"] { background: color-mix(in srgb, var(--c-accent) 16%, transparent); color: var(--c-accent); }
 .icon-button[hidden] { display: none; }
 @media (pointer: coarse) { .icon-button { width: var(--hit); height: var(--hit); } }
 
@@ -394,7 +401,7 @@ dialog[open]:is(.glass-dialog, .settings-dialog, .session-dialog, .workbench-con
 /* ---- the layouts: one glass level per area, never a card inside a card --- */
 
 .client-sidebar {
-  background: var(--glass-1);
+  background: var(--sidebar-bg);
   border-right: 1px solid var(--c-glass-border);
   backdrop-filter: blur(var(--blur-1)) saturate(var(--glass-sat));
   -webkit-backdrop-filter: blur(var(--blur-1)) saturate(var(--glass-sat));
@@ -406,9 +413,9 @@ dialog[open]:is(.glass-dialog, .settings-dialog, .session-dialog, .workbench-con
   width: 14px;
   height: 14px;
   border-radius: 5px;
-  background: linear-gradient(135deg, var(--c-accent), #3d6bb8);
+  background: linear-gradient(135deg, var(--c-accent), var(--c-accent-2));
 }
-.shell-panels { background: var(--solid); border-color: var(--c-glass-border); }
+.shell-panels { background: var(--console-bg); border-color: var(--c-glass-border); }
 
 .client[data-skin="cards"] { gap: var(--s-3); padding: var(--s-3); }
 .client[data-skin="cards"] .client-sidebar {
@@ -421,7 +428,7 @@ dialog[open]:is(.glass-dialog, .settings-dialog, .session-dialog, .workbench-con
 .client[data-skin="cards"] :is(.client-sidebar-content, .sidebar-workspace, .client-sidebar-limits) {
   border: 1px solid var(--c-glass-border);
   border-radius: var(--r-big);
-  background: var(--glass-1);
+  background: var(--sidebar-bg);
   box-shadow: var(--glass-shine), var(--shadow-1);
   backdrop-filter: blur(var(--blur-1)) saturate(var(--glass-sat));
   -webkit-backdrop-filter: blur(var(--blur-1)) saturate(var(--glass-sat));
@@ -433,16 +440,16 @@ dialog[open]:is(.glass-dialog, .settings-dialog, .session-dialog, .workbench-con
   box-shadow: var(--glass-shine), var(--shadow-2);
 }
 .client[data-skin="cards"] .approval-panel { border-radius: var(--r-big); }
-.client[data-skin="panels"] .shell-panels { background: var(--solid); }
+.client[data-skin="panels"] .shell-panels { background: var(--console-bg); }
 
 /* ==== projects: plain rows, pictograms ==================================== */
 
 .project-row { align-items: center; gap: 2px; }
 .project-switch { min-height: var(--hit); border-radius: var(--r-ctl); }
-.project-switch:hover:not(:disabled) { background: rgb(255 255 255 / 5%); }
-.project-icon { border-radius: 6px; background: linear-gradient(135deg, var(--c-accent), #3d6bb8); }
+.project-switch:hover:not(:disabled) { background: color-mix(in srgb, var(--c-ink) 5%, transparent); }
+.project-icon { border-radius: 6px; background: linear-gradient(135deg, var(--c-accent), var(--c-accent-2)); }
 .project-other { border-radius: var(--r-ctl); }
-.project-other:hover { background: rgb(255 255 255 / 4%); }
+.project-other:hover { background: color-mix(in srgb, var(--c-ink) 4%, transparent); }
 .project-close { opacity: 0; }
 .project-row:hover .project-close, .project-close:focus-visible { opacity: 1; }
 .project-close:hover { color: var(--c-error); background: color-mix(in srgb, var(--c-error) 14%, transparent); }
@@ -473,10 +480,10 @@ dialog[open]:is(.glass-dialog, .settings-dialog, .session-dialog, .workbench-con
 /* ==== sessions: rows on the sidebar glass ================================= */
 
 .client-session { border-radius: var(--r-ctl); transition: background-color var(--t-hover) var(--ease); }
-.client-session:hover { background: rgb(255 255 255 / 4%); }
+.client-session:hover { background: color-mix(in srgb, var(--c-ink) 4%, transparent); }
 .client-session-button { min-height: var(--hit); border-radius: var(--r-ctl); }
 .client-session-button:hover { background: transparent; }
-.client-session[data-active="true"] { background: rgb(124 185 255 / 12%); }
+.client-session[data-active="true"] { background: color-mix(in srgb, var(--c-accent) 12%, transparent); }
 .client-session[data-active="true"] .client-session-button { background: transparent; }
 .client-session[data-waiting="true"] { background: color-mix(in srgb, var(--c-warn) 10%, transparent); }
 .client-session[data-status="archived"] { opacity: 0.75; }
@@ -524,9 +531,9 @@ dialog[open]:is(.glass-dialog, .settings-dialog, .session-dialog, .workbench-con
 .shell-nav-group > .segmented-thumb { border-radius: var(--r-ctl); }
 .shell-nav-label { padding: 2px var(--s-1); }
 .shell-tab { min-height: 30px; border: 0; border-radius: var(--r-ctl); background: transparent; }
-.shell-tab:hover, .shell-tab:focus-visible { background: rgb(255 255 255 / 4%); }
+.shell-tab:hover, .shell-tab:focus-visible { background: color-mix(in srgb, var(--c-ink) 4%, transparent); }
 .shell-tab[aria-pressed="true"] { border: 0; background: transparent; font-weight: 600; }
-.shell-nav-group:not(:has(.segmented-thumb)) .shell-tab[aria-pressed="true"] { background: rgb(124 185 255 / 18%); }
+.shell-nav-group:not(:has(.segmented-thumb)) .shell-tab[aria-pressed="true"] { background: color-mix(in srgb, var(--c-accent) 18%, transparent); }
 
 .shell-panel:not([hidden]) { animation: panel-in var(--t-expand) var(--ease); }
 @keyframes panel-in { from { opacity: 0; } to { opacity: 1; } }
@@ -550,9 +557,9 @@ dialog[open]:is(.glass-dialog, .settings-dialog, .session-dialog, .workbench-con
   border-radius: 50%;
   color: var(--c-text-2);
 }
-.settings-close:hover { background: rgb(255 255 255 / 8%); color: var(--c-text); }
+.settings-close:hover { background: color-mix(in srgb, var(--c-ink) 8%, transparent); color: var(--c-text); }
 .settings-frame { grid-template-columns: 13rem 1fr; min-height: 26rem; }
-.settings-nav { gap: 2px; padding: var(--s-3); border-right: 1px solid var(--c-glass-border); background: rgb(11 16 25 / 25%); }
+.settings-nav { gap: 2px; padding: var(--s-3); border-right: 1px solid var(--c-glass-border); background: color-mix(in srgb, var(--c-base) 25%, transparent); }
 .settings-nav-item {
   min-height: var(--hit);
   padding: 0 var(--s-3);
@@ -563,10 +570,10 @@ dialog[open]:is(.glass-dialog, .settings-dialog, .session-dialog, .workbench-con
   text-align: left;
   cursor: pointer;
 }
-.settings-nav-item:hover { background: rgb(255 255 255 / 5%); color: var(--c-text); }
+.settings-nav-item:hover { background: color-mix(in srgb, var(--c-ink) 5%, transparent); color: var(--c-text); }
 .settings-nav-item[aria-current="true"] {
-  background: linear-gradient(180deg, rgb(124 185 255 / 22%), rgb(124 185 255 / 10%));
-  box-shadow: inset 0 0 0 1px rgb(124 185 255 / 35%), inset 0 1px 0 rgb(255 255 255 / 10%);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--c-accent) 22%, transparent), color-mix(in srgb, var(--c-accent) 10%, transparent));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c-accent) 35%, transparent), inset 0 1px 0 rgb(255 255 255 / 10%);
   color: var(--c-text);
   font-weight: 600;
 }
@@ -603,9 +610,9 @@ dialog[open]:is(.glass-dialog, .settings-dialog, .session-dialog, .workbench-con
   padding: 0 var(--s-4);
   border: 0;
   border-radius: var(--r-pill);
-  background: linear-gradient(180deg, #8ec3ff, #5f9fe8);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 45%), 0 4px 14px rgb(124 185 255 / 25%);
-  color: #08101c;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--c-accent) 78%, white), var(--c-accent));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 45%), 0 4px 14px color-mix(in srgb, var(--c-accent) 25%, transparent);
+  color: var(--c-on-accent);
   font-weight: 650;
   cursor: pointer;
 }
@@ -634,7 +641,7 @@ dialog[open]:is(.glass-dialog, .settings-dialog, .session-dialog, .workbench-con
   cursor: pointer;
 }
 .settings-rules { border-radius: var(--r-card); overflow: hidden; }
-.settings-rules th { color: var(--c-text-2); font-weight: 500; background: rgb(11 16 25 / 35%); }
+.settings-rules th { color: var(--c-text-2); font-weight: 500; background: color-mix(in srgb, var(--c-base) 35%, transparent); }
 .settings-add-rule button, .settings-rule-delete {
   min-height: 28px;
   padding: 0 var(--s-3);
@@ -688,33 +695,33 @@ dialog[open]:is(.glass-dialog, .settings-dialog, .session-dialog, .workbench-con
 /* ==== work panels ======================================================== */
 
 /* Terminal: a dense surface in a glass frame. */
-.session-terminal { background: var(--solid); padding: var(--s-2) 0 var(--s-2) var(--s-3); }
-.shell-panel[data-panel="terminal"] { background: var(--solid); }
+.session-terminal { background: var(--console-bg); padding: var(--s-2) 0 var(--s-2) var(--s-3); }
+.shell-panel[data-panel="terminal"] { background: var(--console-bg); }
 
 /* Every panel's toolbars and buttons wear the same capsules. */
-.workspace-toolbar { gap: var(--s-3); padding: var(--s-3) var(--s-4); border-bottom: 1px solid var(--c-glass-border); background: rgb(21 29 41 / 55%); }
+.workspace-toolbar { gap: var(--s-3); padding: var(--s-3) var(--s-4); border-bottom: 1px solid var(--c-glass-border); background: color-mix(in srgb, var(--c-surface) 55%, transparent); }
 :is(.index-tabs, .extension-actions, .diagnostics, .usage-steps, .web-panel, .concept-work, .plan-view, .diff-view, .approval-panel-actions, .settings-add-rule) button:not(.segmented-item, .glass-switch) {
   min-height: 30px;
   padding: 0 var(--s-3);
   border: 1px solid var(--c-glass-border);
   border-radius: var(--r-pill);
-  background: rgb(255 255 255 / 3%);
+  background: color-mix(in srgb, var(--c-ink) 3%, transparent);
   color: var(--c-text);
   cursor: pointer;
 }
 :is(.index-tabs, .extension-actions, .diagnostics, .usage-steps, .web-panel, .concept-work, .plan-view, .diff-view) button:hover:not(:disabled) {
-  background: rgb(255 255 255 / 7%);
-  border-color: rgb(255 255 255 / 22%);
+  background: color-mix(in srgb, var(--c-ink) 7%, transparent);
+  border-color: color-mix(in srgb, var(--c-ink) 22%, transparent);
 }
 :is(.index-tabs, .usage-steps) button[aria-pressed="true"], .web-list li button[aria-pressed="true"] {
-  border-color: rgb(124 185 255 / 55%);
-  background: rgb(124 185 255 / 16%);
+  border-color: color-mix(in srgb, var(--c-accent) 55%, transparent);
+  background: color-mix(in srgb, var(--c-accent) 16%, transparent);
   color: var(--c-text);
 }
 :is(.web-panel, .concept-work) .web-primary {
   border: 0;
-  background: linear-gradient(180deg, #8ec3ff, #5f9fe8);
-  color: #08101c;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--c-accent) 78%, white), var(--c-accent));
+  color: var(--c-on-accent);
   font-weight: 650;
 }
 
@@ -733,23 +740,23 @@ dialog[open]:is(.glass-dialog, .settings-dialog, .session-dialog, .workbench-con
 .usage-track, .agent-limit-bar {
   overflow: hidden;
   border-radius: var(--r-pill);
-  background: rgb(255 255 255 / 7%);
+  background: color-mix(in srgb, var(--c-ink) 7%, transparent);
   box-shadow: inset 0 1px 2px rgb(0 0 0 / 35%);
 }
 .agent-limit-bar > span, .usage-track span { border-radius: var(--r-pill); box-shadow: inset 0 1px 0 rgb(255 255 255 / 35%); }
 
 /* Web dialogs: messages in glass bubbles. */
 .web-message[data-role="question"] {
-  border: 1px solid rgb(124 185 255 / 30%);
+  border: 1px solid color-mix(in srgb, var(--c-accent) 30%, transparent);
   border-radius: var(--r-card) var(--r-card) 4px var(--r-card);
-  background: rgb(124 185 255 / 12%);
+  background: color-mix(in srgb, var(--c-accent) 12%, transparent);
 }
 .web-note { background: transparent; }
 .web-chat { padding-right: var(--s-2); }
 
 /* Diff: clearer added and removed lines. */
-.concept-diff span[data-kind="gone"], .diff-view :is(.diff-del, [data-kind="del"]) { background: rgb(255 107 107 / 12%); color: #ffb3b3; }
-.concept-diff span[data-kind="new"], .diff-view :is(.diff-add, [data-kind="add"]) { background: rgb(79 206 143 / 12%); color: #a7f0c9; }
+.concept-diff span[data-kind="gone"], .diff-view :is(.diff-del, [data-kind="del"]) { background: color-mix(in srgb, var(--c-error) 12%, transparent); color: color-mix(in srgb, var(--c-error) 55%, var(--c-text)); }
+.concept-diff span[data-kind="new"], .diff-view :is(.diff-add, [data-kind="add"]) { background: color-mix(in srgb, var(--c-ok) 12%, transparent); color: color-mix(in srgb, var(--c-ok) 55%, var(--c-text)); }
 .concept-conflict:not(:empty) { border-color: var(--c-warn); border-radius: var(--r-ctl); }
 
 /* Tables on dense surfaces. */
@@ -760,7 +767,7 @@ dialog[open]:is(.glass-dialog, .settings-dialog, .session-dialog, .workbench-con
   border: 1px solid color-mix(in srgb, var(--c-warn) 55%, transparent);
   border-radius: var(--r-big);
   background: var(--glass-3);
-  box-shadow: var(--glass-shine), var(--shadow-2), 0 0 0 4px rgb(240 180 41 / 6%);
+  box-shadow: var(--glass-shine), var(--shadow-2), 0 0 0 4px color-mix(in srgb, var(--c-warn) 6%, transparent);
   backdrop-filter: blur(var(--blur-3)) saturate(var(--glass-sat));
   -webkit-backdrop-filter: blur(var(--blur-3)) saturate(var(--glass-sat));
   animation: card-open var(--t-expand) var(--ease);
