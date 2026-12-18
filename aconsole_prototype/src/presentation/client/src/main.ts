@@ -92,6 +92,8 @@ export interface ClientBootstrap {
   readonly onPlace?: (place: Place) => void;
   /** Hears how many permission requests wait for a person. */
   readonly onWaiting?: (count: number) => void;
+  /** The open projects of the window, for the project choice in Settings. */
+  readonly projects?: () => readonly { id: string; label: string }[];
   readonly [key: string]: unknown;
 }
 
@@ -259,15 +261,15 @@ export class ClientApplication {
           this.storeValue.list(this.projectId).find((session) => session.sessionId === id)?.title,
         (id) => { this.openWorkspace(this.projectId, id); })
       : null;
-    // The gear lives in the window's top bar; it reaches this menu with the event below.
     this.settingsMenu = live ? new SettingsMenu(
-      null, root, this.clientValue, projectNameOf(bootstrap.projectRoot ?? ""),
+      this.view.headActions, root, this.clientValue, projectNameOf(bootstrap.projectRoot ?? ""),
       () => this.shellValue.activeWorkspace?.sessionId
         ?? this.storeValue.list(this.projectId)[0]?.sessionId, this.projectId, {
         profiles: () => bootstrap.profiles ?? [],
         detected: () => bootstrap.agents ?? [],
         addProfile: () => { this.addProfile?.(); },
         limits: (host) => { this.agentLimits?.mountSettings(host); },
+        projects: bootstrap.projects,
       }) : null;
     root.addEventListener("aconsole:settings", (event) => {
       const detail: unknown = event instanceof CustomEvent ? event.detail : undefined;
@@ -581,7 +583,6 @@ export class ClientApplication {
     if (terminal instanceof SessionTerminalView && open !== undefined) {
       terminal.setActivity(this.running.get(open)?.busy === true, (this.approvals?.waiting(open) ?? 0) > 0);
     }
-    this.view.showCounts(rows.filter((row) => row.status !== "archived").length, this.running.size);
   }
 
   /** Re-bind the terminal after archive/restore so it shows the new state. */
@@ -672,8 +673,6 @@ class ClientView {
   private readonly container: HTMLElement;
 
   private readonly stopPrefs: () => void;
-
-  private readonly projectStats: HTMLElement;
 
   private readonly projectSwitch: HTMLButtonElement;
 
@@ -786,9 +785,6 @@ class ClientView {
     this.addButton.hidden = true;
     this.addButton.addEventListener("click", () => { this.openDialogHandler?.(); });
     row.append(this.projectSwitch, this.projectCount, this.addButton);
-    this.projectStats = this.createElement("div");
-    this.projectStats.className = "project-stats";
-    this.projectStats.hidden = true;
 
     this.list = this.createElement("ul");
     this.list.className = "client-session-list";
@@ -810,7 +806,7 @@ class ClientView {
     this.archivedList.className = "client-session-list";
     this.archivedList.dataset.role = "archived-list";
     this.archivedBox.append(archivedHead, this.archivedList);
-    project.append(row, this.projectStats, this.list, this.archivedBox);
+    project.append(row, this.list, this.archivedBox);
     this.projectSlots = { section: project, row, pick: this.projectSwitch };
 
     this.workspaceHost = this.createElement("section");
@@ -863,27 +859,6 @@ class ClientView {
     this.projectPath.textContent = `\u200e${cut <= 0 ? "/" : trimmed.slice(0, cut)}\u200e`;
     this.projectPath.hidden = false;
     this.projectSwitch.title = `${projectRoot} — список проектов`;
-  }
-
-  /** «Сессий N · Агентов N» under the project name; agents come from the server's list of running CLIs. */
-  showCounts(sessions: number, agents: number): void {
-    const stat = (label: string, value: number, kind: string): HTMLElement => {
-      const item = this.createElement("span");
-      item.className = "project-stat";
-      item.dataset.kind = kind;
-      const name = this.createElement("span");
-      name.textContent = label;
-      const number = this.createElement("strong");
-      number.textContent = String(value);
-      item.append(name, number);
-      return item;
-    };
-    const key = `${sessions}:${agents}`;
-    if (this.projectStats.dataset.key === key) return;
-    this.projectStats.dataset.key = key;
-    this.projectStats.replaceChildren(stat("Сессий", sessions, "sessions"), stat("Агентов", agents, "agents"));
-    this.projectStats.hidden = this.projectPath.hidden;
-    this.projectStats.dataset.live = String(agents > 0);
   }
 
   setSessionActions(actions: SessionActions, profiles: readonly string[]): void {
@@ -1574,13 +1549,13 @@ async function bootPage(root: HTMLElement): Promise<void> {
     boot(root, supplied);
     return;
   }
-  const workbench = new Workbench(root, loadPage, (host, { page, project, layout, waiting }) => {
+  const workbench = new Workbench(root, loadPage, (host, { page, project, layout, waiting, projects }) => {
     const id = project.project_id;
     const application = new ClientApplication(host, {
       wsUrl: `${page.wsUrl}?project_id=${encodeURIComponent(id)}&epoch=${project.epoch ?? ""}`,
       projectId: id, projectRoot: project.root, setup: true,
       profiles: page.profiles, agents: page.agents, place: layout.place(id),
-      onPlace: (place) => { layout.remember(id, place); }, onWaiting: waiting,
+      onPlace: (place) => { layout.remember(id, place); }, onWaiting: waiting, projects,
     });
     void application.connectAndLoadSnapshot();
     return {

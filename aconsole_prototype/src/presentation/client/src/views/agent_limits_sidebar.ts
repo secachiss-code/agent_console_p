@@ -1,3 +1,4 @@
+import { iconButton } from "../ui/icons";
 import type { CliQuotaWindow, RunningCliLimits } from "../contracts/cli_limits";
 import type { WsClient } from "../transport/ws_client";
 
@@ -179,11 +180,7 @@ export class AgentLimitsSidebar {
     this.summary.addEventListener("click", flip);
 
     // The display form lives in Settings → Limits; the gear here only opens that section.
-    this.gear = this.el("button", "agent-limits-gear");
-    this.gear.type = "button";
-    this.gear.title = "Настройки лимитов";
-    this.gear.setAttribute("aria-label", "Настройки лимитов");
-    this.gear.textContent = "⚙";
+    this.gear = iconButton(this.doc, "gear", "Настройки лимитов", "agent-limits-gear");
     this.gear.addEventListener("click", () => {
       host.dispatchEvent(new CustomEvent("aconsole:settings", { detail: "limits", bubbles: true }));
     });

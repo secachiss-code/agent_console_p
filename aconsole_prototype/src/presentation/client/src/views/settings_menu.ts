@@ -2,6 +2,7 @@ import type { WebState } from "../contracts/web";
 import type { WsClient } from "../transport/ws_client";
 import type { ConceptState } from "../contracts/concept";
 import { segmented } from "../ui/glass";
+import { iconButton } from "../ui/icons";
 import { LEVEL_NAMES } from "./approval_panel";
 import { appearanceView } from "./appearance_settings";
 import { CacheSettingsView } from "./cache_settings_view";
@@ -82,6 +83,8 @@ export interface SettingsOptions {
   readonly addProfile?: () => void;
   /** Puts the limit display form into ``host``. */
   readonly limits?: (host: HTMLElement) => void;
+  /** The open projects of the window. */
+  readonly projects?: () => readonly SettingsProject[];
 }
 const WEB_POLICIES = [
   ["session", "Правило на сессию",
@@ -120,11 +123,7 @@ export class SettingsMenu {
     private readonly projectId = "", private readonly options: SettingsOptions = {}) {
     this.doc = root.ownerDocument;
     if (head !== null) {
-      const gear = this.el("button", "settings-gear");
-      gear.type = "button";
-      gear.title = "Настройки";
-      gear.setAttribute("aria-label", "Настройки");
-      gear.textContent = "⚙";
+      const gear = iconButton(this.doc, "gear", "Настройки", "settings-gear");
       gear.addEventListener("click", () => { void this.open(); });
       head.append(gear);
     }
@@ -187,7 +186,7 @@ export class SettingsMenu {
     } else if (section) {
       this.section = section;
     }
-    if (projects !== undefined) this.projects = projects;
+    this.projects = projects ?? this.options.projects?.() ?? this.projects;
     this.picker.replaceChildren(...this.projects.map((item) => {
       const option = this.el("option");
       option.value = item.id;

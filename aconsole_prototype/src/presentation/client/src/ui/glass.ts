@@ -1,6 +1,6 @@
 /**
- * Liquid Glass components on plain DOM: a two-state switch, a segmented
- * control with a moving glass thumb, and a tray of actions behind a handle.
+ * Liquid Glass components on plain DOM: a two-state switch and a segmented
+ * control with a moving glass thumb.
  */
 
 export type SwitchState =
@@ -142,84 +142,6 @@ export function segmented<T extends string>(
   choose(value, false);
   attachSegmentThumb(group);
   return group;
-}
-
-let trays = 0;
-
-/**
- * A tray of actions that slides out of a glass handle: a click on the handle,
- * a drag of it to the left, or Enter / Space opens it; Escape closes it.
- */
-export class ActionTray {
-  readonly element: HTMLElement;
-  readonly handle: HTMLButtonElement;
-  readonly panel: HTMLElement;
-
-  constructor(doc: Document, label: string) {
-    this.element = doc.createElement("div");
-    this.element.className = "action-tray";
-    this.element.dataset.open = "false";
-    this.panel = doc.createElement("div");
-    this.panel.className = "action-tray-panel";
-    this.panel.id = `action-tray-${++trays}`;
-    this.panel.setAttribute("role", "group");
-    this.panel.setAttribute("aria-label", label);
-    this.panel.hidden = true;
-    this.handle = doc.createElement("button");
-    this.handle.type = "button";
-    this.handle.className = "action-tray-handle";
-    this.handle.setAttribute("aria-label", label);
-    this.handle.setAttribute("aria-controls", this.panel.id);
-    this.handle.setAttribute("aria-expanded", "false");
-    this.handle.title = label;
-    let startX: number | null = null;
-    let dragged = false;
-    this.handle.addEventListener("pointerdown", (event) => {
-      startX = event.clientX;
-      dragged = false;
-    });
-    this.handle.addEventListener("pointermove", (event) => {
-      if (startX === null) return;
-      const dx = event.clientX - startX;
-      if (Math.abs(dx) < 12) return;
-      dragged = true;
-      this.toggle(dx < 0);
-      startX = null;
-    });
-    this.handle.addEventListener("pointerup", () => { startX = null; });
-    this.handle.addEventListener("click", () => {
-      if (dragged) { dragged = false; return; }
-      this.toggle();
-    });
-    this.element.addEventListener("keydown", (event) => {
-      if (event.key !== "Escape" || !this.open) return;
-      event.stopPropagation();
-      this.toggle(false);
-      this.handle.focus();
-    });
-    this.element.append(this.panel, this.handle);
-  }
-
-  get open(): boolean {
-    return this.element.dataset.open === "true";
-  }
-
-  toggle(open = !this.open): void {
-    this.element.dataset.open = String(open);
-    this.handle.setAttribute("aria-expanded", String(open));
-    this.panel.hidden = !open;
-  }
-
-  add(text: string, act: () => void, className = "", key = ""): HTMLButtonElement {
-    const button = this.panel.ownerDocument.createElement("button");
-    button.type = "button";
-    button.className = `action-tray-item ${className}`.trim();
-    button.textContent = text;
-    if (key) button.dataset["key"] = key;
-    button.addEventListener("click", () => { act(); });
-    this.panel.append(button);
-    return button;
-  }
 }
 
 /** A small link from a work panel to its section of the settings. */

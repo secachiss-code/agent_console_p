@@ -111,9 +111,7 @@ test("two projects work side by side and survive a reload", async ({ page }) => 
 
   // One installed tool, two choices.
   for (const name of ["project", "second"]) {
-    // The gear of the top bar opens the settings of the active project.
-    await pane(page, name).locator(".project-pane-head").click();
-    await page.locator(".app-bar").getByRole("button", { name: "Настройки", exact: true }).click();
+    await pane(page, name).getByRole("button", { name: "Настройки", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Настройки" });
     await expect(dialog.getByRole("heading")).toContainText(name);
     await dialog.getByRole("button", { name: "Расширения" }).click();
