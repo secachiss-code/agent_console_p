@@ -35,6 +35,8 @@ export interface SessionActivity {
   /** Requests of the session that wait for a person. */
   readonly waiting: (sessionId: string) => number;
   readonly coverage: (sessionId: string) => ApprovalCoverage | undefined;
+  /** CLI profiles busy with finding fixes. */
+  readonly frozen?: ReadonlySet<string>;
 }
 
 const COVERAGE_TEXT: Readonly<Record<string, string>> = {
@@ -187,6 +189,8 @@ export class ClientApplication {
 
   /** Session id → CLI running in this project, and whether its model is mid-turn. */
   private running: ReadonlyMap<string, RunningAgent> = new Map();
+  /** CLI profiles busy with finding fixes; their sessions are frozen. */
+  private frozen: ReadonlySet<string> = new Set();
 
   constructor(
     private readonly root: HTMLElement,
@@ -258,7 +262,7 @@ export class ClientApplication {
     this.companion = live ? new CompanionLink(this.clientValue, this.projectId) : null;
     this.fixSidebar = live ? new FixSidebar(root.ownerDocument, this.clientValue, (batch) => {
       this.openDiagnostics(diagnostics, `batch:${batch}`);
-    }) : null;
+    }, (profiles) => { this.freeze(profiles); }) : null;
     if (this.fixSidebar !== null) this.view.placeFixes(this.fixSidebar.element);
     this.approvals = live ? new ApprovalQueue(this.clientValue) : null;
     this.approvals?.subscribe(() => {
@@ -587,12 +591,23 @@ export class ClientApplication {
       running: this.running,
       waiting: (id) => this.approvals?.waiting(id) ?? 0,
       coverage: (id) => this.approvals?.coverage(id),
+      frozen: this.frozen,
     });
     const terminal = this.shellValue.terminal;
     const open = this.shellValue.activeWorkspace?.sessionId;
+    if (terminal instanceof SessionTerminalView) terminal.setFrozen(this.frozen);
     if (terminal instanceof SessionTerminalView && open !== undefined) {
       terminal.setActivity(this.running.get(open)?.busy === true, (this.approvals?.waiting(open) ?? 0) > 0);
     }
+  }
+
+  /** A finding fix took a CLI or let it go: freeze or thaw the sessions of that CLI. */
+  private freeze(profiles: readonly string[]): void {
+    const next = new Set(profiles);
+    if (next.size === this.frozen.size && [...next].every((name) => this.frozen.has(name))) return;
+    this.frozen = next;
+    this.view.setFrozen(next);
+    this.renderSessions();
   }
 
   /** Open Index → Diagnostics at ``filter``, in the open session or the newest live one. */
@@ -704,6 +719,7 @@ class ClientView {
   readonly sessionPlaces: SessionPlaces;
 
   private sessionMenu: SessionMenu | null = null;
+  private frozenProfiles: ReadonlySet<string> = new Set();
 
   private pendingRender: (() => void) | null = null;
 
@@ -892,6 +908,7 @@ class ClientView {
       this.pendingRender = null;
       pending?.();
     });
+    this.sessionMenu.frozen = this.frozenProfiles;
     this.container.append(this.sessionMenu.element);
   }
 
@@ -1015,6 +1032,11 @@ class ClientView {
     } else {
       delete this.detail.dataset.state;
     }
+  }
+
+  setFrozen(profiles: ReadonlySet<string>): void {
+    this.frozenProfiles = profiles;
+    if (this.sessionMenu !== null) this.sessionMenu.frozen = profiles;
   }
 
   /** The batches of fixes go right under the live sessions. */
@@ -1183,7 +1205,13 @@ class ClientView {
     } else if (agent !== undefined) {
       const meta = this.createElement("span");
       meta.className = "client-session-meta";
-      meta.textContent = `${agent.profile} · ${agent.busy ? "работает…" : "ожидает"}`;
+      const frozen = activity.frozen?.has(agent.profile) === true;
+      meta.textContent = frozen ? `🔒 ${agent.profile} · занят исправлениями`
+        : `${agent.profile} · ${agent.busy ? "работает…" : "ожидает"}`;
+      if (frozen) {
+        item.dataset.frozen = "true";
+        meta.title = `${agent.profile} сейчас исправляет замечания проекта: ввод и запуск заблокированы`;
+      }
       const cover = activity.coverage(row.sessionId);
       if (cover !== undefined) {
         const mark = this.createElement("span");

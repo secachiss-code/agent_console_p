@@ -49,7 +49,11 @@ class FixQueueView:
         views.sort(key=lambda view: order.get(view.state, 2))
         keep = [view for view in views if view.state in order] or views[:1]
         rest = [view for view in views if view not in keep]
-        return FixBatches(items=tuple(keep + rest[:max(0, _BATCHES - len(keep))]))
+        busy = sorted({item.profile_id for item in self.history.items.values()
+                       if item.state == "running" and item.stage in ("copy", "model")
+                       and item.profile_id})
+        return FixBatches(items=tuple(keep + rest[:max(0, _BATCHES - len(keep))]),
+                          busy_profiles=tuple(busy))
 
     def batch(self, batch_id: str, offset: int, limit: int) -> FixBatchView:
         items = self.batch_items(batch_id)

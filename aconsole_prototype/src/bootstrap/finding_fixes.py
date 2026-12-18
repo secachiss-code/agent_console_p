@@ -45,7 +45,7 @@ class FindingFixes(FixQueueCommands):
         notify: Callable[[], object], agent: Callable[[str], Agent | None],
         launches: FixLaunches | None = None,
         usage: Callable[[], FixUsage | None] = lambda: None,
-        model_limit: Callable[[], int] = lambda: 2,
+        model_limit: Callable[[], int] = lambda: 2, project: str = "",
     ) -> None:
         """``agent`` finds the CLI of a registered profile; ``model_limit`` says how many
         agents may work at once."""
@@ -56,7 +56,7 @@ class FindingFixes(FixQueueCommands):
         self._analysis = analysis
         self.steps = FixSteps(self.events, self._show)
         self._apply = FixApply(root, analysis, extensions, self.history, self.steps)
-        self.models = FixModelSlots(model_limit)
+        self.models = FixModelSlots(model_limit, project)
         self._worker = FixWorker(root, analysis, extensions, self.steps, self._apply,
                                  launches or FixLaunches(lambda _: None),
                                  usage, self._settled, self.models)

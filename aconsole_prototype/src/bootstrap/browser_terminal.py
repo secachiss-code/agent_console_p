@@ -15,6 +15,7 @@ from bootstrap.browser_terminal_entry import BrowserTerminal, TerminalKey, stopp
 from bootstrap.browser_terminal_launch import TerminalLauncher, manager_key
 from bootstrap.browser_terminal_profile import SessionHome
 from bootstrap.browser_terminal_status import BrowserTerminalLimits
+from bootstrap.fix_agent_hold import held, refusal
 from bootstrap.settings_lease import SettingsLease
 from bootstrap.terminal_exits import TerminalExits
 from contracts import command_dto as dto
@@ -79,6 +80,9 @@ class BrowserTerminals:
             if self._closed or (not self._local and self._execution is None):
                 raise _invalid("Agent execution is disabled for this daemon.")
             home = await self._resolve(principal, raw.session_id)
+            profile = raw.profile_id or home.profile
+            if profile and profile in held(project):
+                raise _invalid(refusal(profile))
             existing = self._sessions.get((project, raw.session_id))
             if existing is not None and existing.session.master_fd is not None:
                 if raw.profile_id not in (None, existing.profile):
@@ -142,6 +146,8 @@ class BrowserTerminals:
     def write(self, principal: Principal, terminal: UUID, payload: bytes) -> None:
         for entry in self._sessions.values():
             if entry.pty_id == terminal and entry.project_id == principal.project_id:
+                if entry.profile in held(entry.project_id):
+                    raise _invalid(refusal(entry.profile))
                 try:
                     entry.mark_input()
                     entry.session.write_input(payload)

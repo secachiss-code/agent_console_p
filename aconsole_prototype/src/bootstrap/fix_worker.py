@@ -83,7 +83,7 @@ class FixWorker:
             return steps.end(item, "failed", "Безопасного исправления нет; выберите CLI")
         if self._models.busy >= self._models.limit:
             item = steps.step(item, "wait", f"Ждёт свободного агента: заняты {self._models.busy}")
-        async with self._models.slot() as agent_slot:
+        async with self._models.slot(item.profile_id) as agent_slot:
             return await self._model(item, check, agent, line, agent_slot)
 
     async def _safe(self, item: FixItem, check: EnabledCheck, slot: int) -> FixItem:

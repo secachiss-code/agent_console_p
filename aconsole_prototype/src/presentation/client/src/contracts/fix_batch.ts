@@ -44,6 +44,7 @@ export interface FixBatchView {
 
 export interface FixBatches {
   readonly items: readonly FixBatchView[];
+  readonly busy_profiles?: readonly string[];
 }
 
 export interface FixEvent {

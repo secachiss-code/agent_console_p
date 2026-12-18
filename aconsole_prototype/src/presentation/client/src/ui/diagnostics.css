@@ -252,3 +252,14 @@
   .fix-stage[data-mark="now"] .fix-stage-mark, [data-state="running"] > .fix-session-pick .fix-state-dot { animation: none; }
   .diag-chevron::before, .diagnostics .diag-tile { transition: none; }
 }
+
+/* A session whose CLI is busy fixing findings: frozen until the attempt ends. */
+.session-frozen { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); padding: var(--s-2) var(--s-3); border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--c-warn) 14%, transparent); color: var(--c-text); font-size: 0.84rem; }
+.session-frozen[hidden] { display: none; }
+.session-frozen button { min-height: 26px; padding: 0 var(--s-3); border: 1px solid var(--c-glass-border); border-radius: var(--r-ctl); background: var(--glass-2); color: var(--c-text); font: inherit; cursor: pointer; }
+.session-frozen-nudge { animation: session-frozen-nudge 360ms var(--ease); }
+@keyframes session-frozen-nudge { 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
+.session-frozen:not([hidden]) ~ .session-terminal { opacity: 0.6; }
+.client-session[data-frozen="true"] .client-session-meta { color: var(--c-warn); }
+.session-menu-item:disabled { opacity: 0.5; cursor: default; }
+@media (prefers-reduced-motion: reduce) { .session-frozen-nudge { animation: none; } }

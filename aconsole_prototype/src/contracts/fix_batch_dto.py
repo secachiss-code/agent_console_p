@@ -58,6 +58,8 @@ class FixBatchView(msgspec.Struct, frozen=True, kw_only=True):
 
 class FixBatches(msgspec.Struct, frozen=True, kw_only=True):
     items: tuple[FixBatchView, ...]
+    busy_profiles: tuple[str, ...] = ()
+    """CLI profiles an agent of a fix works with now: their sessions are frozen."""
 
 
 class FixEvent(msgspec.Struct, frozen=True, kw_only=True):

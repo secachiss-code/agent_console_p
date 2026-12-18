@@ -64,6 +64,9 @@ export class SessionMenu {
     }
   };
 
+  /** CLI profiles busy with finding fixes: they cannot be started from the menu. */
+  frozen: ReadonlySet<string> = new Set();
+
   constructor(
     private readonly doc: Document,
     private readonly actions: SessionActions,
@@ -112,10 +115,17 @@ export class SessionMenu {
       items.push(this.item("Остановить агента", () => this.run(() => this.actions.stop(target.sessionId))));
     } else if (!target.archived) {
       for (const profile of this.profiles) {
-        items.push(this.item(`Запустить ${profile}`, () => {
+        const start = this.item(`Запустить ${profile}`, () => {
           this.leave();
           this.actions.start(target.sessionId, profile);
-        }));
+        });
+        if (this.frozen.has(profile)) {
+          start.disabled = true;
+          start.setAttribute("aria-disabled", "true");
+          start.title = `${profile} сейчас исправляет замечания проекта`;
+          start.textContent = `Запустить ${profile} — занят исправлениями`;
+        }
+        items.push(start);
       }
     }
     const rename = this.item("Переименовать", () => { this.close(); this.rename(target); });

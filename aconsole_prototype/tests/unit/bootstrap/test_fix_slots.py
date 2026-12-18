@@ -11,6 +11,7 @@ import pytest
 from bootstrap import fix_checks
 from bootstrap.extension_services import ExtensionServices
 from bootstrap.finding_fixes import FindingFixes
+from bootstrap.fix_agent_hold import held, refusal
 from bootstrap.fix_model_slots import FixModelSlots
 from bootstrap.fix_slots import FixSlots
 from bootstrap.fix_steps import FixSteps
@@ -133,5 +134,19 @@ def test_the_queue_runs_a_batch_in_parallel(tmp_path: Path,
                 await asyncio.sleep(0.01)
         assert worker.most == 6 and worker.slots == set(range(6))  # 3 agents + 4 beside
         await fixes.close()
+
+    asyncio.run(body())
+
+
+def test_an_agent_at_work_holds_its_cli_busy_in_the_project() -> None:
+    async def body() -> None:
+        models = FixModelSlots(lambda: 2, "p1")
+        async with models.slot("claude"):
+            assert held("p1") == {"claude"} and held("p2") == frozenset()
+            async with models.slot("claude"):
+                assert held("p1") == {"claude"}
+            assert held("p1") == {"claude"}
+        assert held("p1") == frozenset()
+        assert "claude" in refusal("claude")
 
     asyncio.run(body())

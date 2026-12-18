@@ -82,7 +82,7 @@ class WorkspaceServices:
             self._fixes = analysis, FindingFixes(
                 self.root(), analysis, self._extensions, folder, self._fix_notify, self._agent,
                 FixLaunches(economy), lambda: FixUsage(self.usage(resources), resources),
-                lambda: model_parallel(self._settings.connection))
+                lambda: model_parallel(self._settings.connection), self._project)
         return self._fixes[1]
 
     def _agent(self, profile: str) -> Agent | None:

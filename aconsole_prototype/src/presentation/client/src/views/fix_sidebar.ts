@@ -23,7 +23,8 @@ export class FixSidebar {
   private shown = "";
   private readonly gate = gateKey("fix-sidebar");
 
-  constructor(doc: Document, private readonly client: WsClient, private readonly open: (batchId: string) => void) {
+  constructor(doc: Document, private readonly client: WsClient, private readonly open: (batchId: string) => void,
+    private readonly busy: (profiles: readonly string[]) => void = () => {}) {
     this.doc = doc;
     this.element = doc.createElement("ul");
     this.element.className = "client-fix-sessions";
@@ -57,6 +58,8 @@ export class FixSidebar {
       return;  // No project here, or no link: the sidebar simply shows nothing new.
     }
     if (request !== this.request) return;
+    this.busy(answer.busy_profiles ?? []);
+    if ((answer.busy_profiles ?? []).length > 0) this.later();  // Thaw promptly when it ends.
     const now = Date.now();
     const visible = answer.items.filter((view) => !["done", "stopped"].includes(view.state)
       || now - (view.batch.finished_at_ms ?? view.batch.created_at_ms) < KEEP_ENDED_MS);

@@ -82,6 +82,10 @@ export class SessionTerminalView {
   private wanted: string | null = null;
   /** What the sidebar knows of the running agent: mid-turn, or waiting for a person. */
   private activity: { busy: boolean; waiting: boolean } = { busy: false, waiting: false };
+  /** CLI profiles an agent of a finding fix works with now: their terminals are frozen. */
+  private frozen: ReadonlySet<string> = new Set();
+  private readonly banner: HTMLElement;
+  private readonly openFixes: () => void;
 
   constructor(
     host: HTMLElement,
@@ -123,9 +127,14 @@ export class SessionTerminalView {
     places.marks.append(marks);
     this.owned = [toolbar, marks];
     this.showFault();
+    this.openFixes = () => { openDiagnostics?.("fixes"); };
+    this.banner = doc.createElement("div");
+    this.banner.className = "session-frozen";
+    this.banner.setAttribute("role", "status");
+    this.banner.hidden = true;
     const screen = doc.createElement("div");
     screen.className = "session-terminal";
-    host.append(screen);
+    host.append(this.banner, screen);
     this.terminal = new TerminalView(screen);
     this.unsubscribe = client.onBinary((frame) => {
       if (this.active !== null) this.terminal.handleOutput(frame, this.active);
@@ -133,7 +142,7 @@ export class SessionTerminalView {
     this.input = this.terminal.onData((text) => this.send(text));
 
     this.toggle.element.addEventListener("click", () => {
-      if (this.busy) return;
+      if (this.busy || (!this.running && this.frozenProfile() !== null)) return;
       if (this.running) this.halt();
       else this.launch();
     });
@@ -174,6 +183,36 @@ export class SessionTerminalView {
     if (busy === this.activity.busy && waiting === this.activity.waiting) return;
     this.activity = { busy, waiting };
     this.updateButtons();
+  }
+
+  /**
+   * Freeze the terminal while a finding fix works with its CLI: no input, no start, no
+   * other profile chosen. Stopping a running agent stays possible.
+   */
+  setFrozen(profiles: ReadonlySet<string>): void {
+    const before = this.frozenProfile();
+    this.frozen = profiles;
+    const now = this.frozenProfile();
+    if (before === now) return;
+    this.banner.hidden = now === null;
+    this.banner.replaceChildren();
+    if (now !== null) {
+      const text = this.banner.ownerDocument.createElement("span");
+      text.textContent = `🔒 ${now} сейчас исправляет замечания проекта: ввод, запуск и выбор агента ` +
+        "заблокированы до конца попытки.";
+      const open = this.banner.ownerDocument.createElement("button");
+      open.type = "button";
+      open.textContent = "Открыть исправления";
+      open.addEventListener("click", this.openFixes);
+      this.banner.append(text, open);
+    }
+    this.updateButtons();
+  }
+
+  /** The frozen profile of this terminal: the running agent's or the one chosen to start. */
+  private frozenProfile(): string | null {
+    const profile = this.select.value;
+    return profile && this.frozen.has(profile) ? profile : null;
   }
 
   /** Start an agent of this profile as soon as the view knows that none is running. */
@@ -222,6 +261,11 @@ export class SessionTerminalView {
     if (profile === null || this.busy || this.disposed || this.client.state !== "open") return;
     this.wanted = null;
     if (this.running) return;
+    if (this.frozen.has(profile)) {
+      this.commandError = `${profile} занят исправлением замечаний`;
+      this.showFault();
+      return;
+    }
     this.select.value = profile;
     this.select.dataset.userChanged = "true";
     this.launch();
@@ -331,10 +375,12 @@ export class SessionTerminalView {
       : this.busy ? (this.running ? "stopping" : "starting")
       : this.running ? (this.activity.waiting ? "waiting" : this.activity.busy ? "busy" : "on")
       : error !== null ? "error" : "off";
-    const blocked = this.running ? this.active === null : !this.select.value;
-    this.toggle.set(state, !connected ? "сервер AConsole недоступен" : error ?? "", blocked);
+    const frozen = this.frozenProfile();
+    const blocked = this.running ? this.active === null : !this.select.value || frozen !== null;
+    this.toggle.set(state, !connected ? "сервер AConsole недоступен"
+      : frozen !== null && !this.running ? `${frozen} занят исправлением замечаний` : error ?? "", blocked);
     this.toggle.element.dataset.action = this.running ? "stop" : "start";
-    this.select.disabled = this.busy || this.running;
+    this.select.disabled = this.busy || this.running || frozen !== null;
   }
 
   private resizePty(): void {
@@ -346,6 +392,12 @@ export class SessionTerminalView {
   }
 
   private send(text: string): void {
+    if (this.frozenProfile() !== null) {
+      this.banner.classList.remove("session-frozen-nudge");
+      void this.banner.offsetWidth;
+      this.banner.classList.add("session-frozen-nudge");
+      return;
+    }
     const id = !this.running || this.active === null ? null : parseUuid(this.active);
     if (id === null) return;
     const payload = new TextEncoder().encode(text);

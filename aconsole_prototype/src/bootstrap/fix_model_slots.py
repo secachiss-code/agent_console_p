@@ -11,10 +11,11 @@ from __future__ import annotations
 
 import asyncio
 import itertools
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 from typing import final
 
+from bootstrap.fix_agent_hold import holding
 from infrastructure.persistence.fix_settings_store import MODEL_MAX
 
 _RECHECK_S = 1.0
@@ -22,8 +23,10 @@ _RECHECK_S = 1.0
 
 @final
 class FixModelSlots:
-    def __init__(self, limit: Callable[[], int]) -> None:
+    def __init__(self, limit: Callable[[], int], project: str = "") -> None:
+        """While a slot is held, its CLI profile is busy in ``project`` (``fix_agent_hold``)."""
         self._limit = limit
+        self._project = project
         self._used: set[int] = set()
         self._freed = asyncio.Event()
 
@@ -36,7 +39,7 @@ class FixModelSlots:
         return len(self._used)
 
     @asynccontextmanager
-    async def slot(self) -> AsyncIterator[int]:
+    async def slot(self, profile: str = "") -> AsyncGenerator[int]:
         while len(self._used) >= self.limit:
             self._freed.clear()
             try:
@@ -46,7 +49,8 @@ class FixModelSlots:
         number = next(index for index in itertools.count() if index not in self._used)
         self._used.add(number)
         try:
-            yield number
+            with holding(self._project, profile):
+                yield number
         finally:
             self._used.discard(number)
             self._freed.set()
