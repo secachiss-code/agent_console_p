@@ -1,12 +1,12 @@
 {
   "name": "aconsole-presentation",
   "private": true,
-  "version": "0.2.29",
+  "version": "0.2.30",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "typecheck": "tsc --noEmit --strict",
+    "typecheck": "tsc --noEmit --strict && tsc --noEmit -p tsconfig.smoke.json",
     "test": "vitest run",
     "test:e2e": "playwright test"
   },
