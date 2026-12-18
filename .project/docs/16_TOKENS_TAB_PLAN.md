@@ -242,7 +242,8 @@ CREATE TABLE context_deliveries(
 Исследовать применение `PromptCacheStabilizer` и `DeliveredPrefixRegistry`
 на пути, где AConsole собирает запрос, контролирует префикс и может подтвердить
 его доставку для сессии и модели. До появления такого пути держать эту работу
-за пределами выпуска 0.2.26. [Сборка контекста](../../aconsole_prototype/src/application/context/step_context_shaper.py) · [Подтверждение доставки](../../aconsole_prototype/src/application/context/delivered_prefix_registry.py)
+за пределами выпуска 0.2.26. В 0.2.27 уровни префикса, состояния доставки и диагностика
+кэша реализованы по [17_PROMPT_CACHE_PLAN.md](17_PROMPT_CACHE_PLAN.md). [Сборка контекста](../../aconsole_prototype/src/application/context/step_context_shaper.py) · [Подтверждение доставки](../../aconsole_prototype/src/application/context/delivered_prefix_registry.py)
 
 ## 5. Поток данных
 
@@ -297,7 +298,7 @@ CREATE TABLE context_deliveries(
 | 4.1 Компактные ответы | Сделано: `detail` у findings и file-context, настройка проекта, `--detail` у команды, первая крупная находка приходит одна и сокращённой | `read_project_state.py`, `project_access.py`, `context_economy.py` |
 | 4.2 Учёт доставки | Сделано: state 0022 `context_deliveries`, размер ответа в байтах на границе сокета, блок «Экономия контекста» в «Токенах» | `context_delivery_store.py` |
 | 4.3 Сравнение задач | Выполнены две контрольные пары запусков Codex на одинаковых задачах, см. § 8 | — |
-| 4.4 Стабильный префикс | Вне выпуска по плану | — |
+| 4.4 Стабильный префикс | Вне выпуска 0.2.26; в 0.2.27 — уровни, реестр доставки, условные ответы и блок «Эффективность кэширования», см. [17](17_PROMPT_CACHE_PLAN.md) | — |
 
 Проверено: на копии живых БД суммы токенов после миграции совпали до токена (12 551 681 и 3 426 024 новых токенов). Две строки с нулевым расходом не считаются событиями. Дополнительная проверка живых rollout и сравнение режимов приведены в § 8.
 
