@@ -10,8 +10,10 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Awaitable
+from time import time_ns
 from typing import final
 
+from bootstrap.settings_lease import SettingsLease
 from bootstrap.usage_collector import UsageCollector
 from infrastructure.agents.claude_quota_capture import ClaudeQuotaCapture
 from infrastructure.agents.opencode_permission_client import OpenCodePermissions
@@ -19,6 +21,7 @@ from infrastructure.agents.opencode_usage import create_session
 from infrastructure.agents.usage_log_dto import UsageLogKind, UsageSource
 from infrastructure.agents.usage_log_locator import daemon_path
 from infrastructure.agents.usage_source_error import UsageSourceError
+from infrastructure.persistence.quota_snapshot_store import save_windows
 from infrastructure.pty.local_pty_launch import LocalPtyLaunch
 
 _LOG = logging.getLogger(__name__)
@@ -29,13 +32,17 @@ _INTERVAL_S = 4.0
 class UsageTracker:
     def __init__(
         self, collector: UsageCollector, session_id: str, launch: LocalPtyLaunch | None,
-        capture: ClaudeQuotaCapture | None,
+        capture: ClaudeQuotaCapture | None, *, profile: str | None = None,
+        settings: SettingsLease | None = None,
     ) -> None:
         self._collector = collector
         self._session = session_id
         self._executable = None if launch is None else str(launch.executable)
         self._on_host = launch is not None and launch.on_host
         self._capture = capture
+        self._profile = profile
+        self._started_ms = time_ns() // 1_000_000
+        self._settings = settings
         self._client: OpenCodePermissions | None = None
         self._sources: dict[str, UsageSource] = {}
         self._poll_lock = asyncio.Lock()
@@ -73,13 +80,20 @@ class UsageTracker:
         """One pass over every provider session of this CLI. A failure waits for the next one."""
         async with self._poll_lock:
             try:
+                if self._capture and self._profile and self._settings:
+                    at, windows = self._capture.read_observation()
+                    if at:
+                        save_windows(self._settings.connection, self._profile, "claude_statusline",
+                                     windows, at)
                 for ident, path in self._capture.sessions() if self._capture else ():
                     await self._link(UsageLogKind.CLAUDE_TRANSCRIPT, ident, path)
                 queue = list(self._sources.values())
                 while queue:
                     source = queue.pop()
                     queue.extend(await self._new_children(source))
-                    _ = await self._collector.sync(source, self._client, final_read=final_read)
+                    _ = await self._collector.sync(source, self._client, final_read=final_read,
+                                                   profile=(self._profile, self._started_ms)
+                                                   if self._profile else None)
             except Exception:
                 _LOG.exception("could not read the usage of session %s", self._session)
 

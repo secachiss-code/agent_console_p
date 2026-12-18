@@ -148,3 +148,31 @@ def test_events_page_by_time_and_filter(tmp_path: Path) -> None:
             reader, "p", _query(ZoneInfo("UTC"), "1970-01-01", "1970-01-02", agents=("claude",)),
             before=None, limit=9)
         assert [row["event_id"] for row in only] == ["e4", "e2", "e0"]
+
+
+def test_plan_usage_preserves_attempt_and_unbound_spend(tmp_path: Path) -> None:
+    path = tmp_path / "state.db"
+    with closing(_db(path)) as writer:
+        writer.execute("""INSERT INTO plan_topologies
+            (plan_id, project_id, title, phase, created_at_epoch_ms, updated_at_epoch_ms)
+            VALUES ('plan', 'p', 'Plan title', 'draft', 0, 0)""").close()
+        writer.execute("""INSERT INTO plan_nodes (node_id, plan_id, node_key, level, title,
+            status, created_at_epoch_ms, updated_at_epoch_ms)
+            VALUES ('node', 'plan', 'N1', 1, 'Node title', 'pending', 0, 0)""").close()
+        for ident in ("a", "b", "c"):
+            writer.execute(_NEW, (ident, ident, "p", "s", "codex", 10, 5, 1, 1_000, 1)).close()
+        writer.execute("""UPDATE token_usage_events SET plan_id = 'plan', plan_node_id = 'node',
+                       attempt_no = 1 WHERE event_id = 'a'""").close()
+        writer.execute("""UPDATE token_usage_events SET plan_id = 'plan', plan_node_id = 'node',
+                       attempt_no = 2 WHERE event_id = 'b'""").close()
+    query = _query(ZoneInfo("UTC"), "1970-01-01", "1970-01-02")
+    with closing(open_project_reader(path)) as reader:
+        part = read_project_usage(reader, "p", query)
+        events, _ = read_usage_events(reader, "p", query, before=None, limit=10)
+    report = build_report((part,), query, scope="project")
+    groups = _rows(report["plan_usage"])
+    assert {(row["plan_node_id"], row["attempt_no"], row["full"]) for row in groups} == {
+        ("node", 1, 16), ("node", 2, 16), (None, None, 16)}
+    assert {row["attempt_no"] for row in events} == {None, 1, 2}
+    assert {row["node_title"] for row in groups} == {None, "N1 · Node title"}
+    assert {row["plan_title"] for row in groups} == {None, "Plan title"}

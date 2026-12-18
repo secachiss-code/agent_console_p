@@ -91,7 +91,7 @@ class RecordTokenUsage:
         event: TokenUsageEvent,
         totals: UsageTotals,
     ) -> tuple[QuotaWindowState, PaceVerdict]:
-        del totals  # a confirmed window is not wired yet; see the plan of 0.2.24, § 2.3
+        del totals  # This event boundary has no confirmed subscription profile binding.
         state = QuotaWindowState(
             provider_id=event.provider or event.agent_kind,
             window_kind=event.window_kind,

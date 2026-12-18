@@ -29,6 +29,7 @@ from infrastructure.agents.usage_log_locator import claude_subagents, log_path
 from infrastructure.agents.usage_log_reader import read_log
 from infrastructure.agents.usage_source_error import UsageSourceError
 from infrastructure.persistence.project_db_registry import ProjectResources
+from infrastructure.persistence.quota_snapshot_store import save_windows
 from infrastructure.persistence.usage_source_store import (
     bind_source,
     claude_sessions,
@@ -56,7 +57,6 @@ class UsageCollector:
         self._recovery: asyncio.Task[None] | None = None
 
     def start(self) -> None:
-        """Read in the background what the previous runs left unread."""
         if self._recovery is None:
             self._recovery = asyncio.create_task(
                 self.recover(), name=f"usage-recovery-{self._project}")
@@ -71,7 +71,6 @@ class UsageCollector:
             _ = await asyncio.gather(self._recovery, return_exceptions=True)
 
     async def bind(self, source: UsageSource, client: OpenCodePermissions | None = None) -> None:
-        """Attach a provider session; usage before a change of owner stays with the old one."""
         known = await self._find(source)
         if known is not None and known.source.session_id != source.session_id:
             _ = await self.sync(known.source, client)
@@ -84,6 +83,7 @@ class UsageCollector:
     async def sync(
         self, source: UsageSource, client: OpenCodePermissions | None = None, *,
         final_read: bool = False, abandoned: bool = False,
+        profile: tuple[str, int] | None = None,
     ) -> bool:
         """Read ``source`` to its end. ``False``: it could not be read or is unfinished.
 
@@ -101,6 +101,10 @@ class UsageCollector:
                 except UsageSourceError as error:
                     await self._fail(known, error)
                     return False
+                for at, windows in batch.quota:
+                    if profile is not None and at >= profile[1]:
+                        save_windows(self._settings.connection, profile[0], "codex_rollout",
+                                     windows, at)
                 done = final_read and not batch.more and (abandoned or not batch.unfinished)
                 state = "rotated" if batch.cursor.gap else "read"
                 if batch.cursor != known.cursor or batch.events or known.state != state \

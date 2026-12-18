@@ -12,15 +12,17 @@ import asyncio
 from collections.abc import Callable, Coroutine, Iterable
 from dataclasses import dataclass
 from pathlib import Path
-from time import time
+from time import time, time_ns
 
 import msgspec
 
 from bootstrap.browser_terminal_entry import BrowserTerminal, TerminalKey
+from bootstrap.settings_lease import SettingsLease
 from contracts.cli_limits_dto import CliLimitStatus, CliQuotaWindow, RunningCliLimits
 from infrastructure.agents.claude_quota_capture import ClaudeQuotaCapture
 from infrastructure.agents.codex_account_limits import fetch_codex_limits
 from infrastructure.agents.opencode_account_limits import fetch_opencode_limits
+from infrastructure.persistence.quota_snapshot_store import save_windows
 from infrastructure.pty.local_pty_launch import LocalPtyLaunch
 
 _REFRESH_S = 60.0
@@ -30,7 +32,7 @@ type _Fetch = Callable[[LocalPtyLaunch], Coroutine[None, None, tuple[CliQuotaWin
 
 @dataclass(slots=True)
 class _AccountRead:
-    task: asyncio.Task[tuple[CliQuotaWindow, ...]]
+    task: asyncio.Task[tuple[tuple[CliQuotaWindow, ...], int]]
     started_at: float
     windows: tuple[CliQuotaWindow, ...] = ()
     updated_at: int | None = None
@@ -42,9 +44,9 @@ class _AccountRead:
         self.harvested = True
         if self.task.cancelled() or self.task.exception() is not None:
             return
-        fresh = self.task.result()
+        fresh, observed_ms = self.task.result()
         if fresh:
-            self.windows, self.updated_at = fresh, int(time())
+            self.windows, self.updated_at = fresh, observed_ms
 
 
 def _account_fetch(launch: LocalPtyLaunch | None) -> _Fetch | None:
@@ -59,8 +61,10 @@ def _account_fetch(launch: LocalPtyLaunch | None) -> _Fetch | None:
 
 
 class BrowserTerminalLimits:
-    def __init__(self) -> None:
-        self._accounts: dict[Path, _AccountRead] = {}
+    def __init__(self, settings: SettingsLease | None = None) -> None:
+        self._settings: SettingsLease | None = settings
+        self._accounts: dict[tuple[str, Path], _AccountRead] = {}
+        self._saved: dict[tuple[str, Path], int] = {}
         self._claude: dict[TerminalKey, tuple[tuple[CliQuotaWindow, ...], int]] = {}
 
     def list(
@@ -80,7 +84,13 @@ class BrowserTerminalLimits:
         if launch is None or fetch is None:
             unsupported = CliLimitStatus.UNSUPPORTED
             return RunningCliLimits(session_id, terminal.profile, unsupported, (), None)
-        read = self._account(launch, fetch)
+        key = (terminal.profile, launch.executable)
+        read = self._account(key, launch, fetch)
+        if (self._settings is not None and read.updated_at is not None
+                and self._saved.get(key) != read.updated_at):
+            save_windows(self._settings.connection, terminal.profile, "account_probe",
+                         read.windows, read.updated_at)
+            self._saved[key] = read.updated_at
         windows = _fresh(read.windows)
         if windows:
             status = CliLimitStatus.READY
@@ -88,29 +98,32 @@ class BrowserTerminalLimits:
             status = CliLimitStatus.WAITING
         else:
             status = CliLimitStatus.UNAVAILABLE
-        return RunningCliLimits(session_id, terminal.profile, status, windows, read.updated_at)
+        return RunningCliLimits(session_id, terminal.profile, status, windows,
+                                None if read.updated_at is None else read.updated_at // 1000)
 
     def _claude_entry(
         self, key: TerminalKey, profile: str, capture: ClaudeQuotaCapture,
     ) -> RunningCliLimits:
-        current = capture.read()
+        at, current = capture.read_observation()
         if current:
-            self._claude[key] = (current, int(time()))
+            self._claude[key] = (current, at // 1000)
         windows, updated_at = self._claude.get(key, ((), None))
         windows = _fresh(windows)
         status = CliLimitStatus.READY if windows else CliLimitStatus.WAITING
         return RunningCliLimits(key[1], profile, status, windows, updated_at)
 
-    def _account(self, launch: LocalPtyLaunch, fetch: _Fetch) -> _AccountRead:
-        read = self._accounts.get(launch.executable)
+    def _account(
+        self, key: tuple[str, Path], launch: LocalPtyLaunch, fetch: _Fetch,
+    ) -> _AccountRead:
+        read = self._accounts.get(key)
         if read is not None:
             read.harvest()
         now = asyncio.get_running_loop().time()
         if read is None or (read.task.done() and now - read.started_at >= _REFRESH_S):
-            task = asyncio.create_task(fetch(launch))
+            task = asyncio.create_task(_fetch_observation(launch, fetch))
             if read is None:
                 read = _AccountRead(task, now)
-                self._accounts[launch.executable] = read
+                self._accounts[key] = read
             else:
                 read.task, read.started_at, read.harvested = task, now, False
         return read
@@ -122,7 +135,14 @@ class BrowserTerminalLimits:
                 _ = task.cancel()
         _ = await asyncio.gather(*tasks, return_exceptions=True)
         self._accounts.clear()
+        self._saved.clear()
         self._claude.clear()
+
+
+async def _fetch_observation(
+    launch: LocalPtyLaunch, fetch: _Fetch,
+) -> tuple[tuple[CliQuotaWindow, ...], int]:
+    return await fetch(launch), time_ns() // 1_000_000
 
 
 def _fresh(windows: tuple[CliQuotaWindow, ...]) -> tuple[CliQuotaWindow, ...]:

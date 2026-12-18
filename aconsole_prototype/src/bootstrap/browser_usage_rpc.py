@@ -14,6 +14,7 @@ from bootstrap.usage_report_service import read_events, read_usage
 from contracts import usage_command_dto as dto
 from infrastructure.persistence.context_delivery_store import context_economy, set_context_economy
 from infrastructure.persistence.project_db_registry import ProjectResources
+from infrastructure.persistence.quota_snapshot_store import quota_report
 from presentation.transport.rpc_router import RpcRouter
 
 
@@ -33,6 +34,7 @@ class UsageRpc:
             raise invalid("Invalid token usage request.")
         space, resources = await self._open(principal, raw.session_id)
         report = await read_usage(resources, space.services, raw)
+        report["quota"] = quota_report(self._settings.connection)
         report["settings"] = {
             "context_economy": context_economy(self._settings.connection, space.project_id)}
         return report

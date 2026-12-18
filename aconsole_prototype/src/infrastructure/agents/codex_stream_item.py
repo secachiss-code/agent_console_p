@@ -35,14 +35,14 @@ def copy_text(
             payload[key] = value
 
 
-def number(value: JsonValue | None) -> float | None:
+def number(value: object) -> float | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
     found = float(value)
     return found if math.isfinite(found) else None
 
 
-def integer(value: JsonValue | None) -> int | None:
+def integer(value: object) -> int | None:
     if isinstance(value, bool) or not isinstance(value, int):
         return None
     return value

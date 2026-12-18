@@ -108,8 +108,7 @@ async def read_events(
     for row in page:
         row["attribution"] = ("unattributed" if not row.get("session_id")
                               else "deleted" if row.get("session_title") is None else "session")
-        row["plan"] = "unbound" if not row.pop("plan_node_id", None) else "bound"
-        _ = row.pop("attempt_no", None)
+        row["plan"] = "unbound" if not row.get("plan_node_id") else "bound"
     following = f"{page[-1]['at_ms']}:{page[-1]['event_id']}" if len(rows) > limit else ""
     return {"events": page, "next_cursor": following, "missing_projects": missing,
             "tz": query.tz.key}

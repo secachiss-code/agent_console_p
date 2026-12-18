@@ -1686,12 +1686,12 @@ button.session-mark:hover { background: var(--panel-strong); }
 .usage-part-value { color: var(--muted); text-align: right; }
 .usage-track { height: 0.5rem; border-radius: 0.25rem; background: var(--panel-strong); }
 .usage-track span { display: block; min-width: 2px; height: 100%; border-radius: inherit; background: var(--usage-read); }
-.usage-table, .usage-help { overflow-x: auto; }
-.usage-table summary, .usage-help summary { color: var(--accent); cursor: pointer; }
-.usage-table table { margin-top: 0.5rem; border-collapse: collapse; font-size: 0.85rem; font-variant-numeric: tabular-nums; }
-.usage-table :is(th, td) { padding: 0.3rem 0.8rem 0.3rem 0; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
-.usage-table :is(th, td):first-child { text-align: left; }
-.usage-table th { color: var(--muted); font-weight: 500; }
+.usage-table, .usage-plan, .usage-help { overflow-x: auto; }
+.usage-table summary, .usage-plan summary, .usage-quota summary, .usage-help summary { color: var(--accent); cursor: pointer; }
+:is(.usage-table, .usage-plan) table { margin-top: 0.5rem; border-collapse: collapse; font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+:is(.usage-table, .usage-plan) :is(th, td) { padding: 0.3rem 0.8rem 0.3rem 0; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+:is(.usage-table, .usage-plan) :is(th, td):first-child { text-align: left; }
+:is(.usage-table, .usage-plan) th { color: var(--muted); font-weight: 500; }
 .usage-help dt { margin-top: 0.6rem; font-weight: 600; }
 .usage-help dd { margin: 0.1rem 0 0; color: var(--muted); max-width: 46rem; }
 .usage-toolbar { flex-wrap: wrap; align-items: center; }

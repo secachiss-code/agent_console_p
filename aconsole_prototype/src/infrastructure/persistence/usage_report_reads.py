@@ -52,7 +52,7 @@ def read_usage_events(
             work_session_id AS session_id, agent_kind AS agent, model_name AS model,
             fresh_input_tokens AS fresh, cache_write_tokens AS cache_write,
             cache_read_tokens AS cache_read, output_tokens AS output,
-            {known} AS requests_known, plan_node_id, attempt_no
+            {known} AS requests_known, plan_id, plan_node_id, attempt_no
             FROM token_usage_events WHERE {where}
             ORDER BY recorded_at_epoch_ms DESC, event_id DESC LIMIT ?""", (*params, limit))
         return rows, _titles(connection, project_id)
@@ -79,13 +79,23 @@ def _project(connection: sqlite3.Connection, project_id: str, query: UsageQuery)
         COALESCE(work_session_id, '') AS owner, agent_kind, model_name, COUNT(*),
         SUM({known} IS 1), SUM({known} IS NOT 1),
         SUM(fresh_input_tokens), SUM(cache_write_tokens), SUM(cache_read_tokens),
-        SUM(output_tokens)
+        SUM(output_tokens), plan_id, plan_node_id, attempt_no,
+        (SELECT title FROM plan_topologies WHERE plan_id = token_usage_events.plan_id
+         AND project_id = token_usage_events.project_id),
+        (SELECT node_key || ' · ' || title FROM plan_nodes
+         WHERE node_id = token_usage_events.plan_node_id)
         FROM token_usage_events WHERE {where}
-        GROUP BY slot, owner, agent_kind, model_name""", params,
+        GROUP BY slot, owner, agent_kind, model_name, plan_id, plan_node_id, attempt_no""", params,
     )) as cursor:
         raw: list[tuple[object, ...]] = cursor.fetchall()
-    slots = tuple(UsageSlot(_int(slot), str(owner), str(agent), str(model), *map(_int, rest))
-                  for slot, owner, agent, model, *rest in raw)
+    slots = tuple(UsageSlot(
+        _int(slot), str(owner), str(agent), str(model), *map(_int, rest[:-5]),
+        plan_id=str(rest[-5]) if rest[-5] else None,
+        plan_node_id=str(rest[-4]) if rest[-4] else None,
+        attempt_no=_int(rest[-3]) if rest[-3] is not None else None,
+        plan_title=str(rest[-2]) if rest[-2] is not None else None,
+        node_title=str(rest[-1]) if rest[-1] is not None else None,
+    ) for slot, owner, agent, model, *rest in raw)
     sources = _sources(connection, query) if _columns(connection, "usage_sources") else None
     orphans = () if query.session_id else _orphans(connection, project_id, sources is not None)
     deliveries = delivery_totals(connection, query.session_id, query.start_ms, query.end_ms,

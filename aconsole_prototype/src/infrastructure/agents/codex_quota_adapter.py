@@ -10,6 +10,9 @@ its valid sibling.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+
+from contracts.cli_limits_dto import CliQuotaWindow
 from contracts.stream_dto import StreamItem
 from core.tools.json_text_parser import JsonValue
 from infrastructure.agents.codex_stream_item import copy_text, integer, make_item, number
@@ -46,16 +49,11 @@ def _rate_item(
     window: dict[str, JsonValue],
     limits: dict[str, JsonValue],
 ) -> StreamItem | None:
+    parsed = parse_window(window)
+    if parsed is None:
+        return None
+    kind, used, resets_at = parsed.label, parsed.used_percent, parsed.resets_at
     minutes = integer(window.get("window_minutes"))
-    if minutes is None:
-        return None
-    kind = _WINDOWS.get(minutes)
-    if kind is None:
-        return None
-    used = _used(window)
-    if used is None:
-        return None
-    resets_at = integer(window.get("resets_at"))
     if resets_at is None:
         return None
     payload: dict[str, JsonValue] = {
@@ -73,11 +71,17 @@ def _rate_item(
     return make_item(tab_id, RATE_LIMIT_KIND, payload)
 
 
-def _used(window: dict[str, JsonValue]) -> float | None:
+def parse_window(window: Mapping[str, object]) -> CliQuotaWindow | None:
+    """A confirmed five-hour or seven-day window with its reset time."""
+    minutes = integer(window.get("window_minutes"))
+    kind = _WINDOWS.get(minutes) if minutes is not None else None
     used = number(window.get("used_percent"))
     if used is None:
         used = number(window.get("used_percentage"))
-    return used
+    resets_at = integer(window.get("resets_at"))
+    if kind is None or used is None or not 0 <= used <= 100 or resets_at is None:
+        return None
+    return CliQuotaWindow(kind, used, resets_at)
 
 
-__all__ = ["RATE_LIMIT_KIND", "TOKEN_COUNT_EVENT", "rate_items"]
+__all__ = ["RATE_LIMIT_KIND", "TOKEN_COUNT_EVENT", "parse_window", "rate_items"]

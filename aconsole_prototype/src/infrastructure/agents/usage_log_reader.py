@@ -30,6 +30,7 @@ from typing import BinaryIO
 import msgspec
 
 from application.use_cases.token_usage_event import TokenUsageEvent
+from infrastructure.agents.codex_quota_observation import observed_windows
 from infrastructure.agents.codex_usage_series import codex_events
 from infrastructure.agents.usage_fact import count, epoch_ms, is_object, text, usage_event
 from infrastructure.agents.usage_log_dto import (
@@ -67,7 +68,7 @@ def read_log(
     if source.kind is UsageLogKind.CLAUDE_TRANSCRIPT:
         return UsageBatch(_claude([row for _, row in rows], source, project_id), moved, more)
     events, moved = codex_events(rows, moved, source, project_id)
-    return UsageBatch(events, moved, more)
+    return UsageBatch(events, moved, more, quota=observed_windows(rows))
 
 
 def _resume(

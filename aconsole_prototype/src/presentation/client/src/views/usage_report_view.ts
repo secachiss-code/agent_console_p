@@ -102,7 +102,7 @@ export class UsageReportView {
         this.chart("Новые токены", state, NEW_SERIES, 190),
         this.chart("Повторное чтение кэша", state, READ_SERIES, 110),
         ...groups.map((kind) => this.breakdown(kind, slice, state.filters)),
-        this.table(state), ...(state.events ? [this.eventList(state.events)] : []),
+        this.quota(state.base), this.planUsage(slice), this.table(state), ...(state.events ? [this.eventList(state.events)] : []),
         ...(state.base.scope === "all" ? [] : [this.economy(state)]),
         this.coverage(slice), this.explanation(),
       );
@@ -287,6 +287,41 @@ export class UsageReportView {
     return section;
   }
 
+  private quota(report: UsageReport): HTMLElement {
+    const box = this.el("details", "usage-quota");
+    box.append(this.el("summary", "", "Квоты подписок"));
+    const severity: Readonly<Record<string, string>> = { ok: "норма", warn: "внимание", critical: "критично" };
+    for (const window of report.quota ?? []) {
+      box.append(this.el("p", "", `${window.profile_id} · ${window.window_kind}: `
+        + `${window.used_percent.toLocaleString("ru")}% · ${severity[window.severity] ?? window.severity} · сброс `
+        + new Date(window.resets_at_ms).toLocaleString("ru")
+        + " · получено " + new Date(window.observed_at_ms).toLocaleString("ru")));
+    }
+    if (!report.quota?.length) box.append(this.el("p", "", "Подтверждённых окон нет."));
+    return box;
+  }
+
+  private planUsage(slice: UsageReport): HTMLElement {
+    const box = this.el("details", "usage-plan");
+    box.append(this.el("summary", "", "Расход по узлам плана и попыткам"));
+    const table = this.el("table", "");
+    const line = (tag: "th" | "td", values: readonly string[]) => {
+      const row = this.el("tr", "");
+      row.append(...values.map((value) => this.el(tag, "", value)));
+      return row;
+    };
+    table.append(line("th", ["Проект", "План", "Узел", "Попытка", "Запросы",
+      "Свежий ввод", "Запись в кэш", "Чтение кэша", "Вывод", "Новые токены"]));
+    for (const row of [...(slice.plan_usage ?? [])].sort((a, b) => b.new - a.new)) {
+      table.append(line("td", [slice.names[row.project_id] ?? row.project_id,
+        row.plan_title ?? row.plan_id ?? "—", row.node_title ?? row.plan_node_id ?? "Без привязки к плану",
+        row.attempt_no === null ? "—" : String(row.attempt_no), requests(row),
+        ...[row.fresh, row.cache_write, row.cache_read, row.output, row.new].map(full)]));
+    }
+    box.append(table);
+    return box;
+  }
+
   private table(state: UsageViewState): HTMLElement {
     const box = this.el("details", "usage-table");
     const table = this.el("table", "");
@@ -344,7 +379,7 @@ export class UsageReportView {
         : event.session_title ?? `Удалённая сессия ${(event.session_id ?? "").slice(-6)}`;
       table.append(line("td", [new Date(event.at_ms).toLocaleString("ru"), session,
         event.model, ...[event.fresh, event.cache_write, event.cache_read, event.output].map(full),
-        event.plan === "bound" ? "узел плана" : "Без привязки к плану"]));
+        event.plan === "bound" ? `${event.plan_node_id ?? "Узел плана"} · попытка ${event.attempt_no ?? "—"}` : "Без привязки к плану"]));
     }
     section.append(table);
     if (events.error) section.append(this.el("p", "workspace-status", events.error));

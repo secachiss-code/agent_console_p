@@ -86,6 +86,16 @@ def build_report(
         "model": _group(cells, lambda owner, slot: slot.model),
         "project" if owner_is_project else "session": _group(cells, lambda owner, slot: owner),
     }
+    plans: defaultdict[tuple[str, str | None, str | None, int | None], list[UsageSlot]] = (
+        defaultdict(list))
+    for part in parts:
+        for slot in part.slots:
+            plans[part.project_id, slot.plan_id, slot.plan_node_id, slot.attempt_no].append(slot)
+    plan_usage = [
+        {"project_id": project, "plan_id": plan, "plan_node_id": node, "attempt_no": attempt,
+         "plan_title": slots[0].plan_title, "node_title": slots[0].node_title,
+         **_sum(slots)} for (project, plan, node, attempt), slots in plans.items()
+    ]
     delivered: defaultdict[tuple[str, str], list[int]] = defaultdict(lambda: [0, 0, 0])
     for part in parts:
         for mode, tool, answers, size, cut in part.deliveries:
@@ -100,7 +110,7 @@ def build_report(
             "period": {"from": query.start.isoformat(), "to": query.end.isoformat(),
                        "from_ms": query.start_ms, "to_ms": query.end_ms},
             "summary": summary, "series": series, "breakdown": breakdown,
-            "names": labels, "coverage": coverage}
+            "names": labels, "coverage": coverage, "plan_usage": plan_usage}
 
 
 def day_rows(

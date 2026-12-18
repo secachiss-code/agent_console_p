@@ -44,7 +44,7 @@ class BrowserTerminals:
         self._manager = PtyManager()
         self._sessions: dict[TerminalKey, BrowserTerminal] = {}
         self._exits = TerminalExits()
-        self._limits = BrowserTerminalLimits()
+        self._limits = BrowserTerminalLimits(settings)
         self._gateway: WsGateway | None = None
         self._locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
         """One launch or stop at a time in a project; projects do not wait for each other."""

@@ -54,7 +54,7 @@ test.afterAll(async () => {
   if (bundle) rmSync(bundle, { recursive: true, force: true });
 });
 
-interface Spend { agent: string; model: string; days_ago: number; fresh: number; cache_read: number; output: number }
+interface Spend { agent: string; model: string; days_ago: number; fresh: number; cache_read: number; output: number; plan_id?: string; plan_node_id?: string; attempt_no?: number }
 
 function seed(title: string, rows: readonly Spend[]): void {
   execFileSync(PYTHON, [join(APP, "tests/e2e/usage_seed.py"), join(dirname(root), "data"), title,
@@ -80,12 +80,19 @@ test("day, model, events, sorting, refresh and reset", async ({ page }) => {
   // Two days ago: opus 100 + sonnet 10; today: opus 1000. New tokens = fresh + output.
   seed("Usage", [
     { agent: "claude", model: "opus", days_ago: 2, fresh: 90, cache_read: 500, output: 10 },
-    { agent: "claude", model: "sonnet", days_ago: 2, fresh: 8, cache_read: 50, output: 2 },
+    { agent: "claude", model: "sonnet", days_ago: 2, fresh: 8, cache_read: 50, output: 2,
+      plan_id: "plan-a", plan_node_id: "node-a", attempt_no: 2 },
     { agent: "claude", model: "opus", days_ago: 0, fresh: 900, cache_read: 5000, output: 100 },
   ]);
   await page.locator('.shell-tab[data-panel="tokens"]').click();
   await expect(tile(page, "Новые токены")).toHaveText("1,1 тыс");
   await expect(page.locator(".usage-coverage summary")).toContainText("Полнота данных");
+
+  const plan = page.locator(".usage-plan");
+  await plan.locator("summary").click();
+  await expect(plan.getByRole("row", { name: /plan-a node-a 2 1 8 0 50 2 10/ })).toBeVisible();
+  await expect(plan).toContainText("Без привязки к плану");
+  await expect(page.locator(".usage-quota summary")).toHaveText("Квоты подписок");
 
   // The keyboard reaches the bars: two days ago is the third bar from the end.
   const bars = page.locator(".usage-chart").first().locator(".usage-hit");
@@ -101,6 +108,7 @@ test("day, model, events, sorting, refresh and reset", async ({ page }) => {
   await expect(page.locator(".usage-chip")).toHaveCount(2);
   await expect(tile(page, "Новые токены")).toHaveText("100");
   await expect(tile(page, "Чтение кэша")).toHaveText("500");
+  await expect(plan).not.toContainText("node-a");
 
   // The row of the table opens the events of the slice.
   await page.locator(".usage-table summary").click();

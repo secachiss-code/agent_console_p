@@ -52,6 +52,14 @@ export interface UsageDelivery {
   readonly bytes: number;
   readonly truncated: number;
 }
+export interface PlanUsage extends UsageCounters {
+  readonly project_id: string;
+  readonly plan_id: string | null;
+  readonly plan_node_id: string | null;
+  readonly attempt_no: number | null;
+  readonly plan_title?: string | null;
+  readonly node_title?: string | null;
+}
 export interface UsageReport {
   readonly scope: UsageScope;
   readonly tz: string;
@@ -62,6 +70,10 @@ export interface UsageReport {
   readonly breakdown: Readonly<Partial<Record<GroupKind, readonly UsageGroup[]>>>;
   readonly names: Readonly<Record<string, string>>;
   readonly coverage: UsageCoverage;
+  readonly quota?: readonly { readonly profile_id: string; readonly window_kind: string;
+    readonly used_percent: number; readonly resets_at_ms: number; readonly observed_at_ms: number;
+    readonly severity: string }[];
+  readonly plan_usage?: readonly PlanUsage[];
   readonly context?: { readonly deliveries: readonly UsageDelivery[] };
   readonly settings?: { readonly context_economy: boolean };
 }
@@ -80,6 +92,9 @@ export interface UsageEvent {
   readonly requests_known: number | null;
   readonly attribution: "session" | "deleted" | "unattributed";
   readonly plan: "bound" | "unbound";
+  readonly plan_id?: string | null;
+  readonly plan_node_id?: string | null;
+  readonly attempt_no?: number | null;
 }
 export interface UsageEventsPage {
   readonly events: readonly UsageEvent[];

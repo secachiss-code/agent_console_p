@@ -57,7 +57,8 @@ class TerminalLauncher:
         terminal_id: UUID | None = None
         launch = LocalPtyLaunch(home.root, executable) if self._execution is None else None
         capture = prepare_claude_capture(launch)
-        usage = UsageTracker(home.usage, raw.session_id, launch, capture)
+        usage = UsageTracker(home.usage, raw.session_id, launch, capture,
+                             profile=profile, settings=self._settings)
         web = home.web(self._approvals) if home.web is not None else None
         access = await open_access(home.state, raw.session_id, launch, profile, executable, web,
                                    home.economy)

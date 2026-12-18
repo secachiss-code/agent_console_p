@@ -53,6 +53,11 @@ class UsageSlot:
     cache_write: int
     cache_read: int
     output: int
+    plan_id: str | None = None
+    plan_node_id: str | None = None
+    attempt_no: int | None = None
+    plan_title: str | None = None
+    node_title: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

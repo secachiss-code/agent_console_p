@@ -204,3 +204,21 @@ def test_continued_file_keeps_its_generation(tmp_path: Path) -> None:
     # A position saved before 0.2.24 does not know its keys: the same change is a gap.
     legacy = msgspec.structs.replace(second.cursor, keyed=False)
     assert read_log(_CLAUDE, log, "prj", legacy).events == ()
+
+
+def test_codex_reads_quota_even_when_token_record_has_no_info(tmp_path: Path) -> None:
+    log = tmp_path / "rollout.jsonl"
+    _lines(log, {"type": "event_msg", "timestamp": "2026-12-09T10:00:00Z",
+                 "payload": {"type": "token_count", "info": None, "rate_limits": {
+                     "limit_id": "codex",
+                     "primary": {"used_percent": 12.5, "window_minutes": 300,
+                                 "resets_at": 1796890000},
+                     "secondary": {"used_percent": -1, "window_minutes": 10080,
+                                   "resets_at": 1796890000}}}})
+    batch = read_log(_CODEX, log, "prj", UsageCursor())
+    assert not batch.events
+    assert len(batch.quota) == 1
+    _, windows = batch.quota[0]
+    assert [(w.label, w.used_percent, w.resets_at) for w in windows] == [
+        ("5h", 12.5, 1796890000)]
+    assert not read_log(_CODEX, log, "prj", batch.cursor).quota

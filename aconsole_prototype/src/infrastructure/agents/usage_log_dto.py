@@ -8,6 +8,7 @@ from enum import StrEnum
 import msgspec
 
 from application.use_cases.token_usage_event import TokenUsageEvent
+from contracts.cli_limits_dto import CliQuotaWindow
 
 
 class UsageLogKind(StrEnum):
@@ -67,6 +68,7 @@ class UsageBatch:
     """The read stopped at its size limit; read again from ``cursor``."""
     unfinished: bool = False
     """The provider is still writing the last message."""
+    quota: tuple[tuple[int, tuple[CliQuotaWindow, ...]], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

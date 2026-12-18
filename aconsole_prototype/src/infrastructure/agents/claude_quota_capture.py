@@ -32,11 +32,15 @@ class ClaudeQuotaCapture:
         self.args: tuple[str, ...] = ("--settings", msgspec.json.encode(self.settings).decode())
 
     def read(self) -> tuple[CliQuotaWindow, ...]:
+        return self.read_observation()[1]
+
+    def read_observation(self) -> tuple[int, tuple[CliQuotaWindow, ...]]:
         try:
             with self._file.open("rb") as stream:
-                return msgspec.json.decode(stream.read(4096), type=tuple[CliQuotaWindow, ...])
+                at = os.fstat(stream.fileno()).st_mtime_ns // 1_000_000
+                return at, msgspec.json.decode(stream.read(4096), type=tuple[CliQuotaWindow, ...])
         except (OSError, msgspec.DecodeError):
-            return ()
+            return 0, ()
 
     def sessions(self) -> tuple[tuple[str, str], ...]:
         """Every session this CLI reported: its id and transcript in the daemon's view."""

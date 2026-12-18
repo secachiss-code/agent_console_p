@@ -39,20 +39,19 @@ def test_account_windows_survive_refresh_and_failed_probe() -> None:
         return replies.pop(0)
 
     async def scenario() -> None:
-        limits = status.BrowserTerminalLimits.__new__(status.BrowserTerminalLimits)
-        limits._accounts, limits._claude = {}, {}  # pyright: ignore[reportPrivateUsage]
+        limits = status.BrowserTerminalLimits()
         launch = LocalPtyLaunch(Path("/tmp"), Path("/usr/bin/codex"))
-        read = limits._account(launch, fetch)  # pyright: ignore[reportPrivateUsage]
+        read = limits._account(("profile", launch.executable), launch, fetch)  # pyright: ignore[reportPrivateUsage]
         assert not read.task.done()
         gate.set()
         await read.task
-        read = limits._account(launch, fetch)  # pyright: ignore[reportPrivateUsage]
+        read = limits._account(("profile", launch.executable), launch, fetch)  # pyright: ignore[reportPrivateUsage]
         assert read.windows == (window,)
         read.started_at -= status._REFRESH_S  # pyright: ignore[reportPrivateUsage]
-        read = limits._account(launch, fetch)  # pyright: ignore[reportPrivateUsage]
+        read = limits._account(("profile", launch.executable), launch, fetch)  # pyright: ignore[reportPrivateUsage]
         assert read.windows == (window,), "refresh in flight must keep the last windows"
         await read.task
-        read = limits._account(launch, fetch)  # pyright: ignore[reportPrivateUsage]
+        read = limits._account(("profile", launch.executable), launch, fetch)  # pyright: ignore[reportPrivateUsage]
         assert read.windows == (window,), "an empty probe must not erase the last windows"
         await limits.close()
 

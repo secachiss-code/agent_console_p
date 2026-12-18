@@ -31,11 +31,12 @@ def main() -> int:
                 """INSERT INTO token_usage_events (event_id, event_fingerprint, project_id,
                 work_session_id, tab_id, agent_kind, model_name, source, fresh_input_tokens,
                 cache_read_tokens, output_tokens, recorded_at_epoch_ms, requests_known,
-                provider_request_key)
-                VALUES (?, ?, ?, ?, ?, ?, ?, 'usage_log', ?, ?, ?, ?, 1, ?)""",
+                provider_request_key, plan_id, plan_node_id, attempt_no)
+                VALUES (?, ?, ?, ?, ?, ?, ?, 'usage_log', ?, ?, ?, ?, 1, ?, ?, ?, ?)""",
                 (ident, ident, project, session, session, row["agent"], row["model"],
                  row["fresh"], row["cache_read"], row["output"],
-                 now - int(str(row["days_ago"])) * 86_400_000, ident)).close()
+                 now - int(str(row["days_ago"])) * 86_400_000, ident,
+                 row.get("plan_id"), row.get("plan_node_id"), row.get("attempt_no"))).close()
     return 0
 
 
