@@ -72,7 +72,16 @@ export class TerminalView {
   constructor(parent: HTMLElement) {
     this.terminal = new Terminal({
       cursorBlink: true,
-      fontFamily: "IBM Plex Mono, monospace",
+      fontFamily: "IBM Plex Mono, ui-monospace, monospace",
+      // The dense surface of the Liquid Glass theme (--solid) and its palette.
+      theme: {
+        background: "#0d131c", foreground: "#e6edf5", cursor: "#7cb9ff", cursorAccent: "#0d131c",
+        selectionBackground: "rgba(124, 185, 255, 0.32)",
+        black: "#1b2533", red: "#ff6b6b", green: "#4fce8f", yellow: "#f0b429",
+        blue: "#7cb9ff", magenta: "#c49bff", cyan: "#5fd4e0", white: "#d5dee9",
+        brightBlack: "#5b6b80", brightRed: "#ff8a8a", brightGreen: "#7fe0ad", brightYellow: "#ffd166",
+        brightBlue: "#a8d1ff", brightMagenta: "#dbbfff", brightCyan: "#8fe6ef", brightWhite: "#f1f5f9",
+      },
     });
     this.terminal.open(parent);
   }
