@@ -31,7 +31,7 @@ def test_browser_test_commands_are_declared_in_the_manifest() -> None:
     assert manifest.scripts == {
         "dev": "vite",
         "build": "vite build",
-        "typecheck": "tsc --noEmit --strict",
+        "typecheck": "tsc --noEmit --strict && tsc --noEmit -p tsconfig.smoke.json",
         "test": "vitest run",
         "test:e2e": "playwright test",
     }
