@@ -28,7 +28,7 @@ async def fetch_codex_limits(launch: LocalPtyLaunch) -> tuple[CliQuotaWindow, ..
                 if child.stdin is None or child.stdout is None:
                     return ()
                 _send(child.stdin, {"id": 1, "method": "initialize", "params": {
-                    "clientInfo": {"name": "aconsole", "title": "AConsole", "version": "0.2.31"},
+                    "clientInfo": {"name": "aconsole", "title": "AConsole", "version": "0.2.32"},
                 }})
                 if not await _response(child.stdout, 1):
                     return ()
