@@ -48,7 +48,7 @@ class FixWorker:
         self._show = show
 
     async def run(self, item: FixItem, agent: Agent | None) -> FixItem:
-        item = self._step(item, "running", "Жду свежую проверку")
+        item = self._step(item, "check", "Жду свежую проверку")
         if not await checks.settle(self._analysis):
             return self._end(item, "failed", "Проверки не закончились вовремя")
         target = item.target
@@ -71,7 +71,7 @@ class FixWorker:
 
     async def _safe(self, item: FixItem, check: EnabledCheck) -> FixItem | None:
         """The end of the item, or ``None`` when a model should try."""
-        item = self._step(item, "running", "Безопасное исправление расширения")
+        item = self._step(item, "safe", "Безопасное исправление расширения")
         inputs = [path for path in self._analysis.queue.files
                   if matches(path, check.spec.inputs)]
         copy = await asyncio.to_thread(WorkCopy, self._root, [item.target.path, *inputs])
@@ -89,13 +89,13 @@ class FixWorker:
             await asyncio.to_thread(copy.close)
 
     async def _model(self, item: FixItem, check: EnabledCheck, agent: Agent, line: int) -> FixItem:
-        item = self._step(item, "running", "Готовлю копию проекта")
+        item = self._step(item, "copy", "Готовлю копию проекта")
         item = msgspec.structs.replace(item, method="model")
         copy = await asyncio.to_thread(WorkCopy, self._root, list(self._analysis.queue.files))
         try:
             details = await self._analysis.file(None, item.target.path)
             prompt = fix_prompt(item.target, copy.folder, line, details.links, details.symbols)
-            item = self._step(item, "running", f"Модель работает: {agent.kind}")
+            item = self._step(item, "model", f"Модель работает: {agent.kind}")
             answer = await run_agent(agent.kind, agent.executable, item.model, prompt,
                                      copy.folder, _AGENT_S)
             self._history.keep_text(item.fix_id, "answer", answer.text)
@@ -116,7 +116,7 @@ class FixWorker:
         files = tuple(sorted(changes))
         self._history.keep_text(item.fix_id, "diff", copy.diff(changes))
         self._history.keep_text(item.fix_id, "patch", copy.patch(changes).decode())
-        item = self._step(msgspec.structs.replace(item, files=files), "running",
+        item = self._step(msgspec.structs.replace(item, files=files), "verify",
                           "Повторная проверка анализатором")
         before = await checks.counts(self._analysis, check, (*files, item.target.path))
         outcome = await checks.recheck(self._extensions, self._root, copy, check, files)
@@ -135,14 +135,16 @@ class FixWorker:
         patch = self._history.text(item.fix_id, "patch")
         if not patch:
             return self._end(item, "failed", "Изменение не сохранилось")
+        item = self._step(item, "apply", "Применяю к проекту")
         problem = await asyncio.to_thread(apply_patch, self._root, patch.encode())
         if problem:
             return self._end(item, "failed", problem)
         _ = self._analysis.indexer.refresh(full=False)
         return self._end(item, "applied", "Исправлено и проверено")
 
-    def _step(self, item: FixItem, state: str, step: str) -> FixItem:
-        item = msgspec.structs.replace(item, state=state, step=step)
+    def _step(self, item: FixItem, stage: str, step: str) -> FixItem:
+        item = msgspec.structs.replace(item, state="running", stage=stage, step=step,
+                                       started_at_ms=item.started_at_ms or now_ms())
         self._show(item)
         return item
 

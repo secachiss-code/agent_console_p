@@ -47,6 +47,8 @@ export interface FixItem {
   readonly created_at_ms?: number;
   readonly finished_at_ms?: number;
   readonly step?: string;
+  readonly stage?: string;
+  readonly started_at_ms?: number;
   readonly reason?: string;
   readonly files?: readonly string[];
   readonly tokens_in?: number;
@@ -62,6 +64,8 @@ export interface FixQueue {
   readonly items: readonly FixItem[];
   readonly total: number;
   readonly added?: number;
+  readonly batch_total?: number;
+  readonly batch_done?: number;
 }
 
 export interface FixDetail {

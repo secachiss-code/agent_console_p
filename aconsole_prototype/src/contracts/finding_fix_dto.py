@@ -64,6 +64,10 @@ class FixItem(msgspec.Struct, frozen=True, kw_only=True):
     finished_at_ms: int = 0
     step: str = ""
     """What the running fix does now, or how a finished one ended, in words."""
+    stage: str = ""
+    """The stage reached: check, safe, copy, model, verify, apply; a finished fix keeps the
+    stage it ended at."""
+    started_at_ms: int = 0
     reason: str = ""
     files: tuple[str, ...] = ()
     tokens_in: int = 0
@@ -83,6 +87,9 @@ class FixQueue(msgspec.Struct, frozen=True, kw_only=True):
     total: int
     added: int = 0
     """How many fixes the request queued."""
+    batch_total: int = 0
+    """Fixes of the present batch: everything asked for since the queue was last empty."""
+    batch_done: int = 0
 
 
 class FixDetail(msgspec.Struct, frozen=True, kw_only=True):

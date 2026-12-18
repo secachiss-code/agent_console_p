@@ -78,7 +78,8 @@ class FindingFixes:
             for item in tuple(self.history.items.values()):
                 if item.state in ("failed", "cancelled"):
                     self.history.save(msgspec.structs.replace(
-                        item, state="queued", reason="", step="", finished_at_ms=0))
+                        item, state="queued", reason="", step="", stage="", finished_at_ms=0,
+                        started_at_ms=0, created_at_ms=now_ms()))
             self._paused = False
         self._start()
         self._show(None)
@@ -97,8 +98,11 @@ class FindingFixes:
         counts = Counter(item.state for item in items)
         state = "paused" if self._paused and counts["queued"] else \
             "running" if counts["running"] or counts["queued"] else "idle"
+        waiting = [item.created_at_ms for item in items if item.state in _OPEN]
+        batch = [item for item in items if waiting and item.created_at_ms >= min(waiting)]
         return FixQueue(state=state, counts=dict(counts), total=len(items),
-                        items=tuple(reversed(items[-limit:])))
+                        items=tuple(reversed(items[-limit:])), batch_total=len(batch),
+                        batch_done=sum(item.state not in _OPEN for item in batch))
 
     async def close(self) -> None:
         if self._task is not None:

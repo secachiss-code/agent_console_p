@@ -12,7 +12,7 @@ from pathlib import Path
 
 import msgspec
 import pytest
-from workspace_rig import WorkspaceRig  # pyright: ignore[reportImplicitRelativeImport]
+from tests.unit.bootstrap.workspace_rig import WorkspaceRig
 
 from application.interfaces.outbound.extension_store_protocol import ProjectCheck
 from bootstrap.finding_fixes import FindingFixes
@@ -84,6 +84,9 @@ def test_safe_fix_of_the_extension_is_checked_and_applied(tmp_path: Path) -> Non
                 "applied", "auto", True, ("app.py",)), item
             assert (rig.root / "app.py").read_text(encoding="utf-8") == "\nx = 1\n"
             assert "-import os" in fixes.history.text(item.fix_id, "diff")
+            assert item.stage == "apply" and 0 < item.started_at_ms <= item.finished_at_ms
+            queue = fixes.view(10)
+            assert (queue.batch_total, queue.batch_done) == (0, 0)
             status = await _settled(analysis)
             assert status.totals.errors == 0
             # Gone already: a second request skips it without a run.

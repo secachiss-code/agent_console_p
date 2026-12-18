@@ -15,6 +15,20 @@ const STATES: Readonly<Record<string, string>> = {
 const QUEUE: Readonly<Record<string, string>> = {
   idle: "Очередь пуста", running: "Идут исправления", paused: "Пауза",
 };
+/** The stages of one fix, in order; ``safe`` is the extension's own fix, without tokens. */
+const STAGES: readonly (readonly [string, string, string])[] = [
+  ["check", "Проверка", "Замечание ещё есть в свежем отчёте анализатора"],
+  ["safe", "Автоисправление", "Безопасное исправление самого расширения, без токенов"],
+  ["copy", "Копия", "Копия проиндексированных файлов во временном каталоге"],
+  ["model", "Модель", "Новая сессия CLI правит копию"],
+  ["verify", "Перепроверка", "Анализатор проверяет копию: замечание ушло, новых ошибок нет"],
+  ["apply", "Применение", "Изменение переносится в проект, если файлы там не менялись"],
+];
+const GUIDE = "Каждое исправление проходит этапы по очереди: " +
+  STAGES.map(([, title, hint]) => `${title} — ${hint.toLowerCase()}`).join("; ") +
+  ". «Автоисправление» идёт без модели; «Исправить моделью» пропускает автоисправление; " +
+  "«Исправить выбранные» сначала пробует автоисправление, остальное отдаёт модели. " +
+  "Изменение нескольких файлов ждёт «Применить». Очередь выполняет исправления по одному.";
 const MODELS: Readonly<Record<string, readonly string[]>> = {
   claude: ["haiku", "sonnet", "opus"],
 };
@@ -28,6 +42,7 @@ export class FixControls {
   private readonly models: HTMLDataListElement;
   private readonly state: HTMLElement;
   private readonly controls: HTMLElement;
+  private readonly progress: HTMLProgressElement;
   private queue: FixQueue | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private disposed = false;
@@ -64,10 +79,15 @@ export class FixControls {
     this.state = this.el("span", "fix-state");
     this.state.setAttribute("role", "status");
     this.controls = this.el("span", "fix-controls");
+    this.progress = this.el("progress", "fix-progress");
+    this.progress.hidden = true;
+    const guide = this.el("details", "fix-guide");
+    guide.append(this.text("summary", "Как это работает"), this.text("p", GUIDE));
     const all = this.button("Исправить выбранные", () => { void this.fixChosen(); });
     all.title = "Все замечания текущего фильтра: сначала безопасные автоисправления, " +
       "остальные — моделью, каждое в новой сессии";
-    this.bar.append(pick, this.model, this.models, all, this.state, this.controls);
+    this.bar.append(pick, this.model, this.models, all, this.progress, this.state, this.controls,
+      guide);
     this.fillModels();
     void this.refresh();
   }
@@ -162,6 +182,17 @@ export class FixControls {
     if (queue === null || this.disposed) return;
     const counts = queue.counts;
     const parts = [QUEUE[queue.state] ?? queue.state];
+    const total = queue.batch_total ?? 0;
+    const done = queue.batch_done ?? 0;
+    this.progress.hidden = total === 0;
+    this.progress.max = Math.max(1, total);
+    this.progress.value = done;
+    if (total) parts.push(`готово ${done} из ${total}`);
+    const current = queue.items.find((item) => item.state === "running");
+    if (current) {
+      parts.push(`сейчас: ${current.target.rule} в ${current.target.path.split("/").pop()} — ` +
+        `${current.step || "начинается"}${current.started_at_ms ? `, ${elapsed(current.started_at_ms)}` : ""}`);
+    }
     for (const state of ["queued", "running", "applied", "review", "failed"]) {
       if (counts[state]) parts.push(`${STATES[state]} ${counts[state]}`);
     }
@@ -197,7 +228,7 @@ export class FixControls {
         (item.cost_usd ? ` · $${item.cost_usd.toFixed(3)}` : "")));
     }
     if (item.finished_at_ms) head.append(this.text("span", clock(item.finished_at_ms)));
-    row.append(head, this.text("p", item.step || item.reason || item.target.message));
+    row.append(head, this.track(item), this.text("p", item.step || item.reason || item.target.message));
     if (item.state === "review") {
       row.append(this.button("Применить", () => { void this.decide("fix.apply", item.fix_id); }),
         this.button("Отклонить", () => { void this.decide("fix.discard", item.fix_id); }));
@@ -218,6 +249,35 @@ export class FixControls {
       row.append(details);
     }
     return row;
+  }
+
+  /** The stages of the fix: passed, current (or where it stopped), still ahead. */
+  private track(item: FixItem): HTMLElement {
+    const list = this.el("ol", "fix-track");
+    // «auto» never reaches a model; a model fix (also after a smart one found no safe fix)
+    // shows its own path.
+    const skipped = item.method === "auto" ? ["copy", "model"] : item.method === "model" ? ["safe"] : [];
+    const stages = STAGES.filter(([id]) => !skipped.includes(id));
+    const reached = stages.findIndex(([id]) => id === item.stage);
+    const ended = !["queued", "running"].includes(item.state);
+    stages.forEach(([id, title, hint], index) => {
+      const step = this.text("li", title);
+      step.title = hint;
+      step.dataset.stage = id;
+      let mark = reached < 0 ? "ahead" : index < reached ? "done" : index > reached ? "ahead" : "now";
+      if (mark === "now" && ended) {
+        mark = item.state === "applied" ? "done" : item.state === "review" ? "wait"
+          : item.state === "skipped" ? "done" : "stop";
+      }
+      if (item.state === "skipped" && index > reached) mark = "skip";
+      step.dataset.mark = mark;
+      list.append(step);
+    });
+    const time = item.started_at_ms
+      ? (item.finished_at_ms ? duration(item.finished_at_ms - item.started_at_ms)
+        : elapsed(item.started_at_ms)) : "";
+    if (time) list.append(this.text("li", time, "fix-time"));
+    return list;
   }
 
   private async detail(fixId: string, host: HTMLElement): Promise<void> {
@@ -289,4 +349,13 @@ export class FixControls {
     if (className) node.className = className;
     return node;
   }
+}
+
+function duration(ms: number): string {
+  const seconds = Math.max(0, Math.round(ms / 1000));
+  return seconds < 60 ? `${seconds} с` : `${Math.floor(seconds / 60)} мин ${seconds % 60} с`;
+}
+
+function elapsed(since: number): string {
+  return `идёт ${duration(Date.now() - since)}`;
 }
