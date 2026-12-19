@@ -88,6 +88,8 @@ export class SessionTerminalView {
   private running = false;
   private busy = false;
   private polling: Promise<void> | null = null;
+  /** A change was announced while a poll was in flight: that poll may predate it. */
+  private pollAgain = false;
   private dialogRefresh: ReturnType<typeof setTimeout> | null = null;
   private disposed = false;
   /** Why the last command, the last poll or the agent itself failed. */
@@ -164,7 +166,11 @@ export class SessionTerminalView {
       if (this.unified) {
         handleOutput(frame, this.active, { write: () => {
           // A notification only: the daemon reads the whole projection, so poll at most ~3 times a second.
-          this.dialogRefresh ??= setTimeout(() => { this.dialogRefresh = null; void this.refresh(); }, 300);
+          this.dialogRefresh ??= setTimeout(() => {
+            this.dialogRefresh = null;
+            if (this.polling) this.pollAgain = true;
+            void this.refresh();
+          }, 300);
         } });
       } else this.terminal.handleOutput(frame, this.active);
     });
@@ -319,6 +325,7 @@ export class SessionTerminalView {
     this.polling ??= this.poll().finally(() => {
       this.polling = null;
       this.startWanted();
+      if (this.pollAgain) { this.pollAgain = false; void this.refresh(); }
     });
     return this.polling;
   }
@@ -426,12 +433,16 @@ export class SessionTerminalView {
   }
 
   private presentDialog(result: TerminalStatus): void {
-    this.unified = result.dialog !== undefined;
+    // A session not started yet in the unified mode has no history: show an empty
+    // conversation, not a black terminal that disappears at the first start.
+    const dialog = result.dialog ??
+      (!result.running && uiPrefs().cliInterface === "unified" ? {} : undefined);
+    this.unified = dialog !== undefined;
     this.screen.hidden = this.unified;
     this.dialog.element.hidden = !this.unified;
-    if (result.dialog) {
-      this.dialog.render(result.dialog);
-      this.usage.setDialog(result.dialog);
+    if (dialog) {
+      this.dialog.render(dialog);
+      this.usage.setDialog(dialog);
       const profile = result.profile_id ?? "";
       if (profile && this.modelsFor !== profile && (profile !== this.modelsFailed || Date.now() - this.modelsAt > 60_000)) {
         this.modelsFor = profile;
