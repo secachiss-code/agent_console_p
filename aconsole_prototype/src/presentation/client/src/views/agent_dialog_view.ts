@@ -31,6 +31,7 @@ export interface DialogSnapshot {
   readonly last_output_at_ms?: number | null;
   readonly ready?: boolean;
   readonly error?: string;
+  readonly activity?: string;
 }
 
 type Send = (command: Record<string, unknown>) => boolean;
@@ -400,7 +401,9 @@ export class AgentDialogView {
     this.activity.hidden = !this.running || (!visible && this.activeTools.childElementCount === 0);
     this.progress.hidden = !visible;
     this.progress.dataset.waiting = String(waiting);
-    const status = waiting ? "Ждёт вашего ответа" : busy ? "Агент работает" : "Отправляем сообщение";
+    const status = waiting ? "Ждёт вашего ответа"
+      : busy ? (this.snapshot.activity === "thinking" ? "Агент рассуждает" : "Агент работает")
+      : "Отправляем сообщение";
     if (this.progressStatus.textContent !== status) this.progressStatus.textContent = status;
     const timing = visible && busy;
     this.progressTime.hidden = !timing;
@@ -425,8 +428,8 @@ export class AgentDialogView {
     const start = this.snapshot.started_at_ms ?? this.observedStart ?? now;
     this.progressTime.textContent = elapsedTime(start, now);
     const last = this.snapshot.last_output_at_ms;
-    this.lastOutput.textContent = last == null
-      ? "Пока без вывода"
+    this.lastOutput.textContent = this.snapshot.activity === "thinking" ? ""
+      : last == null ? "Пока без вывода"
       : `Последний вывод ${elapsedTime(last, now)} назад`;
   }
 

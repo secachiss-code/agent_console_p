@@ -163,6 +163,8 @@ class CodexDialog(PipeDialog):
                     status="running",
                     output=text(row.get("output")) + text(params.get("delta")),
                 )
+        elif method.startswith("item/reasoning/"):
+            self.state.thinking()
         elif method in ("item/started", "item/completed"):
             self.project_item(obj(params.get("item")), method.endswith("completed"))
         elif method == "turn/started":
@@ -190,6 +192,8 @@ class CodexDialog(PipeDialog):
         kind, ident = text(item.get("type")), text(item.get("id"))
         if not ident or kind == "userMessage":
             return
+        if kind == "reasoning" and not done:
+            self.state.thinking()
         status = "completed" if done else "running"
         if kind in ("agentMessage", "plan"):
             value = text(item.get("text"))

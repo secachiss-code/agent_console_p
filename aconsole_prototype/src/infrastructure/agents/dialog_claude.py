@@ -160,10 +160,14 @@ class ClaudeDialog(PipeDialog):
             self.message = text(obj(event.get("message")).get("id")) or new_id()
             self.parts.clear()
         elif kind == "content_block_start" and isinstance(index, int):
+            if obj(event.get("content_block")).get("type") in ("thinking", "redacted_thinking"):
+                self.state.thinking()
             self.block(self.message, index, obj(event.get("content_block")), running=True)
         elif kind == "content_block_delta" and isinstance(index, int):
             delta = obj(event.get("delta"))
-            if delta.get("type") == "text_delta":
+            if delta.get("type") == "thinking_delta":
+                self.state.thinking()
+            elif delta.get("type") == "text_delta":
                 self.state.put(
                     f"{self.message}:{index}",
                     "assistant",

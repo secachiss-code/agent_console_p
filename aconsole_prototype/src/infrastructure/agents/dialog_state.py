@@ -95,6 +95,8 @@ class DialogState:
         self.ready = False
         self.error = ""
         self.context: float | None = None
+        # "thinking" while the model reasons and shows nothing yet; empty otherwise.
+        self.activity = ""
         self.notify = notify
         self._deferred: asyncio.TimerHandle | None = None
         self.truncated = previous.get("truncated") is True
@@ -125,6 +127,7 @@ class DialogState:
         if entry != old:
             if self.busy and kind != "user":
                 self.last_output_at_ms = time_ns() // 1_000_000
+                self.activity = ""
             self.entries[ident] = entry
             # Streamed text and command output change many times a second: one write per
             # quarter second, and at once when the entry settles.
@@ -140,11 +143,24 @@ class DialogState:
         self.started_at_ms = time_ns() // 1_000_000
         self.last_output_at_ms = None
         self.error = ""
+        self.activity = ""
         self.put(ident, "user", content)
         return True
 
+    def thinking(self) -> None:
+        """The model reasons: a sign of life without an entry to show."""
+        if not self.busy:
+            return
+        self.last_output_at_ms = time_ns() // 1_000_000
+        if self.activity != "thinking":
+            self.activity = "thinking"
+            self.save()
+        else:
+            self._defer()
+
     def finish(self, error: str = "") -> None:
         self.busy = False
+        self.activity = ""
         self.error = error
         self.pending.clear()
         for entry in self.entries.values():
@@ -180,6 +196,7 @@ class DialogState:
             "pending": self.pending,
             "context": self.context,
             "truncated": self.truncated,
+            "activity": self.activity if self.busy else "",
         }
         raw = msgspec.json.encode(value)
         while len(raw) > 2 * 1024 * 1024 and len(self.entries) > 1:
