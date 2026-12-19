@@ -10,6 +10,9 @@ from core.errors.error_code import ErrorCode
 type JsonValue = None | bool | int | float | str | list[JsonValue] | dict[str, JsonValue]
 
 
+_DIGITS = frozenset("0123456789")
+
+
 class JsonTextParser:
     """JSON decoder that returns a concrete value instead of an untyped object."""
 
@@ -44,7 +47,7 @@ class JsonTextParser:
             return self._array()
         if char == "{":
             return self._object()
-        if char == "-" or char.isdecimal():
+        if char == "-" or char in _DIGITS:
             return self._number()
         _bad("invalid json")
 
@@ -129,16 +132,16 @@ class JsonTextParser:
         start = self._index
         if self._peek() == "-":
             self._index += 1
-        self._digits()
+        self._digits(integer=True)
         is_float = False
         if self._peek() == ".":
             is_float = True
             self._index += 1
             self._digits()
-        if self._peek() in "eE":
+        if self._peek() in ("e", "E"):
             is_float = True
             self._index += 1
-            if self._peek() in "+-":
+            if self._peek() in ("+", "-"):
                 self._index += 1
             self._digits()
         token = self._text[start : self._index]
@@ -149,13 +152,14 @@ class JsonTextParser:
             return value
         return int(token)
 
-    def _digits(self) -> None:
-        if self._index >= len(self._text) or not self._text[self._index].isdecimal():
+    def _digits(self, *, integer: bool = False) -> None:
+        """ASCII digits; only the integer part forbids a leading zero (``0.05`` is valid)."""
+        if self._peek() not in _DIGITS:
             _bad("invalid number")
-        if self._text[self._index] == "0":
+        if integer and self._text[self._index] == "0":
             self._index += 1
             return
-        while self._index < len(self._text) and self._text[self._index].isdecimal():
+        while self._peek() in _DIGITS:
             self._index += 1
 
     def _literal(self, token: str) -> None:
