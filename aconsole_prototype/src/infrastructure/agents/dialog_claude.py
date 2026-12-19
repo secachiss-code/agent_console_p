@@ -23,6 +23,8 @@ class ClaudeDialog(PipeDialog):
         self.effort_applied: str | None = None
         # The name last asked for: an alias such as "haiku" comes back as the full model id.
         self.model_applied = ""
+        # A turn stopped by the person ends as "interrupted", like a Codex turn.
+        self.stopping = False
 
     @override
     async def start(self) -> None:
@@ -52,6 +54,7 @@ class ClaudeDialog(PipeDialog):
         self.background(self.run_turn(prompt, model, effort, mode))
 
     async def run_turn(self, prompt: str, model: str, effort: str | None, mode: str) -> None:
+        self.stopping = False
         try:
             if mode and mode != self.state.mode:
                 await self.setting({"subtype": "set_permission_mode", "mode": mode})
@@ -94,6 +97,7 @@ class ClaudeDialog(PipeDialog):
 
     @override
     async def interrupt(self) -> None:
+        self.stopping = self.state.busy
         await self.write(
             {"type": "control_request", "request_id": new_id(), "request": {"subtype": "interrupt"}}
         )
@@ -124,8 +128,13 @@ class ClaudeDialog(PipeDialog):
             limit = obj(obj(event.get("modelUsage")).get(self.state.model)).get("contextWindow")
             self.state.context = claude_context(self.last_usage, limit)
             self.finish(
-                detail(event.get("errors") or event.get("result")) if event.get("is_error") else ""
+                detail(event.get("errors") or event.get("result"))
+                if event.get("is_error") and not self.stopping
+                else "Остановлено"
+                if self.stopping
+                else ""
             )
+            self.stopping = False
         elif kind == "control_request":
             self.background(control(self, event))
         elif kind == "control_response":
