@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from core.tools.json_text_parser import JsonValue
 from infrastructure.agents.dialog_pipe import PipeDialog
-from infrastructure.agents.dialog_provider import policy_decision
 from infrastructure.agents.dialog_state import obj, text
 
 
@@ -21,9 +20,10 @@ async def control(dialog: PipeDialog, event: dict[str, JsonValue]) -> None:
                 "updatedInput": {**original, "answers": obj(answer)},
             }
         else:
-            answer = await policy_decision("claude", tool, original)
-            if answer not in ("allow", "deny"):
-                answer = await dialog.ask(tool, original, approval=True)
+            # Claude asks here only after its PermissionRequest hook gave no answer, and that
+            # hook already took the request to the AConsole policy and queue: asking them
+            # again would put a second card for the same action and wait twice.
+            answer = await dialog.ask(tool, original, approval=True)
             response = (
                 {"behavior": "allow", "updatedInput": original}
                 if answer == "allow"
