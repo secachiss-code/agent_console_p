@@ -79,12 +79,14 @@ const REQUEST_TITLES = new Map([
   ["Bash", "Выполнить команду?"], ["Write", "Записать файл?"], ["Edit", "Изменить файл?"],
   ["MultiEdit", "Изменить файл?"], ["NotebookEdit", "Изменить блокнот?"],
   ["WebFetch", "Открыть страницу?"], ["AskUserQuestion", "Вопрос агента"],
+  ["ExitPlanMode", "Принять план и начать работу?"],
 ]);
 
 /** The part of a request a person decides on: the command, the file, the reason. */
 function requestGist(payload: unknown): string {
   if (typeof payload !== "object" || payload === null) return "";
   const value = payload as Record<string, unknown>;
+  if (typeof value.plan === "string" && value.plan) return value.plan;
   const parts: string[] = [];
   const command = value.command;
   if (typeof command === "string") parts.push(command);
