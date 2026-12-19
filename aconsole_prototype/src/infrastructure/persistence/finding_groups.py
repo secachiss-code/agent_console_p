@@ -36,6 +36,11 @@ _ROWS = """SELECT f.rowid AS id, target.extension_id AS extension_id, target.che
     ON target.input_key = f.input_key WHERE target.state = 'fresh'"""
 _CHILD = """SELECT *, CASE WHEN instr(rest, '/') THEN substr(rest, 1, instr(rest, '/') - 1)
     ELSE rest END AS child, instr(rest, '/') = 0 AS leaf FROM (SELECT *, {} AS rest FROM ({}))"""
+_COUNT = "SELECT COUNT(*) FROM (SELECT 1 FROM ({source}) GROUP BY {grouped})"
+_GROUP_ROWS = """SELECT {key}, {shown}, {severities}, MIN(message), COUNT(*) AS amount
+    FROM ({source}) GROUP BY {grouped}
+    ORDER BY SUM(severity = 'error') > 0 DESC, amount DESC, 1 LIMIT :limit OFFSET :offset"""
+_SUMS = "SELECT COUNT(*), {severities} FROM ({source})"
 _GROUPS = {
     # The key, the shown columns (extension, check, rule, path, leaf), the grouped ones.
     "rule": ("extension_id || '/' || check_id || '/' || rule",
@@ -76,17 +81,15 @@ def read_groups(
         source = _CHILD.format(rest, source)
     key, shown, grouped = _GROUPS[by]
     with closing(connection.execute(
-            f"SELECT COUNT(*), {_SEVERITIES} FROM ({source})", values)) as cursor:
+            _SUMS.format(severities=_SEVERITIES, source=source), values)) as cursor:
         sums: list[tuple[int, int | None, int | None, int | None, int]] = cursor.fetchall()
     total, errors, warnings, notes, files = sums[0]
     with closing(connection.execute(
-            f"SELECT COUNT(*) FROM (SELECT 1 FROM ({source}) GROUP BY {grouped})",
-            values)) as cursor:
+            _COUNT.format(source=source, grouped=grouped), values)) as cursor:
         counted: list[tuple[int]] = cursor.fetchall()
     with closing(connection.execute(
-        f"""SELECT {key}, {shown}, {_SEVERITIES}, MIN(message), COUNT(*) AS amount
-        FROM ({source}) GROUP BY {grouped}
-        ORDER BY SUM(severity = 'error') > 0 DESC, amount DESC, 1 LIMIT :limit OFFSET :offset""",
+        _GROUP_ROWS.format(
+            key=key, shown=shown, severities=_SEVERITIES, source=source, grouped=grouped),
         {**values, "limit": limit, "offset": offset})) as cursor:
         rows: list[tuple[str, str, str, str, str, int, int, int, int, int, str, int]] = (
             cursor.fetchall())

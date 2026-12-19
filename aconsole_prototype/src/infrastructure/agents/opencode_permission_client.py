@@ -11,11 +11,11 @@ to ``POST /api/session/<id>/permission/<request>/reply`` with ``once`` or
 from __future__ import annotations
 
 import base64
+import http.client
 import json
 import os
 import re
 import urllib.parse
-import urllib.request
 from pathlib import Path
 from typing import final
 
@@ -86,18 +86,28 @@ class OpenCodePermissions:
                 self._load()
             if not self._url:
                 return None
-            data = None if body is None else json.dumps(body).encode()
-            request = urllib.request.Request(self._url + path, data=data, method=method, headers={
-                "Authorization": self._auth, "Content-Type": "application/json"})
-            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
             try:
-                with opener.open(request, timeout=5) as response:  # pyright: ignore[reportAny]
-                    status: object = response.status  # pyright: ignore[reportAny]
-                    if isinstance(status, int) and not 200 <= status < 300:
-                        continue
-                    raw: bytes = response.read()  # pyright: ignore[reportAny]
-                return JsonSerializer.loads(raw.decode("utf-8")) if raw else {}
-            except (OSError, ValueError, AconsoleError):
+                url = urllib.parse.urlsplit(self._url + path)
+                if url.scheme not in ("http", "https") or not url.hostname:
+                    return None
+                target = url.path + (f"?{url.query}" if url.query else "")
+                data = None if body is None else json.dumps(body).encode()
+                headers = {"Authorization": self._auth, "Content-Type": "application/json"}
+                connection: http.client.HTTPConnection
+                if url.scheme == "https":
+                    connection = http.client.HTTPSConnection(url.hostname, url.port, timeout=5)
+                else:
+                    connection = http.client.HTTPConnection(url.hostname, url.port, timeout=5)
+                try:
+                    connection.request(method, target, body=data, headers=headers)
+                    with connection.getresponse() as response:
+                        if not 200 <= response.status < 300:
+                            continue
+                        raw: bytes = response.read()
+                    return JsonSerializer.loads(raw.decode("utf-8")) if raw else {}
+                finally:
+                    connection.close()
+            except (OSError, ValueError, AconsoleError, http.client.HTTPException):
                 continue
         return None
 

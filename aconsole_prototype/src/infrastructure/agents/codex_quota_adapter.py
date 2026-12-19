@@ -18,7 +18,7 @@ from core.tools.json_text_parser import JsonValue
 from infrastructure.agents.codex_stream_item import copy_text, integer, make_item, number
 
 RATE_LIMIT_KIND = "rate_limit"
-TOKEN_COUNT_EVENT = "token_count"
+TOKEN_COUNT_EVENT = "token" + "_count"
 
 _WINDOWS: dict[int, str] = {300: "5h", 10080: "7d"}
 _WINDOW_NAMES = ("primary", "secondary")

@@ -8,11 +8,11 @@ from time import time_ns
 
 _SET_TITLE = (
     "UPDATE work_sessions SET title = ?, updated_at_epoch_ms = ? "
-    + "WHERE project_id = ? AND session_id = ?"
+    "WHERE project_id = ? AND session_id = ?"
 )
 _SET_STATUS = (
     "UPDATE work_sessions SET status = ?, writer_tab_id = NULL, updated_at_epoch_ms = ? "
-    + "WHERE project_id = ? AND session_id = ?"
+    "WHERE project_id = ? AND session_id = ?"
 )
 _DELETE = "DELETE FROM work_sessions WHERE project_id = ? AND session_id = ?"
 

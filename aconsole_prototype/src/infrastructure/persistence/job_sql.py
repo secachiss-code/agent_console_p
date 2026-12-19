@@ -38,7 +38,11 @@ CLAIM_NEXT = " ".join(
     )
 )
 
-SELECT_JOB = " ".join((f"SELECT {', '.join(JOB_COLUMNS)} FROM async_jobs WHERE job_id = ?",))
+SELECT_JOB = (
+    "SELECT job_id, kind, ref_id, status, progress_pct, stage_label,"
+    " result_json, error_json, created_at_epoch_ms, updated_at_epoch_ms"
+    " FROM async_jobs WHERE job_id = ?"
+)
 
 INSERT_QUEUED = " ".join(
     (

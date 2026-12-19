@@ -93,8 +93,10 @@ async def run_agent(
     seen_ids: dict[str, str] = {}
 
     async def read_out() -> None:
-        assert process.stdout is not None
-        while raw := await process.stdout.readline():
+        stdout = process.stdout
+        if stdout is None:
+            return
+        while raw := await stdout.readline():
             line = raw[:_LINE].decode("utf-8", "replace")
             lines.append(line)
             output("out", line.rstrip("\n"))
@@ -107,8 +109,10 @@ async def run_agent(
                 seen(said)
 
     async def read_err() -> None:
-        assert process.stderr is not None
-        while raw := await process.stderr.readline():
+        stderr = process.stderr
+        if stderr is None:
+            return
+        while raw := await stderr.readline():
             line = raw[:_LINE].decode("utf-8", "replace").rstrip("\n")
             if sum(map(len, errors)) < _CAP:
                 errors.append(line)

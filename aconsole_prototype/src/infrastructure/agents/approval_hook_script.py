@@ -10,11 +10,12 @@ The ``session`` phase only tells the daemon which provider session started.
 The ``prompt`` phase adds a short note about the project state to the request.
 """
 
+import http.client
 import json
 import os
 import sys
 import time
-import urllib.request
+import urllib.parse
 from typing import TypeGuard
 
 
@@ -27,20 +28,34 @@ def _ask(phase: str, agent: str, payload: object) -> dict[str, object]:
     token = os.environ.get("ACONSOLE_HOOK_TOKEN", "")
     if not url.startswith("http://127.0.0.1:") or not token:
         return {}
+    try:
+        parts = urllib.parse.urlsplit(url)
+        port = parts.port
+    except ValueError:
+        return {}
+    if parts.hostname != "127.0.0.1" or port is None:
+        return {}
+    path = parts.path or "/"
+    if parts.query:
+        path = f"{path}?{parts.query}"
     body = json.dumps({"phase": phase, "agent": agent, "payload": payload}).encode()
-    request = urllib.request.Request(url, data=body, method="POST", headers={
-        "Content-Type": "application/json", "X-Aconsole-Token": token})
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     waits = phase not in ("session", "prompt") and (phase == "permission" or agent == "codex")
     timeout = 880 if waits else 20 if phase == "pre" else 2 if phase == "prompt" else 5
     started = time.monotonic()
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
     try:
-        with opener.open(request, timeout=timeout) as response:  # pyright: ignore[reportAny]
-            answer: object = json.loads(response.read())  # pyright: ignore[reportAny]
-    except (OSError, ValueError):
+        connection.request("POST", path, body=body, headers={
+            "Content-Type": "application/json", "X-Aconsole-Token": token})
+        response = connection.getresponse()
+        if not 200 <= response.status < 300:
+            return {}
+        answer: object = json.loads(response.read())  # pyright: ignore[reportAny]
+    except (OSError, ValueError, http.client.HTTPException):
         if phase == "pre" and waits and time.monotonic() - started > 5:
             return {"decision": "deny", "reason": "AConsole stopped before it answered"}
         return {}
+    finally:
+        connection.close()
     return answer if _object(answer) else {}
 
 

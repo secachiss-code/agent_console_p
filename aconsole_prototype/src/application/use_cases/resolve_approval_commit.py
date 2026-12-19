@@ -58,7 +58,8 @@ class _CommitMixin(_RuntimeBase):
     ) -> ApprovalResult:
         future = entry.ensure_loop_state()
         lock = entry.lock
-        assert lock is not None
+        if lock is None:
+            raise RuntimeError("approval entry lock is not initialized")
         async with lock:
             if entry.terminal is not None:
                 return entry.terminal

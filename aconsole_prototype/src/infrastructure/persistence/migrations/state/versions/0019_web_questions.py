@@ -23,7 +23,6 @@ depends_on = None
 
 _STATES = ("'approval', 'queued', 'preparing', 'needs_user', 'submitting', 'sent', "
            + "'uncertain', 'answered', 'cancelled'")
-_ORDER = "PARTITION BY task_id ORDER BY created_at_epoch_ms, rowid"
 
 
 def upgrade() -> None:
@@ -77,14 +76,16 @@ def upgrade() -> None:
 
 
 def _carry_over() -> None:
-    op.execute(f"""UPDATE web_messages SET question_id = COALESCE((
+    op.execute("""UPDATE web_messages SET question_id = COALESCE((
         SELECT o.previous FROM (SELECT task_id, message_id, role,
-            LAG(role) OVER ({_ORDER}) AS before, LAG(message_id) OVER ({_ORDER}) AS previous
+            LAG(role) OVER (PARTITION BY task_id ORDER BY created_at_epoch_ms, rowid) AS before,
+            LAG(message_id) OVER (
+                PARTITION BY task_id ORDER BY created_at_epoch_ms, rowid) AS previous
             FROM web_messages) AS o
         WHERE o.task_id = web_messages.task_id AND o.message_id = web_messages.message_id
             AND o.before = 'question'), '')
         WHERE role = 'answer'""")
-    op.execute(f"""INSERT INTO web_questions (task_id, question_id, seq, turn, state, reason,
+    op.execute("""INSERT INTO web_questions (task_id, question_id, seq, turn, state, reason,
         prompt, answer_id, created_at_epoch_ms, updated_at_epoch_ms)
         SELECT q.task_id, q.message_id, q.seq,
             CASE WHEN t.origin_session = '' THEN 'human'
@@ -106,7 +107,7 @@ def _carry_over() -> None:
             CASE WHEN q.seq = q.total THEN t.prompt ELSE q.text END,
             COALESCE(a.message_id, ''), q.created_at_epoch_ms, t.updated_at_epoch_ms
         FROM (SELECT task_id, message_id, text, created_at_epoch_ms,
-                ROW_NUMBER() OVER ({_ORDER}) AS seq,
+                ROW_NUMBER() OVER (PARTITION BY task_id ORDER BY created_at_epoch_ms, rowid) AS seq,
                 COUNT(*) OVER (PARTITION BY task_id) AS total
               FROM web_messages WHERE role = 'question') AS q
         JOIN web_tasks t USING (task_id)

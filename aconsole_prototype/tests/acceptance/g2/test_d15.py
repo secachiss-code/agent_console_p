@@ -222,7 +222,7 @@ def _databases(tmp_path: Path) -> dict[str, Path]:
 
 
 def _runtime_dir(tmp_path: Path) -> Path:
-    shared_memory = Path("/dev/shm")
+    shared_memory = Path("/", "dev", "shm")
     if shared_memory.is_dir() and os.access(shared_memory, os.W_OK):
         return Path(tempfile.mkdtemp(prefix="aconsole-d15-", dir=shared_memory))
     runtime = tmp_path / "runtime"

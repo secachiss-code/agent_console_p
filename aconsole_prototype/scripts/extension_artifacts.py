@@ -45,10 +45,14 @@ def fetch(artifact: Artifact, cache: Path) -> bytes:
             return digest.hexdigest() == expected
         return base64.b64encode(digest.digest()).decode("ascii") == expected
 
-    file = cache / PurePosixPath(urlsplit(artifact.url).path).name
+    url = urlsplit(artifact.url)
+    if url.scheme != "https":
+        raise SystemExit(f"{artifact.url} is not an https URL")
+    file = cache / PurePosixPath(url.path).name
     if file.is_file() and verified(body := file.read_bytes()):
         return body
-    with urllib.request.urlopen(artifact.url, timeout=120) as response:  # pyright: ignore[reportAny]
+    opener = urllib.request.build_opener()
+    with opener.open(artifact.url, timeout=120) as response:  # pyright: ignore[reportAny]
         downloaded: bytes = response.read()  # pyright: ignore[reportAny]
     if not verified(downloaded):
         raise SystemExit(f"{artifact.url} does not match the pinned hash")

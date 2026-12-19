@@ -26,6 +26,13 @@ _FINDINGS = """SELECT f.rowid, target.extension_id, target.check_id, target.scop
     ON target.input_key = f.input_key WHERE target.state = 'fresh'"""
 _ORDER = """ORDER BY f.path, f.line, f.col, f.rule, target.extension_id, target.check_id,
     f.ordinal LIMIT :limit"""
+_MARKED = """SELECT f.rowid, target.extension_id, target.check_id, target.scope,
+    target.tool_key, f.rule, f.severity, f.path, f.line, f.col, f.message, f.fingerprint
+    FROM analysis_findings AS f CROSS JOIN analysis_targets AS target
+    ON target.input_key = f.input_key WHERE target.state = 'fresh'
+    AND f.rowid IN (SELECT value FROM json_each(:ids))
+    ORDER BY f.path, f.line, f.col, f.rule, target.extension_id, target.check_id,
+    f.ordinal LIMIT :limit"""
 _AFTER = """(f.path, f.line, f.col, f.rule) >= (:path1, :line1, :col1, :rule1)
     AND (f.path, f.line, f.col, f.rule, target.extension_id, target.check_id, f.ordinal)
     > (:path1, :line1, :col1, :rule1, :extension1, :check1, :ordinal1)"""
@@ -57,8 +64,7 @@ def read_findings(
     start = 0 if after is None else next(
         (index for index, (ident, _) in enumerate(found, 1) if ident == after), len(found))
     marks = dict(found[start:start + limit])
-    items = _rows(connection, f"""{_FINDINGS}
-        AND f.rowid IN (SELECT value FROM json_each(:ids)) {_ORDER}""",
+    items = _rows(connection, _MARKED,
         {"ids": json.dumps(list(marks)), "limit": limit})
     return FindingsList(version, len(found), tuple(
         MarkedFinding(ident, item, marks[ident]) for ident, item in items))

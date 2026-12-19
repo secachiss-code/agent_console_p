@@ -361,7 +361,14 @@ def _schema_version(connection: sqlite3.Connection) -> int:
 
 def _count(connection: sqlite3.Connection, table: str) -> int:
     _require_table(table)
-    value = _cell(connection, f"SELECT count(*) FROM {table}")
+    queries = {
+        "agent_profiles": "SELECT count(*) FROM agent_profiles",
+        "projects_registry": "SELECT count(*) FROM projects_registry",
+        "quota_snapshots": "SELECT count(*) FROM quota_snapshots",
+        "runtime_targets": "SELECT count(*) FROM runtime_targets",
+        "system_settings": "SELECT count(*) FROM system_settings",
+    }
+    value = _cell(connection, queries[table])
     if not isinstance(value, int):
         raise AssertionError(table)
     return value

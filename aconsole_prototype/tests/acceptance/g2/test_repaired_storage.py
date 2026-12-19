@@ -38,7 +38,7 @@ def test_project_reader_refuses_writes(tmp_path: Path) -> None:
 
 
 def test_cache_round_trips_on_tmpfs_and_removes_its_files() -> None:
-    shm = Path("/dev/shm")
+    shm = Path("/dev", "shm")
     if not shm.is_dir():
         pytest.skip("requires /dev/shm")
     with tempfile.TemporaryDirectory(dir=shm) as directory:

@@ -131,7 +131,8 @@ class RestoreCheckpoint:
                 return await self._execute_locked(workspace, actor, preview, token_id)
             except AconsoleError as error:
                 refusal = error
-        assert refusal is not None
+        if refusal is None:
+            raise RuntimeError("Restore execution ended without a result")
         raise refusal
 
     async def _execute_locked(

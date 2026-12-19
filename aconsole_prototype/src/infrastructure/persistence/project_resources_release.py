@@ -6,6 +6,7 @@ import asyncio
 import sqlite3
 import threading
 from collections.abc import Callable
+from contextlib import suppress
 from pathlib import Path
 
 from infrastructure.persistence.cache_db import CacheDb
@@ -50,15 +51,11 @@ async def rollback(
     if cache is not None:
         _close_quietly(cache)
     if read_pool is not None:
-        try:
+        with suppress(BaseException):
             read_pool.close()
-        except BaseException:
-            pass
     if writer is not None:
-        try:
+        with suppress(BaseException):
             await writer.aclose(timeout=timeout)
-        except BaseException:
-            pass
 
 
 async def close_cache(resources: ProjectResources) -> None:

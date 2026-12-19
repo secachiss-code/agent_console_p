@@ -53,7 +53,7 @@ async def accept_websocket(
         await respond(writer, HTTPStatus.FORBIDDEN, b"")
         return
     accept = base64.b64encode(
-        hashlib.sha1(f"{key}{_GUID}".encode()).digest(),
+        hashlib.sha1(f"{key}{_GUID}".encode(), usedforsecurity=False).digest(),
     ).decode("ascii")
     writer.write(
         (

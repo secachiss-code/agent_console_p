@@ -87,14 +87,15 @@ class RequestSecondOpinion:
             JobKind.REVIEW_DIFF.value,
             redacted.text,
         )
-        if self._provider is None:
+        provider = self._provider
+        if provider is None:
             return ref
         job = await self._jobs.claim(project_id, ref.job_id)
         if job is None:
             invalid("review job is not available in this project", check="job")
         if job.status is not JobStatus.RUNNING:
             return job_ref(job, ref)
-        outcome = await self._run_provider(redacted)
+        outcome = await self._run_provider(provider, redacted)
         finished = await self._jobs.finish(project_id, ref.job_id, outcome)
         return job_ref(job if finished is None else finished, ref)
 
@@ -132,11 +133,14 @@ class RequestSecondOpinion:
             replacements=safe.replacements,
         )
 
-    async def _run_provider(self, request: RedactedRequest) -> ProviderOutcome:
-        assert self._provider is not None
+    async def _run_provider(
+        self,
+        provider: ReviewProvider,
+        request: RedactedRequest,
+    ) -> ProviderOutcome:
         deadline = self._clock() + self._timeout
         try:
-            return await self._provider.run(request, deadline=deadline)
+            return await provider.run(request, deadline=deadline)
         except asyncio.CancelledError:
             raise
         except Exception as error:

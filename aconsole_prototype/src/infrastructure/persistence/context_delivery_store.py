@@ -6,6 +6,7 @@ it is off until a person turns it on. Deliveries live in the project database.
 
 from __future__ import annotations
 
+import json
 import sqlite3
 import uuid
 from contextlib import closing
@@ -48,16 +49,22 @@ def delivery_totals(
         columns = {str(row[1]) for row in cursor.fetchall()}  # pyright: ignore[reportAny]
     if not columns:
         return ()
-    unchanged = "SUM(unchanged)" if "unchanged" in columns else "0"
-    where = "at_ms >= ? AND at_ms < ? AND (? IS NULL OR work_session_id = ?)"
-    params: list[object] = [start_ms, end_ms, session, session]
-    if sessions:
-        where += f" AND work_session_id IN ({', '.join('?' * len(sessions))})"
-        params.extend(sessions)
-    with closing(connection.execute(
-        f"""SELECT mode, tool, COUNT(*), SUM(bytes), SUM(truncated), {unchanged}
-        FROM context_deliveries WHERE {where} GROUP BY mode, tool ORDER BY mode, tool""", params,
-    )) as cursor:
+    if "unchanged" in columns:
+        query = """SELECT mode, tool, COUNT(*), SUM(bytes), SUM(truncated), SUM(unchanged)
+            FROM context_deliveries
+            WHERE at_ms >= ? AND at_ms < ? AND (? IS NULL OR work_session_id = ?)
+            AND (? OR work_session_id IN (SELECT value FROM json_each(?)))
+            GROUP BY mode, tool ORDER BY mode, tool"""
+    else:
+        query = """SELECT mode, tool, COUNT(*), SUM(bytes), SUM(truncated), 0
+            FROM context_deliveries
+            WHERE at_ms >= ? AND at_ms < ? AND (? IS NULL OR work_session_id = ?)
+            AND (? OR work_session_id IN (SELECT value FROM json_each(?)))
+            GROUP BY mode, tool ORDER BY mode, tool"""
+    params: list[object] = [
+        start_ms, end_ms, session, session, not sessions, json.dumps(list(sessions)),
+    ]
+    with closing(connection.execute(query, params)) as cursor:
         rows: list[tuple[object, ...]] = cursor.fetchall()
     return tuple((str(mode), str(tool), _int(answers), _int(size), _int(cut), _int(same))
                  for mode, tool, answers, size, cut, same in rows)

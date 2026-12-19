@@ -37,8 +37,9 @@ def open_jobs(connection: sqlite3.Connection, task_id: str = "") -> tuple[Concep
 
 
 def busy(connection: sqlite3.Connection, task_id: str) -> bool:
-    return cell(connection, "SELECT 1 FROM concept_jobs WHERE task_id = ? AND stage = 'new' "
-                + "LIMIT 1", (task_id,)) is not None
+    return cell(connection,
+                "SELECT 1 FROM concept_jobs WHERE task_id = ? AND stage = 'new' LIMIT 1",
+                (task_id,)) is not None
 
 
 def finish(connection: sqlite3.Connection, job: ConceptJob) -> bool:

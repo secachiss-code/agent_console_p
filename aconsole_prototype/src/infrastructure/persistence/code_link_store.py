@@ -18,7 +18,15 @@ from infrastructure.persistence.code_link_dto import SavedImport, SavedLinks
 
 LINKED = ("python", "rust", "csharp")
 _IMPORTS = "SELECT symbol_id, file_path, specifier, hint, target_path FROM code_imports"
-_OF_LANGUAGE = "file_path IN (SELECT path FROM code_files WHERE language = ?)"
+_IMPORTS_BY_FILE = (
+    "SELECT symbol_id, file_path, specifier, hint, target_path FROM code_imports"
+    " WHERE file_path IN (SELECT value FROM json_each(?))")
+_IMPORTS_BY_TARGET = (
+    "SELECT symbol_id, file_path, specifier, hint, target_path FROM code_imports"
+    " WHERE target_path IN (SELECT value FROM json_each(?))")
+_IMPORTS_BY_LANGUAGE = (
+    "SELECT symbol_id, file_path, specifier, hint, target_path FROM code_imports"
+    " WHERE file_path IN (SELECT path FROM code_files WHERE language = ?)")
 
 
 def declarations(connection: sqlite3.Connection, path: str) -> frozenset[object] | None:
@@ -63,9 +71,8 @@ def load_links(
         queries.append((_IMPORTS, ()))
     else:
         paths = json.dumps(sorted(changed))
-        queries += [(f"{_IMPORTS} WHERE {column} IN (SELECT value FROM json_each(?))", (paths,))
-                    for column in ("file_path", "target_path")]
-        queries += [(f"{_IMPORTS} WHERE {_OF_LANGUAGE}", (language,))
+        queries += [(_IMPORTS_BY_FILE, (paths,)), (_IMPORTS_BY_TARGET, (paths,))]
+        queries += [(_IMPORTS_BY_LANGUAGE, (language,))
                     for language in sorted(languages)]
     found: dict[str, SavedImport] = {}
     for query, parameters in queries:

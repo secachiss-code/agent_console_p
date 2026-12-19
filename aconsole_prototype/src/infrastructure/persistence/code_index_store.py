@@ -575,12 +575,11 @@ def _replace_symbols_and_edges(
     _delete_edges_with_source(connection, old_ids)
 
     stale = tuple(sorted(old_ids - new_ids))
-    if stale:
-        placeholders = _placeholders(len(stale))
+    for symbol_id in stale:
         _execute(
             connection,
-            f"DELETE FROM code_symbols WHERE symbol_id IN ({placeholders})",
-            stale,
+            "DELETE FROM code_symbols WHERE symbol_id = ?",
+            (symbol_id,),
         )
 
     for edge in edges:
@@ -651,14 +650,12 @@ def _delete_edges_with_source(
     connection: sqlite3.Connection,
     old_ids: set[str],
 ) -> None:
-    if not old_ids:
-        return
-    placeholders = _placeholders(len(old_ids))
-    _execute(
-        connection,
-        f"DELETE FROM code_edges WHERE src_symbol_id IN ({placeholders})",
-        tuple(sorted(old_ids)),
-    )
+    for old_id in sorted(old_ids):
+        _execute(
+            connection,
+            "DELETE FROM code_edges WHERE src_symbol_id = ?",
+            (old_id,),
+        )
 
 
 def _reject_foreign_ids(

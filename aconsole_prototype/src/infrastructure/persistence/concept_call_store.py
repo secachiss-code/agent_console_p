@@ -23,7 +23,11 @@ _JSON = """json_object('call_id', call_id, 'task_id', task_id, 'tool', tool,
     'reported', json(CASE reported_to WHEN '' THEN 'false' ELSE 'true' END),
     'base_revision', base_revision, 'answer_id', answer_id, 'decided', decided,
     'file', json(CASE result_kind WHEN 'file' THEN 'true' ELSE 'false' END))"""
-_VIEW = f"SELECT {_JSON} FROM concept_calls"
+_VIEW = """SELECT json_object('call_id', call_id, 'task_id', task_id, 'tool', tool,
+    'args', args_json, 'state', state, 'result', result,
+    'reported', json(CASE reported_to WHEN '' THEN 'false' ELSE 'true' END),
+    'base_revision', base_revision, 'answer_id', answer_id, 'decided', decided,
+    'file', json(CASE result_kind WHEN 'file' THEN 'true' ELSE 'false' END)) FROM concept_calls"""
 _RELEASED = """(c.reported_to = '' OR EXISTS (SELECT 1 FROM web_questions q
     WHERE q.task_id = c.task_id AND q.question_id = c.reported_to
     AND q.state = 'cancelled' AND q.granted = 0))"""
@@ -60,10 +64,22 @@ def find_call(connection: sqlite3.Connection, call_id: str) -> ConceptCallView |
 
 def visible_calls(connection: sqlite3.Connection, task_id: str) -> tuple[ConceptCallView, ...]:
     """Every waiting proposal of a dialog, and the latest 200 others, in their order."""
-    found = rows(connection, f"""SELECT body FROM (
-        SELECT * FROM (SELECT ({_JSON}) AS body, created_at_epoch_ms AS at, call_id
+    found = rows(connection, """SELECT body FROM (
+        SELECT * FROM (SELECT (json_object(
+            'call_id', call_id, 'task_id', task_id, 'tool', tool,
+            'args', args_json, 'state', state, 'result', result,
+            'reported', json(CASE reported_to WHEN '' THEN 'false' ELSE 'true' END),
+            'base_revision', base_revision, 'answer_id', answer_id, 'decided', decided,
+            'file', json(CASE result_kind WHEN 'file' THEN 'true' ELSE 'false' END))) AS body,
+            created_at_epoch_ms AS at, call_id
             FROM concept_calls WHERE task_id = ?1 AND state = 'pending')
-        UNION ALL SELECT * FROM (SELECT ({_JSON}) AS body, created_at_epoch_ms AS at, call_id
+        UNION ALL SELECT * FROM (SELECT (json_object(
+            'call_id', call_id, 'task_id', task_id, 'tool', tool,
+            'args', args_json, 'state', state, 'result', result,
+            'reported', json(CASE reported_to WHEN '' THEN 'false' ELSE 'true' END),
+            'base_revision', base_revision, 'answer_id', answer_id, 'decided', decided,
+            'file', json(CASE result_kind WHEN 'file' THEN 'true' ELSE 'false' END))) AS body,
+            created_at_epoch_ms AS at, call_id
             FROM concept_calls WHERE task_id = ?1 AND state != 'pending'
             ORDER BY created_at_epoch_ms DESC, call_id DESC LIMIT 200))
         ORDER BY at, call_id""", (task_id,))
@@ -71,14 +87,24 @@ def visible_calls(connection: sqlite3.Connection, task_id: str) -> tuple[Concept
 
 
 def pending(connection: sqlite3.Connection, task_id: str) -> bool:
-    return cell(connection, "SELECT 1 FROM concept_calls WHERE task_id = ? AND state = 'pending' "
-                + "LIMIT 1", (task_id,)) is not None
+    return cell(connection,
+                "SELECT 1 FROM concept_calls WHERE task_id = ? AND state = 'pending' LIMIT 1",
+                (task_id,)) is not None
 
 
 def unsent(connection: sqlite3.Connection, task_id: str) -> tuple[ConceptCallView, ...]:
     """Results that have not gone back to the model yet, in the order of their answers."""
-    found = rows(connection, f"""SELECT {_JSON} FROM concept_calls c
-        WHERE c.task_id = ? AND c.state NOT IN ('pending', 'stale') AND {_RELEASED}
+    found = rows(connection, """SELECT json_object(
+        'call_id', call_id, 'task_id', task_id, 'tool', tool,
+        'args', args_json, 'state', state, 'result', result,
+        'reported', json(CASE reported_to WHEN '' THEN 'false' ELSE 'true' END),
+        'base_revision', base_revision, 'answer_id', answer_id, 'decided', decided,
+        'file', json(CASE result_kind WHEN 'file' THEN 'true' ELSE 'false' END))
+        FROM concept_calls c
+        WHERE c.task_id = ? AND c.state NOT IN ('pending', 'stale')
+        AND (c.reported_to = '' OR EXISTS (
+        SELECT 1 FROM web_questions q WHERE q.task_id = c.task_id AND q.question_id = c.reported_to
+        AND q.state = 'cancelled' AND q.granted = 0))
         ORDER BY c.created_at_epoch_ms, c.ordinal""", (task_id,))
     return tuple(_CALL.decode(str(row[0])) for row in found)
 

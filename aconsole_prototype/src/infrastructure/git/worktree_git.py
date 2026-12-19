@@ -71,7 +71,8 @@ class WorktreeGit:
             fail_git("Git command is not allowed for a shadow checkpoint")
         argv = ["/usr/bin/git", *(flag for item in _CONFIG for flag in ("-c", item)), *args]
         try:
-            completed = subprocess.run(
+            # Fixed executable and allowlisted subcommand; arguments never pass through a shell.
+            completed = subprocess.run(  # noqa: S603
                 argv,
                 cwd=self._cwd,
                 env=_env(index),

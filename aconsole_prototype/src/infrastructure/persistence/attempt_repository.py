@@ -52,7 +52,8 @@ _ATTEMPT_COLUMNS = (
 
 _SELECT_ATTEMPT = " ".join(
     (
-        f"SELECT {', '.join(_ATTEMPT_COLUMNS)} FROM node_attempts",
+        "SELECT attempt_id, node_id, attempt_no, base_oid,",
+        "contract_sha256, status FROM node_attempts",
         "WHERE attempt_id = ?",
     )
 )

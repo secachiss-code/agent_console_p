@@ -25,21 +25,23 @@ INSERT INTO concept_revisions (
 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 """.strip()
 
-_REVISION_COLUMNS = """
+SELECT_HISTORY = """
+SELECT
     r.revision_id, r.concept_slug, r.revision_num, r.research_mode,
     r.summary, r.markdown_content, r.sources_json, r.prompt_used,
     r.verified_commit_oid, r.author_role, r.created_at_epoch_ms,
     d.title, d.status, d.project_id
-""".strip()
-SELECT_HISTORY = f"""
-SELECT {_REVISION_COLUMNS}
 FROM concept_revisions AS r
 JOIN concept_documents AS d ON d.slug = r.concept_slug
 WHERE r.concept_slug = ? AND d.project_id = ?
 ORDER BY r.revision_num
 """.strip()
-SELECT_REVISION = f"""
-SELECT {_REVISION_COLUMNS}
+SELECT_REVISION = """
+SELECT
+    r.revision_id, r.concept_slug, r.revision_num, r.research_mode,
+    r.summary, r.markdown_content, r.sources_json, r.prompt_used,
+    r.verified_commit_oid, r.author_role, r.created_at_epoch_ms,
+    d.title, d.status, d.project_id
 FROM concept_revisions AS r
 JOIN concept_documents AS d ON d.slug = r.concept_slug
 WHERE r.concept_slug = ? AND r.revision_num = ? AND d.project_id = ?

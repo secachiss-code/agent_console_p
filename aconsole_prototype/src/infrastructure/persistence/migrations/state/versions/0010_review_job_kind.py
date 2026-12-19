@@ -26,11 +26,13 @@ depends_on: str | None = None
 _OLD_KINDS = ("perplexity_deep", "gate_blast", "code_profile", "ci_run")
 _NEW_KINDS = (*_OLD_KINDS, "review_diff")
 _STATUSES = ("queued", "running", "succeeded", "failed", "cancelled")
-_COLUMNS = " ".join(
-    (
-        "job_id, kind, ref_id, status, progress_pct, stage_label, result_json,",
-        "error_json, created_at_epoch_ms, updated_at_epoch_ms",
-    )
+_COPY_ROWS_SQL = (
+    "INSERT INTO async_jobs_0010 ("
+    "job_id, kind, ref_id, status, progress_pct, stage_label, result_json, "
+    "error_json, created_at_epoch_ms, updated_at_epoch_ms"
+    ") SELECT "
+    "job_id, kind, ref_id, status, progress_pct, stage_label, result_json, "
+    "error_json, created_at_epoch_ms, updated_at_epoch_ms FROM async_jobs"
 )
 
 
@@ -49,7 +51,7 @@ def _ddl_batch() -> Generator[None]:
 def upgrade() -> None:
     with _ddl_batch():
         _create_replacement(_NEW_KINDS)
-        op.execute(f"INSERT INTO async_jobs_0010 ({_COLUMNS}) SELECT {_COLUMNS} FROM async_jobs")
+        op.execute(_COPY_ROWS_SQL)
         op.execute("DROP TABLE async_jobs")
         op.execute("ALTER TABLE async_jobs_0010 RENAME TO async_jobs")
 
@@ -59,7 +61,7 @@ def downgrade() -> None:
         op.execute("DELETE FROM operation_replays WHERE operation = 'research.review.submit'")
         op.execute("DELETE FROM async_jobs WHERE kind = 'review_diff'")
         _create_replacement(_OLD_KINDS)
-        op.execute(f"INSERT INTO async_jobs_0010 ({_COLUMNS}) SELECT {_COLUMNS} FROM async_jobs")
+        op.execute(_COPY_ROWS_SQL)
         op.execute("DROP TABLE async_jobs")
         op.execute("ALTER TABLE async_jobs_0010 RENAME TO async_jobs")
 

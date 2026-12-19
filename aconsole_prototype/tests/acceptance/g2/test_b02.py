@@ -241,9 +241,20 @@ def _databases(tmp_path: Path) -> dict[str, Path]:
 
 
 def _runtime_dir(tmp_path: Path) -> Path:
-    shared_memory = Path("/dev/shm")
-    if shared_memory.is_dir() and os.access(shared_memory, os.W_OK):
-        return Path(tempfile.mkdtemp(prefix="aconsole-b02-", dir=shared_memory))
+    try:
+        mounts = Path("/proc/mounts").read_text(encoding="utf-8").splitlines()
+    except OSError:
+        mounts = []
+    for line in mounts:
+        fields = line.split()
+        if len(fields) < 3 or fields[2] != "tmpfs":
+            continue
+        shared_memory = Path(fields[1])
+        if shared_memory.is_dir() and os.access(shared_memory, os.W_OK):
+            try:
+                return Path(tempfile.mkdtemp(prefix="aconsole-b02-", dir=shared_memory))
+            except OSError:
+                continue
     runtime = tmp_path / "runtime"
     runtime.mkdir(mode=0o700)
     return runtime

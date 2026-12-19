@@ -18,7 +18,6 @@ from infrastructure.persistence.project_state_location import (
 )
 from infrastructure.persistence.session_create_support import session_snapshot
 from infrastructure.persistence.session_repository import row_to_session_fields
-from infrastructure.persistence.session_sql import SESSION_COLUMNS
 from infrastructure.persistence.sqlite_read_pool import SqliteReadPool
 
 
@@ -73,10 +72,13 @@ def list_profiles(settings: ProjectRegistryQuery) -> tuple[str, ...]:
 
 
 def list_sessions(pool: SqliteReadPool, project_id: str) -> tuple[SessionSnapshot, ...]:
-    columns = ", ".join(SESSION_COLUMNS)
+    query = (
+        "SELECT session_id, project_id, title, worktree_path, status, writer_tab_id, "
+        "workspace_removed, is_isolated_worker, base_ref_oid "
+        "FROM work_sessions WHERE project_id = ? ORDER BY created_at_epoch_ms"
+    )
     with pool.connection() as connection, closing(connection.execute(
-        f"SELECT {columns} FROM work_sessions WHERE project_id = ? ORDER BY created_at_epoch_ms",
-        (project_id,),
+        query, (project_id,),
     )) as cursor:
         rows: object = cursor.fetchall()
     return tuple(session_snapshot(WorkSession(**row_to_session_fields(row))) for row in _rows(rows))

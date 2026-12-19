@@ -231,7 +231,8 @@ class _PngValidator:
             first = False
 
         self._finish()
-        assert self._ihdr is not None
+        if self._ihdr is None:
+            _reject("missing_ihdr", "PNG contains no IHDR")
         return PngMeta(
             width=self._ihdr.width,
             height=self._ihdr.height,
@@ -311,7 +312,8 @@ class _PngValidator:
             _reject("bad_plte", "An indexed image requires PLTE before IDAT")
         self._seen_idat = True
         decoder = self._decoder
-        assert decoder is not None
+        if decoder is None:
+            _reject("bad_ihdr", "IDAT appears before IHDR")
         crc = self._reader.read_stream(length, decoder.feed, prefix=b"IDAT")
         self._verify_crc(b"IDAT", crc=crc)
 
@@ -373,7 +375,8 @@ class _PngValidator:
         if self._ihdr.color_type == 3 and not self._seen_plte:
             _reject("bad_plte", "An indexed image requires PLTE")
         decoder = self._decoder
-        assert decoder is not None
+        if decoder is None:
+            _reject("bad_ihdr", "IDAT decoder is unavailable")
         decoder.finish()
 
 

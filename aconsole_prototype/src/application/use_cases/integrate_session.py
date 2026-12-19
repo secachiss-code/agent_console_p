@@ -50,7 +50,6 @@ from application.use_cases.preview_integration_validation import (
     project,
     required_id,
 )
-from core.errors.aconsole_error import AconsoleError
 
 
 class _SystemClock:
@@ -107,24 +106,18 @@ class IntegrateSession:
         root = await session_root(self._sessions, project_id, session_id)
         digest = action_digest(preview)
 
-        refusal: AconsoleError | None = None
         async with self._locks.lock_writer(principal):
-            try:
-                return await integrate_locked(
-                    self._git,
-                    self._confirm,
-                    self._audit,
-                    principal,
-                    preview,
-                    root,
-                    token,
-                    digest,
-                    confirmed_at_ms,
-                )
-            except AconsoleError as error:
-                refusal = error
-        assert refusal is not None
-        raise refusal
+            return await integrate_locked(
+                self._git,
+                self._confirm,
+                self._audit,
+                principal,
+                preview,
+                root,
+                token,
+                digest,
+                confirmed_at_ms,
+            )
 
     async def execute(
         self,

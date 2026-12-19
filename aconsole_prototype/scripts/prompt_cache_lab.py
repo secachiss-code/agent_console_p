@@ -24,11 +24,12 @@ from __future__ import annotations
 import argparse
 import csv
 import hashlib
+import http.client
 import json
 import os
 import sys
 import time
-import urllib.request
+import urllib.parse
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -176,10 +177,17 @@ def live_request(
 
 
 def _post(url: str, body: dict[str, object], headers: dict[str, str]) -> dict[str, object]:
-    request = urllib.request.Request(url, json.dumps(body).encode(), {
-        "content-type": "application/json", **headers})
-    with urllib.request.urlopen(request, timeout=120) as response:  # noqa: S310  # pyright: ignore[reportAny]
-        raw: bytes = response.read()  # pyright: ignore[reportAny]
+    parts = urllib.parse.urlsplit(url)
+    if parts.scheme != "https" or not parts.hostname:
+        raise ValueError("only https URLs are permitted")
+    connection = http.client.HTTPSConnection(parts.hostname, parts.port, timeout=120)
+    try:
+        connection.request("POST", parts.path or "/", json.dumps(body).encode(), {
+            "content-type": "application/json", **headers})
+        with connection.getresponse() as response:
+            raw: bytes = response.read()
+    finally:
+        connection.close()
     answer: object = json.loads(raw)  # pyright: ignore[reportAny]
     return _object(_object(answer).get("usage"))
 

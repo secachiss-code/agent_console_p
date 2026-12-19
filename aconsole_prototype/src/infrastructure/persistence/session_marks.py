@@ -17,10 +17,9 @@ from dataclasses import dataclass
 from domain.analysis.analysis_enums import SessionMark
 from domain.quality.finding_enums import FindingSeverity
 
-_RANK = "CASE f.severity WHEN 'error' THEN 2 WHEN 'warning' THEN 1 ELSE 0 END"
 # ``comparable`` is false for another package or settings and for a scope that had no
 # fresh report then. A file that was not there yet is comparable: all its findings are new.
-_MARKED = f"""WITH moved AS MATERIALIZED (
+_MARKED = """WITH moved AS MATERIALIZED (
     SELECT target.input_key, target.extension_id, target.check_id, scope.input_key AS base_key,
     tool.tool_key IS target.tool_key AND CASE WHEN scope.scope IS NULL
         THEN target.scope != '' ELSE scope.input_key IS NOT NULL END AS comparable
@@ -34,15 +33,20 @@ _MARKED = f"""WITH moved AS MATERIALIZED (
         OR target.scope IN (SELECT value FROM json_each(:paths)))
     AND NOT (tool.tool_key IS target.tool_key AND scope.input_key IS target.input_key)
 ), present AS (
-    SELECT f.rowid AS id, extension_id, check_id, comparable, fingerprint, {_RANK} AS rank,
+    SELECT f.rowid AS id, extension_id, check_id, comparable, fingerprint,
+    CASE f.severity WHEN 'error' THEN 2 WHEN 'warning' THEN 1 ELSE 0 END AS rank,
     f.severity, f.path, f.line, f.col, f.rule, f.ordinal, ROW_NUMBER() OVER (
         PARTITION BY extension_id, check_id, fingerprint
-        ORDER BY {_RANK} DESC, f.line, f.col, f.ordinal) AS place
+        ORDER BY CASE f.severity WHEN 'error' THEN 2 WHEN 'warning' THEN 1 ELSE 0 END DESC,
+        f.line, f.col, f.ordinal) AS place
     FROM moved CROSS JOIN analysis_findings AS f ON f.input_key = moved.input_key
     WHERE :paths IS NULL OR f.path IN (SELECT value FROM json_each(:paths))
 ), past AS MATERIALIZED (
-    SELECT extension_id, check_id, fingerprint, {_RANK} AS rank, ROW_NUMBER() OVER (
-        PARTITION BY extension_id, check_id, fingerprint ORDER BY {_RANK} DESC) AS place
+    SELECT extension_id, check_id, fingerprint,
+    CASE f.severity WHEN 'error' THEN 2 WHEN 'warning' THEN 1 ELSE 0 END AS rank,
+    ROW_NUMBER() OVER (
+        PARTITION BY extension_id, check_id, fingerprint
+        ORDER BY CASE f.severity WHEN 'error' THEN 2 WHEN 'warning' THEN 1 ELSE 0 END DESC) AS place
     FROM moved CROSS JOIN analysis_findings AS f ON f.input_key = moved.base_key
     WHERE comparable AND (:paths IS NULL OR f.path IN (SELECT value FROM json_each(:paths)))
 ), marked AS (

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import tempfile
 from pathlib import Path
 from typing import final
 
@@ -62,7 +63,7 @@ class BrowserWorkspace:
         state_dir = state_dir_for(config.settings_path)
         registry = ProjectDbRegistry(
             resolver if state_dir is None else data_state_resolver(resolver, state_dir),
-            Path(os.environ.get("XDG_RUNTIME_DIR") or "/dev/shm"),
+            Path(os.environ.get("XDG_RUNTIME_DIR") or tempfile.gettempdir()),
         )
         self.projects = ProjectLifecycle(registry)
         self.sessions = BrowserSessions(

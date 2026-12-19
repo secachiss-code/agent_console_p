@@ -97,7 +97,8 @@ class _FlowMixin(_RuntimeBase):
         future = entry.ensure_loop_state()
         del future
         lock = entry.lock
-        assert lock is not None
+        if lock is None:
+            raise RuntimeError("approval entry lock is not initialized")
         self._ensure_watcher(entry)
         async with lock:
             if entry.terminal is not None:
