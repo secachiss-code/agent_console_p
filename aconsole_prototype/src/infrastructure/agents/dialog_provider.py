@@ -64,6 +64,10 @@ class DialogProvider(ABC):
     @abstractmethod
     async def start(self) -> None: ...
 
+    def alive(self) -> bool:
+        """False once the CLI behind the conversation is gone."""
+        return True
+
     async def send(
         self, ident: str, prompt: str, model: str, effort: str | None = None, mode: str = ""
     ) -> None:

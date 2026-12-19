@@ -42,6 +42,10 @@ class PipeDialog(DialogProvider, ABC):
         self.stderr = asyncio.create_task(self.read_stderr())
         self.reader = asyncio.create_task(self.read())
 
+    @override
+    def alive(self) -> bool:
+        return self.reader is not None and not self.reader.done()
+
     async def read_stderr(self) -> None:
         assert self.child is not None and self.child.stderr is not None
         while chunk := await self.child.stderr.read(4096):

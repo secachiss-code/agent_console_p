@@ -410,3 +410,34 @@ def test_claude_alias_is_switched_once(tmp_path: Path) -> None:
         assert switched == ["haiku", "opus"]
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("kind", ["codex", "claude"])
+def test_cli_that_exits_at_start_reports_its_reason(tmp_path: Path, kind: str) -> None:
+    """No 45 s wait for a dead CLI, no empty error, no conversation that looks alive."""
+
+    async def run() -> None:
+        executable = tmp_path / kind
+        executable.write_text(
+            f"#!{sys.executable}\nimport sys\n"
+            "sys.stderr.write('Error: bad setting\\n')\nsys.exit(2)\n"
+        )
+        executable.chmod(0o700)
+        history = tmp_path / "dead.json"
+        session = PtySession(
+            DialogLaunch(tmp_path, executable, kind=kind, history=history), lambda _: None
+        )
+        try:
+            _ = await session.start()
+            async with asyncio.timeout(10):
+                while "bad setting" not in text(read_dialog(history).get("error")):
+                    await asyncio.sleep(0.025)
+                _ = await session.wait_closed()
+            assert read_dialog(history).get("ready") is False
+        finally:
+            child = session.child
+            session.close()
+            if child is not None:
+                await terminate_and_reap(child)
+
+    asyncio.run(run())

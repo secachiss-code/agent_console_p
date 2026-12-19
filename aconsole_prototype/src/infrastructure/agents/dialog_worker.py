@@ -30,7 +30,8 @@ async def main() -> None:
     )
     try:
         await provider.start()
-        state.ready = True
+        # A CLI that exited at once (bad arguments, no login) leaves nothing to talk to.
+        state.ready = provider.alive()
         state.save()
         while state.ready:
             try:
@@ -63,7 +64,8 @@ async def main() -> None:
                 state.save()
     except (ValueError, OSError, TimeoutError, AconsoleError) as error:
         state.ready = False
-        state.finish(str(error)[:1000])
+        # The reason the CLI gave (its stderr) outranks an empty TimeoutError.
+        state.finish(state.error or str(error)[:1000] or type(error).__name__)
     finally:
         transport.close()
         await provider.close()

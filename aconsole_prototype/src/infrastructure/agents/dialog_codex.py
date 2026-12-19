@@ -28,7 +28,16 @@ class CodexDialog(PipeDialog):
         self.calls[ident] = future
         try:
             await self.write({"id": ident, "method": method, "params": params})
-            return await asyncio.wait_for(future, 45)
+            # A CLI that exits never answers: stop waiting with its reason, not after 45 s.
+            waits: set[asyncio.Future[JsonValue] | asyncio.Task[None]] = {future}
+            if self.reader is not None:
+                waits.add(self.reader)
+            _ = await asyncio.wait(waits, timeout=45, return_when=asyncio.FIRST_COMPLETED)
+            if future.done():
+                return future.result()
+            if self.reader is not None and self.reader.done():
+                raise OSError(self.state.error or "Codex закрылся, не ответив")
+            raise TimeoutError(f"Codex не ответил на {method}")
         finally:
             _ = self.calls.pop(ident, None)
 
