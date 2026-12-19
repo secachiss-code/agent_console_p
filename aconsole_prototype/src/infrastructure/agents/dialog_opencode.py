@@ -40,6 +40,7 @@ class OpenCodeDialog(DialogProvider):
         self.task: asyncio.Task[None] | None = None
         self.forms: set[str] = set()
         self.form_tasks: set[asyncio.Task[None]] = set()
+        self.models: asyncio.Task[None] | None = None
 
     async def request(
         self, method: str, path: str, body: JsonValue = None, *, timeout: float = 10
@@ -62,13 +63,10 @@ class OpenCodeDialog(DialogProvider):
         self.state.provider_id = self.session
         await self.refresh_messages()
         await self.refresh_context()
-        try:
-            self.state.efforts = model_variants(await self.request("GET", "/api/model", timeout=4))
-            if not self.state.model and self.state.efforts:
-                default = obj(await self.request("GET", "/api/model/default", timeout=4))
-                self.state.model = model_id(obj(default.get("data")))
-        except OSError, ValueError, AconsoleError, http.client.HTTPException:
-            pass
+        await self.refresh_session()
+        if not await self.load_models():
+            # A fresh server answers with an empty catalog for a second or more.
+            self.models = asyncio.create_task(self.retry_models())
         self.state.modes = ["build", "plan"]
         try:
             modes = primary_agents(await self.request("GET", "/api/agent", timeout=4))
@@ -77,6 +75,40 @@ class OpenCodeDialog(DialogProvider):
         except OSError, ValueError, AconsoleError, http.client.HTTPException:
             pass
         self.state.save()
+
+    async def refresh_session(self) -> None:
+        """The session's own model, reasoning variant and agent: what the next turn will use."""
+        try:
+            data = obj(obj(await self.request("GET", self.path, timeout=4)).get("data"))
+        except OSError, ValueError, AconsoleError, http.client.HTTPException:
+            return
+        model = obj(data.get("model"))
+        if name := model_id(model):
+            self.state.model = name
+            variant = text(model.get("variant"))
+            self.state.effort = "" if variant == "default" else variant
+        if agent := text(data.get("agent")):
+            self.state.mode = agent
+
+    async def load_models(self) -> bool:
+        try:
+            efforts = model_variants(await self.request("GET", "/api/model", timeout=4))
+            if not efforts:
+                return False
+            self.state.efforts = efforts
+            if not self.state.model:
+                default = obj(await self.request("GET", "/api/model/default", timeout=4))
+                self.state.model = model_id(obj(default.get("data")))
+        except OSError, ValueError, AconsoleError, http.client.HTTPException:
+            return False
+        return True
+
+    async def retry_models(self) -> None:
+        for _ in range(60):
+            await asyncio.sleep(0.5)
+            if await self.load_models():
+                self.state.save()
+                return
 
     @override
     def submit(self, prompt: str, model: str, effort: str | None, mode: str) -> None:
@@ -92,7 +124,9 @@ class OpenCodeDialog(DialogProvider):
             if selected != self.state.model or (effort is not None and effort != self.state.effort):
                 provider, _, name = selected.partition("/")
                 if not provider or not name:
-                    raise ValueError("OpenCode model must be provider/model")
+                    raise ValueError(
+                        "Модель OpenCode пока неизвестна: выберите её в списке (provider/model)"
+                    )
                 reference: dict[str, JsonValue] = {"providerID": provider, "id": name}
                 if effort is not None:
                     reference["variant"] = effort or "default"
@@ -158,10 +192,11 @@ class OpenCodeDialog(DialogProvider):
             window = obj((obj(response.get("data")) or response).get("window"))
             self.state.context = context_percent(window.get("measured"), window.get("limit"))
             model = obj(window.get("model"))
-            if model:
-                self.state.model = "/".join(
-                    filter(None, (text(model.get("providerID")), text(model.get("id"))))
-                )
+            if name := model_id(model):
+                self.state.model = name
+                if "variant" in model:
+                    variant = text(model.get("variant"))
+                    self.state.effort = "" if variant == "default" else variant
         except OSError, ValueError, AconsoleError, http.client.HTTPException:
             self.state.context = None
 
@@ -196,5 +231,7 @@ class OpenCodeDialog(DialogProvider):
         await super().close()
         for task in self.form_tasks:
             _ = task.cancel()
+        if self.models is not None:
+            _ = self.models.cancel()
         if self.task is not None and not self.task.done():
             _ = self.task.cancel()

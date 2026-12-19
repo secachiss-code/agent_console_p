@@ -228,6 +228,7 @@ def test_opencode_dialog_bridge(tmp_path: Path) -> None:
         submitted = False
         variants: list[str] = []
         agents: list[str] = []
+        catalog_reads = 0
 
         def respond(self, value: object) -> None:
             raw = json.dumps(value).encode()
@@ -264,8 +265,25 @@ def test_opencode_dialog_bridge(tmp_path: Path) -> None:
                 )
                 return
             if self.path == "/api/model":
+                Server.catalog_reads += 1
+                # A fresh OpenCode server answers with an empty catalog at first.
                 self.respond(
-                    {"data": [{"providerID": "go", "id": "test", "variants": [{"id": "high"}]}]}
+                    {"data": []}
+                    if Server.catalog_reads == 1
+                    else {
+                        "data": [{"providerID": "go", "id": "test", "variants": [{"id": "high"}]}]
+                    }
+                )
+                return
+            if self.path == "/api/session/session-1":
+                self.respond(
+                    {
+                        "data": {
+                            "id": "session-1",
+                            "agent": "custom",
+                            "model": {"providerID": "go", "id": "test", "variant": "high"},
+                        }
+                    }
                 )
                 return
             if self.path == "/api/model/default":
@@ -308,8 +326,14 @@ def test_opencode_dialog_bridge(tmp_path: Path) -> None:
         )
         await adapter.start()
         state.ready = True
+        # The session's own variant and agent are shown before the first turn.
+        assert (state.model, state.effort, state.mode) == ("go/test", "high", "custom")
+        assert state.efforts == {}
+        assert adapter.models is not None
+        await adapter.models
         assert state.efforts == {"go/test": ["high"]}
         assert state.modes == ["build", "custom"]
+        state.effort, state.mode = "", ""
         await adapter.send("user-1", "test", "", "high", "custom")
         assert adapter.task is not None
         await adapter.task
