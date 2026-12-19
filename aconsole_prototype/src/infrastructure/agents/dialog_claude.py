@@ -13,6 +13,30 @@ from infrastructure.agents.dialog_pipe import PipeDialog
 from infrastructure.agents.dialog_state import DialogState, detail, items, new_id, obj, text
 
 
+def tool_text(name: str, value: dict[str, JsonValue]) -> str:
+    """The input of a Claude tool as a person reads it; JSON for the rest."""
+    path = text(value.get("file_path")) or text(value.get("notebook_path"))
+    if name == "Bash" and text(value.get("command")):
+        return text(value.get("command"))
+    if name == "Write" and path:
+        return f"{path}\n{text(value.get('content'))}"
+    if name == "Edit" and path:
+        old, new = text(value.get("old_string")), text(value.get("new_string"))
+        return (
+            f"{path}\n"
+            + "".join(f"-{line}\n" for line in old.splitlines())
+            + "".join(f"+{line}\n" for line in new.splitlines())
+        )
+    if name in ("Read", "NotebookEdit") and path:
+        return path
+    for key in ("pattern", "url", "query"):
+        if name in ("Grep", "Glob", "WebFetch", "WebSearch") and text(value.get(key)):
+            return text(value.get(key)) + (
+                f"  ({text(value.get('path'))})" if value.get("path") else ""
+            )
+    return detail(value)
+
+
 @final
 class ClaudeDialog(PipeDialog):
     def __init__(self, state: DialogState, command: tuple[str, ...], args: tuple[str, ...]) -> None:
@@ -220,7 +244,7 @@ class ClaudeDialog(PipeDialog):
             self.state.put(
                 ident,
                 "tool",
-                "" if running else detail(block.get("input")),
+                "" if running else tool_text(text(block.get("name")), obj(block.get("input"))),
                 name=text(block.get("name")),
                 status="running",
             )
