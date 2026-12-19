@@ -13,6 +13,8 @@ export interface SessionMenuTarget {
   readonly title: string;
   readonly archived: boolean;
   readonly running: boolean;
+  /** The CLI profile of the running agent, if one runs. */
+  readonly profile?: string;
   /** The row the menu belongs to; rename edits its title in place. */
   readonly item: HTMLElement;
   readonly anchor: HTMLElement;
@@ -112,19 +114,16 @@ export class SessionMenu {
     this.target = target;
     const items: HTMLElement[] = [];
     if (target.running) {
-      items.push(this.item("Остановить агента", () => this.run(() => this.actions.stop(target.sessionId))));
+      const stop = this.item("Остановить агента", () => this.run(() => this.actions.stop(target.sessionId)));
+      if (target.profile !== undefined && this.frozen.has(target.profile)) this.lock(stop, target.profile);
+      items.push(stop);
     } else if (!target.archived) {
       for (const profile of this.profiles) {
         const start = this.item(`Запустить ${profile}`, () => {
           this.leave();
           this.actions.start(target.sessionId, profile);
         });
-        if (this.frozen.has(profile)) {
-          start.disabled = true;
-          start.setAttribute("aria-disabled", "true");
-          start.title = `${profile} сейчас исправляет замечания проекта`;
-          start.textContent = `Запустить ${profile} — занят исправлениями`;
-        }
+        if (this.frozen.has(profile)) this.lock(start, profile);
         items.push(start);
       }
     }
@@ -221,6 +220,14 @@ export class SessionMenu {
 
   private items(): HTMLButtonElement[] {
     return Array.from(this.element.querySelectorAll<HTMLButtonElement>("[role=menuitem]"));
+  }
+
+  /** An action on a CLI busy with finding fixes: shown, but not available. */
+  private lock(button: HTMLButtonElement, profile: string): void {
+    button.disabled = true;
+    button.setAttribute("aria-disabled", "true");
+    button.title = `${profile} сейчас исправляет замечания проекта`;
+    button.textContent = `${button.textContent ?? ""} — ${profile} занят исправлениями`;
   }
 
   private item(label: string, onClick: () => void): HTMLButtonElement {

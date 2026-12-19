@@ -118,10 +118,6 @@ class FixQueueCommands(FixQueueView, ABC):
             raise ValueError("Это исправление не ждёт решения")
         return item
 
-    def _runnable(self, item: FixItem) -> bool:
-        batch = self.history.batches.get(item.batch_id)
-        return not self.paused and (batch is None or not (batch.paused or batch.stopped))
-
     def _running(self) -> FixItem | None:
         return next((item for item in self.history.items.values() if item.state == "running"),
                     None)

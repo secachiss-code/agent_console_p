@@ -1190,7 +1190,7 @@ class ClientView {
     button.addEventListener("dblclick", (): void => {
       this.sessionMenu?.rename({
         sessionId: row.sessionId, title: row.title, archived: row.status === "archived",
-        running: agent !== undefined, item, anchor: button,
+        running: agent !== undefined, profile: agent?.profile, item, anchor: button,
       });
     });
 
@@ -1211,7 +1211,7 @@ class ClientView {
         : `${agent.profile} · ${agent.busy ? "работает…" : "ожидает"}`;
       if (frozen) {
         item.dataset.frozen = "true";
-        meta.title = `${agent.profile} сейчас исправляет замечания проекта: ввод и запуск заблокированы`;
+        meta.title = `${agent.profile} сейчас исправляет замечания проекта: ввод, запуск и остановка заблокированы`;
       }
       const cover = activity.coverage(row.sessionId);
       if (cover !== undefined) {
@@ -1237,7 +1237,7 @@ class ClientView {
       more.title = "Запустить или остановить агента, переименовать, архивировать или удалить";
       const target = {
         sessionId: row.sessionId, title: row.title, archived: row.status === "archived",
-        running: agent !== undefined, item, anchor: more,
+        running: agent !== undefined, profile: agent?.profile, item, anchor: more,
       };
       more.addEventListener("click", (event) => {
         event.stopPropagation();

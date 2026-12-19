@@ -11,7 +11,7 @@ import pytest
 from bootstrap import fix_checks
 from bootstrap.extension_services import ExtensionServices
 from bootstrap.finding_fixes import FindingFixes
-from bootstrap.fix_agent_hold import held, refusal
+from bootstrap.fix_agent_hold import claim, held, refusal
 from bootstrap.fix_model_slots import FixModelSlots
 from bootstrap.fix_slots import FixSlots
 from bootstrap.fix_steps import FixSteps
@@ -148,5 +148,45 @@ def test_an_agent_at_work_holds_its_cli_busy_in_the_project() -> None:
             assert held("p1") == {"claude"}
         assert held("p1") == frozenset()
         assert "claude" in refusal("claude")
+
+    asyncio.run(body())
+
+
+def test_a_running_batch_claims_its_cli_until_it_ends_or_pauses() -> None:
+    claim("p1", ("codex", ""))
+    assert held("p1") == {"codex"} and held("p2") == frozenset()
+    claim("p1", ())
+    assert held("p1") == frozenset()
+
+
+async def _drained(fixes: FindingFixes, batch: str) -> None:
+    async with asyncio.timeout(10):
+        while any(item.state in ("queued", "running") for item in fixes.batch_items(batch)):
+            await asyncio.sleep(0.01)
+
+
+def test_a_batch_freezes_its_cli_from_start_to_pause(tmp_path: Path,
+                                                     monkeypatch: pytest.MonkeyPatch) -> None:
+    async def no_settle(_: object) -> bool:
+        return False
+
+    monkeypatch.setattr(fix_checks, "settle", no_settle)
+
+    async def body() -> None:
+        fixes = FindingFixes(tmp_path, cast(ProjectAnalysis, object()),
+                             cast(ExtensionServices, object()), tmp_path / "fixes",
+                             lambda: None, lambda _: None, model_limit=lambda: 1, project="pf")
+        fixes._worker = _Worker(fixes.steps)  # pyright: ignore[reportAttributeAccessIssue, reportPrivateUsage]
+        targets = tuple(_item(f"f{index}", f"m{index}.py").target for index in range(3))
+        batch, _, _ = fixes.add(targets, "model", "claude", "")
+        assert held("pf") == {"claude"} and fixes.batches().busy_profiles == ("claude",)
+        fixes.control("pause", batch)  # Nothing at work yet: the CLI is free at once.
+        assert held("pf") == frozenset() and fixes.batches().busy_profiles == ()
+        fixes.control("resume", batch)
+        assert held("pf") == {"claude"}
+        await _drained(fixes, batch)
+        assert held("pf") == frozenset()
+        await fixes.close()
+        assert held("pf") == frozenset()
 
     asyncio.run(body())

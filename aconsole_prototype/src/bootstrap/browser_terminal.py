@@ -129,6 +129,8 @@ class BrowserTerminals:
             raise _invalid("Invalid stop request.")
         async with self._locks[principal.project_id]:
             entry = self._get(principal, raw.session_id, pty_id(raw.pty_id))
+            if entry.running and entry.profile in held(entry.project_id):
+                raise _invalid(refusal(entry.profile))
             _ = await self._manager.stop(manager_key((entry.project_id, raw.session_id)))
             return entry.status()
 

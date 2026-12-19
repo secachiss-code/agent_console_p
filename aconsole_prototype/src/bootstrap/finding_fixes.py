@@ -20,6 +20,7 @@ import msgspec
 from bootstrap import fix_checks as checks
 from bootstrap.extension_services import ExtensionServices
 from bootstrap.fix_agent_dto import Agent
+from bootstrap.fix_agent_hold import claim
 from bootstrap.fix_apply import FixApply
 from bootstrap.fix_batch_views import OPEN, batch_view
 from bootstrap.fix_launch import FixLaunches
@@ -56,6 +57,7 @@ class FindingFixes(FixQueueCommands):
         self._analysis = analysis
         self.steps = FixSteps(self.events, self._show)
         self._apply = FixApply(root, analysis, extensions, self.history, self.steps)
+        self._project = project
         self.models = FixModelSlots(model_limit, project)
         self._worker = FixWorker(root, analysis, extensions, self.steps, self._apply,
                                  launches or FixLaunches(lambda _: None),
@@ -71,6 +73,7 @@ class FindingFixes(FixQueueCommands):
                 self.history.save(ended(item, "cancelled", "Прервано: AConsole был остановлен"))
         if self.pending_confirmations():
             self._start()
+        claim(project, ())
 
     @property
     def busy(self) -> bool:
@@ -94,6 +97,7 @@ class FindingFixes(FixQueueCommands):
         return await self._apply.confirm(item)
 
     async def close(self) -> None:
+        claim(self._project, ())
         if self._notice is not None:
             self._notice.cancel()
         tasks: list[asyncio.Task[object]] = [*self._slots.tasks.values()]
@@ -185,6 +189,7 @@ class FindingFixes(FixQueueCommands):
         """Save at once, announce at most every 0.4 s: a burst of CLI lines is one notice."""
         if item is not None:
             self.history.save(item)
+        claim(self._project, self.busy_profiles())  # The freeze follows every change at once.
         if self._notice is None:
             self._notice = asyncio.get_running_loop().call_later(_NOTICE_S, self._send)
 

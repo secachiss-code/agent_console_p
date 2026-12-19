@@ -1,18 +1,26 @@
 """Which CLI profiles are busy fixing findings, per project, for the whole daemon.
 
-While an agent fixes a copy, the same CLI must not be started or typed into
-in a session of the project: the person would share its limits and its
-account with the fix and could change files the fix is about to apply. The
-terminals read this before they start a CLI or pass input on.
+While a batch of fixes works with a CLI, the same CLI is frozen in every
+session of the project: it must not be started, stopped, typed into or
+chosen. The person would share its limits and its account with the fix and
+could change files the fix is about to apply. The freeze lasts the whole
+running batch, not one attempt, so it does not thaw between two fixes.
+
+Two sources make a profile busy: the queue claims the profiles of its
+running batches (``claim``), and a model slot holds its profile while an
+agent works (``holding``), so an attempt that outlives its batch's state is
+still covered. The terminals read ``held`` before they start, stop or pass
+input to a CLI.
 """
 
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 
 _HELD: dict[str, Counter[str]] = {}
+_CLAIMED: dict[str, frozenset[str]] = {}
 
 
 @contextmanager
@@ -31,10 +39,21 @@ def holding(project: str, profile: str) -> Iterator[None]:
             del held[profile]
 
 
+def claim(project: str, profiles: Iterable[str]) -> None:
+    """The profiles the running batches of ``project`` work with now; replaces the last claim."""
+    if not project:
+        return
+    busy = frozenset(name for name in profiles if name)
+    if busy:
+        _CLAIMED[project] = busy
+    else:
+        _ = _CLAIMED.pop(project, None)
+
+
 def held(project: str) -> frozenset[str]:
-    return frozenset(_HELD.get(project, ()))
+    return frozenset(_HELD.get(project, ())) | _CLAIMED.get(project, frozenset())
 
 
 def refusal(profile: str) -> str:
-    return (f"CLI {profile} сейчас исправляет замечания проекта: запуск и ввод недоступны "
-            + "до конца попытки. Поставьте партию на паузу или дождитесь её.")
+    return (f"CLI {profile} сейчас исправляет замечания проекта: запуск, остановка, ввод и "
+            + "выбор недоступны, пока идёт партия. Поставьте партию на паузу или дождитесь её.")
