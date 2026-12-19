@@ -11,8 +11,9 @@ from zoneinfo import ZoneInfo
 import msgspec
 import pytest
 
+from application.use_cases.usage_price import estimate_cost
 from application.use_cases.usage_report_builder import build_report
-from application.use_cases.usage_report_dto import UsageQuery
+from application.use_cases.usage_report_dto import UsageQuery, UsageSlot
 from infrastructure.persistence.migrations.state.upgrade import upgrade
 from infrastructure.persistence.project_connection import open_project_reader
 from infrastructure.persistence.usage_report_reads import (
@@ -66,7 +67,8 @@ def test_local_days_and_the_exclusive_end(tmp_path: Path) -> None:
                 ("c", "2026-12-03T00:00:00", 1)):
             connection.execute(_NEW, (ident, ident, "p", "s", "claude", 10, 5, 1,
                                       _ms(moment, _MOSCOW), known)).close()
-        connection.execute("UPDATE token_usage_events SET cost_usd_est = 0.125 WHERE event_id = 'a'").close()
+        connection.execute(
+            "UPDATE token_usage_events SET cost_usd_est = 0.125 WHERE event_id = 'a'").close()
         query = _query(_MOSCOW, "2026-12-01", "2026-12-03")
         with closing(open_project_reader(path)) as reader:
             part = read_project_usage(reader, "p", query)
@@ -180,3 +182,11 @@ def test_plan_usage_preserves_attempt_and_unbound_spend(tmp_path: Path) -> None:
     assert {row["attempt_no"] for row in events} == {None, 1, 2}
     assert {row["node_title"] for row in groups} == {None, "N1 · Node title"}
     assert {row["plan_title"] for row in groups} == {None, "Plan title"}
+
+
+def test_standard_api_equivalent_keeps_unknown_models_unknown() -> None:
+    slot = UsageSlot(0, "s", "codex", "gpt-6.3-astra", 1, 1, 0,
+                     1_000_000, 0, 1_000_000, 1_000_000)
+    assert estimate_cost(slot) == pytest.approx(48.4)
+    unknown = UsageSlot(0, "s", "codex", "unknown", 1, 1, 0, 10, 0, 0, 10)
+    assert estimate_cost(unknown) is None

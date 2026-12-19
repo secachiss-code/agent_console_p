@@ -12,7 +12,7 @@ from infrastructure.agents.usage_log_dto import UsageSource
 def usage_event(
     source: UsageSource, project: str, model: str, *, upstream: str, provider_session: str,
     fresh: int, cache_read: int, cache_write: int, output: int, at_ms: int | None,
-    request_key: str | None = None, exact: bool = True,
+    request_key: str | None = None, exact: bool = True, cost_usd: float | None = None,
 ) -> TokenUsageEvent:
     return TokenUsageEvent(
         project_id=project, tab_id=source.session_id, work_session_id=source.session_id,
@@ -20,7 +20,7 @@ def usage_event(
         upstream_event_id=upstream, provider_session_id=provider_session or None,
         fresh_input_tokens=fresh, cache_read_tokens=cache_read, cache_write_tokens=cache_write,
         output_tokens=output, recorded_at_epoch_ms=at_ms,
-        provider_request_key=request_key, requests_known=exact,
+        provider_request_key=request_key, requests_known=exact, cost_usd_est=cost_usd,
     )
 
 

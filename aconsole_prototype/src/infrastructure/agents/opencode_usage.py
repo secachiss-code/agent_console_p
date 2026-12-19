@@ -121,6 +121,7 @@ def _event(
     cached = cache if isinstance(cache, dict) else {}
     names = model if isinstance(model, dict) else {}
     at = (time.get("completed") or time.get("created")) if isinstance(time, dict) else None
+    cost = row.get("cost")
     return usage_event(
         source, project,
         "/".join(part for key in ("providerID", "id") if (part := text(names.get(key)))),
@@ -130,6 +131,7 @@ def _event(
         output=count(tokens.get("output")) + count(tokens.get("reasoning")),
         at_ms=int(at) if isinstance(at, (int, float)) else None,
         request_key=f"{source.provider_session_id}:{ident}",
+        cost_usd=float(cost) if isinstance(cost, (int, float)) and cost >= 0 else None,
     )
 
 

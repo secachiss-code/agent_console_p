@@ -139,6 +139,7 @@ class PtyCreateParams(msgspec.Struct, frozen=True, kw_only=True):
     profile_id: str | None = None
     cols: int = 80
     rows: int = 24
+    unified: bool = False
 
 
 class PtyResizeParams(msgspec.Struct, frozen=True, kw_only=True):
@@ -180,3 +181,4 @@ class ActivateFeatureParams(msgspec.Struct, frozen=True, kw_only=True):
 
 class PtyStatusParams(msgspec.Struct, frozen=True, kw_only=True):
     session_id: str
+    unified: bool = False

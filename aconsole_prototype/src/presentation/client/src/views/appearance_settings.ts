@@ -8,6 +8,8 @@ const ROWS: readonly {
   readonly hint: string;
   readonly options: readonly (readonly [string, string])[];
 }[] = [
+  { key: "cliInterface", label: "Интерфейс CLI", hint: "Единый диалог AConsole или штатный терминал. Применяется при следующем запуске агента.",
+    options: [["unified", "Единый"], ["native", "Штатный"]] },
   { key: "mode", label: "Тема", hint: "Тёмная или светлая; «как в системе» следует настройке системы.",
     options: [["dark", "Тёмная"], ["light", "Светлая"], ["system", "Как в системе"]] },
   { key: "layout", label: "Компоновка", hint: "Карточки — каждая область на своей стеклянной карточке; панели — области встык.",

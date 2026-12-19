@@ -11,7 +11,7 @@ import type { WsClient } from "../transport/ws_client";
 import {
   addDays, defaultPeriod, intervalPeriod, lostData, NO_FILTERS, periodName, today, toggleFilter,
   type GroupKind, type SortColumn, type UsageEventsPage, type UsageFilters, type UsageInterval,
-  type UsagePeriod, type UsageReport, type UsageScope, type UsageSort, type UsageStep,
+  type UsagePeriod, type UsageReport, type UsageScope, type UsageSort, type UsageStep, type UsageSlice,
 } from "./usage_report_model";
 import { UsageReportView, type UsageEventsState } from "./usage_report_view";
 import type { WorkspaceKey } from "./shell_view";
@@ -53,6 +53,7 @@ export class UsagePanel {
   private disposed = false;
   private readonly status: HTMLElement;
   private readonly view: UsageReportView;
+  private readonly scopeSelect: HTMLSelectElement;
   private readonly from: HTMLInputElement;
   private readonly to: HTMLInputElement;
   private readonly stepButtons: HTMLButtonElement[] = [];
@@ -64,7 +65,7 @@ export class UsagePanel {
     this.period = defaultPeriod(today(this.tz));
     const toolbar = doc.createElement("form");
     toolbar.className = "workspace-toolbar usage-toolbar";
-    const scope = doc.createElement("select");
+    const scope = this.scopeSelect = doc.createElement("select");
     for (const [id, title] of SCOPES) {
       const option = doc.createElement("option");
       option.value = id;
@@ -140,6 +141,17 @@ export class UsagePanel {
       },
     });
     doc.addEventListener("visibilitychange", this.onVisible);
+    void this.load();
+  }
+
+  openSlice(slice: UsageSlice): void {
+    this.scope = slice.scope;
+    this.scopeSelect.value = slice.scope;
+    this.period = slice.period;
+    this.filters = slice.filters;
+    this.step = "day";
+    this.selected = null;
+    this.events = null;
     void this.load();
   }
 

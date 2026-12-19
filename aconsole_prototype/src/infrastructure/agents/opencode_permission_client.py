@@ -92,6 +92,9 @@ class OpenCodePermissions:
             opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
             try:
                 with opener.open(request, timeout=5) as response:  # pyright: ignore[reportAny]
+                    status: object = response.status  # pyright: ignore[reportAny]
+                    if isinstance(status, int) and not 200 <= status < 300:
+                        continue
                     raw: bytes = response.read()  # pyright: ignore[reportAny]
                 return JsonSerializer.loads(raw.decode("utf-8")) if raw else {}
             except (OSError, ValueError, AconsoleError):

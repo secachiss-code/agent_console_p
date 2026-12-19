@@ -37,6 +37,7 @@ async def prepare_launch(
     capture: ClaudeQuotaCapture | None, project_id: str, session_id: str, profile: str,
     usage: UsageTracker, access: ProjectAccess | None,
     caching: tuple[dict[str, object], dict[str, object]] | None = None,
+    *, resume_session: str = "",
 ) -> tuple[LocalPtyLaunch | None, AgentLaunch | None]:
     """Return the launch with hooks and the hook environment, and its approval handle.
 
@@ -70,7 +71,8 @@ async def prepare_launch(
         uncovered("The daemon has no address for hooks")
         await unlinked("The daemon has no address for hooks")
         return plain, None
-    started = usage.codex_started if kind == "codex" else None
+    started = usage.codex_started if kind == "codex" else (
+        usage.claude_started if kind == "claude" else None)
     agent = approvals.register(project_id, session_id, kind, str(launch.cwd), started,
                                access.prompt_context if access else None)
     env = (*env, *hook_environment(approvals.url, agent.token))
@@ -96,7 +98,7 @@ async def prepare_launch(
             return plain, None
         _servers[agent.token] = server
         args = ("--server", server.url)
-        own = await usage.open_opencode(server.client())
+        own = await usage.open_opencode(server.client(), resume_session)
         if own is not None:
             args = (*args, "--session", own)
         env = (*env, *server.environment())
@@ -119,6 +121,7 @@ def abandon(approvals: BrowserApprovals | None, agent: AgentLaunch | None,
 def follow_exit(
     approvals: BrowserApprovals | None, agent: AgentLaunch | None, session: PtySession,
     capture: ClaudeQuotaCapture | None, usage: UsageTracker, access: ProjectAccess | None,
+    *, unified: bool = False,
 ) -> asyncio.Task[None]:
     """Serve the CLI until it exits: OpenCode requests and token usage.
 
@@ -132,7 +135,7 @@ def follow_exit(
             return
         if server is not None:
             await watch_opencode(approvals, agent, server.client(), session.wait_closed(),
-                                 strict=server.strict)
+                                 strict=server.strict, unified=unified)
         else:
             _ = await session.wait_closed()
             approvals.forget(agent)

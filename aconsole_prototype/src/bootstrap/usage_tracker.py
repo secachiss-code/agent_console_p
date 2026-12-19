@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import urllib.parse
 from collections.abc import Awaitable
 from time import time_ns
 from typing import final
@@ -55,9 +56,19 @@ class UsageTracker:
         path = str(daemon_path(transcript, on_host=self._on_host)) if transcript else None
         await self._link(UsageLogKind.CODEX_ROLLOUT, provider_session, path)
 
-    async def open_opencode(self, client: OpenCodePermissions) -> str | None:
+    async def claude_started(self, provider_session: str, transcript: str | None) -> None:
+        if transcript:
+            path = str(daemon_path(transcript, on_host=self._on_host))
+            await self._link(UsageLogKind.CLAUDE_TRANSCRIPT, provider_session, path)
+
+    async def open_opencode(self, client: OpenCodePermissions, resume: str = "") -> str | None:
         """Create the session of this tab on its private server and return its id."""
-        ident = await asyncio.to_thread(create_session, client)
+        if resume:
+            path = "/api/session/" + urllib.parse.quote(resume, safe="")
+            found = await asyncio.to_thread(client.request, "GET", path)
+            ident = resume if isinstance(found, dict) else None
+        else:
+            ident = await asyncio.to_thread(create_session, client)
         if ident is None:
             await self.unlinked("opencode", "OpenCode did not create a session for this tab")
             return None

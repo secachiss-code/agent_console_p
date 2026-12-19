@@ -136,6 +136,7 @@ export interface PtyCreateParams {
   readonly profile_id?: string | null;
   readonly cols?: number;
   readonly rows?: number;
+  readonly unified?: boolean;
 }
 
 export interface PtyResizeParams {
@@ -177,4 +178,5 @@ export interface ActivateFeatureParams {
 
 export interface PtyStatusParams {
   readonly session_id: string;
+  readonly unified?: boolean;
 }

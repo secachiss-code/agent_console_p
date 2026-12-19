@@ -12,6 +12,7 @@ export type UiMode = "dark" | "light";
 export const UI_THEMES: readonly UiTheme[] = ["graphite", "glass", "emerald", "amethyst", "steel"];
 
 export interface UiPrefs {
+  readonly cliInterface: "unified" | "native";
   readonly layout: UiLayout;
   readonly density: UiDensity;
   readonly glass: UiGlass;
@@ -21,7 +22,7 @@ export interface UiPrefs {
 }
 
 export const DEFAULT_UI_PREFS: UiPrefs = {
-  layout: "cards", density: "normal", glass: "full", motion: "system", theme: "graphite", mode: "dark",
+  cliInterface: "unified", layout: "cards", density: "normal", glass: "full", motion: "system", theme: "graphite", mode: "dark",
 };
 
 export const UI_PREFS_KEY = "aconsole.ui";
@@ -48,6 +49,7 @@ export function parseUiPrefs(raw: unknown, legacySkin: string | null = null): Ui
   const record = typeof raw === "object" && raw !== null ? raw as Record<string, unknown> : {};
   const legacy = legacySkin === "panels" || legacySkin === "cards" ? legacySkin : undefined;
   return {
+    cliInterface: pick(record["cliInterface"], ["unified", "native"], DEFAULT_UI_PREFS.cliInterface),
     layout: pick(record["layout"] ?? legacy, ["cards", "panels"], DEFAULT_UI_PREFS.layout),
     density: pick(record["density"], ["normal", "compact"], DEFAULT_UI_PREFS.density),
     glass: pick(record["glass"], ["full", "reduced"], DEFAULT_UI_PREFS.glass),

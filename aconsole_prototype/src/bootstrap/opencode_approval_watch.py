@@ -16,6 +16,8 @@ from collections.abc import Awaitable
 from bootstrap.approval_card_dto import AgentLaunch
 from bootstrap.browser_approvals import BrowserApprovals
 from core.tools.json_text_parser import JsonValue
+from domain.policies.approval_dto import Verdict
+from domain.policies.approval_enums import Effect
 from infrastructure.agents.approval_request_reader import from_opencode
 from infrastructure.agents.opencode_permission_client import OpenCodePermissions
 
@@ -25,14 +27,14 @@ _RETRY_S = 0.5
 
 async def watch_opencode(service: BrowserApprovals, launch: AgentLaunch,
                          client: OpenCodePermissions, closed: Awaitable[object],
-                         *, strict: bool = False) -> None:
+                         *, strict: bool = False, unified: bool = False) -> None:
     """``strict``: the server was started so that every tool asks."""
     ended = asyncio.ensure_future(closed)
     tasks: dict[str, asyncio.Task[None]] = {}
     try:
         while not ended.done():
             _ = await asyncio.wait({ended}, timeout=_POLL_S)
-            if not service.settings.covers("opencode"):
+            if not service.settings.covers("opencode") and not unified:
                 _cancel(tasks)
                 continue
             pending = await asyncio.to_thread(client.pending, launch.root)
@@ -49,14 +51,15 @@ async def watch_opencode(service: BrowserApprovals, launch: AgentLaunch,
             for request_id, item in live.items():
                 if request_id not in tasks:
                     tasks[request_id] = asyncio.create_task(
-                        _answer(service, launch, client, item))
+                        _answer(service, launch, client, item, unified=unified))
     finally:
         _cancel(tasks)
         service.forget(launch)
 
 
 async def _answer(service: BrowserApprovals, launch: AgentLaunch,
-                  client: OpenCodePermissions, item: dict[str, JsonValue]) -> None:
+                  client: OpenCodePermissions, item: dict[str, JsonValue],
+                  *, unified: bool = False) -> None:
     session_id, request_id = item.get("sessionID"), item.get("id")
     if not isinstance(session_id, str) or not isinstance(request_id, str):
         return
@@ -70,6 +73,11 @@ async def _answer(service: BrowserApprovals, launch: AgentLaunch,
 
     request = from_opencode(item, launch.root)
     decision, reason = await service.decide(launch, request, "permission", send)
+    if unified and decision == "none":
+        decision, reason = await service.queue.ask(
+            launch, request, Verdict(Effect.ASK, "OpenCode permission request"), "permission",
+            native=False, timeout_s=max(10, min(service.settings.timeout_s, 840)),
+            on_timeout="deny", deliver=send)
     # "none": leave the request to the dialog in the OpenCode terminal. Otherwise
     # repeat until confirmed; the watcher cancels this task once the request is gone.
     while decision in ("allow", "deny") and not delivered:

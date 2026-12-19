@@ -1,6 +1,7 @@
+import type { DialogSnapshot } from "./agent_dialog_view";
 import type { WsClient } from "../transport/ws_client";
 import type { RunningCliLimits } from "../contracts/cli_limits";
-import { addDays, compact, today, type UsageReport, type UsageScope, type UsageEventsPage } from "./usage_report_model";
+import { addDays, compact, today, type UsageReport, type UsageScope, type UsageEventsPage, type UsageSlice } from "./usage_report_model";
 
 /** Live statistics shared by every terminal profile. The selected range is local to the view. */
 export class AgentUsageSidebar {
@@ -19,11 +20,13 @@ export class AgentUsageSidebar {
   private report: UsageReport | null = null;
   private sessionReport: UsageReport | null = null;
   private latestModel = "";
+  private dialog: DialogSnapshot = {};
+  private dialogFingerprint = "";
   private limits: RunningCliLimits | undefined;
   private disposed = false;
   private unavailable = false;
 
-  constructor(host: HTMLElement, private readonly client: WsClient, private readonly session: string) {
+  constructor(host: HTMLElement, private readonly client: WsClient, private readonly session: string, private readonly openUsage: (slice: UsageSlice) => void = () => {}) {
     this.root = host.ownerDocument.createElement("aside");
     this.root.className = "agent-usage-sidebar";
     this.root.setAttribute("aria-label", "Статистика агента");
@@ -49,16 +52,32 @@ export class AgentUsageSidebar {
     this.render();
   }
 
+  setVisible(visible: boolean): void { this.root.hidden = !visible; }
+
+  setDialog(dialog: DialogSnapshot): void {
+    const kindChanged = this.dialog.agent_kind !== dialog.agent_kind;
+    const fingerprint = JSON.stringify([dialog.agent_kind, dialog.model, dialog.context, dialog.entries?.filter((entry) => entry.kind === "tool").map((entry) => entry.name)]);
+    if (fingerprint === this.dialogFingerprint) return;
+    this.dialogFingerprint = fingerprint;
+    this.dialog = dialog;
+    if (kindChanged) void this.refresh();
+    this.render();
+  }
+
   dispose(): void {
     this.disposed = true;
     clearInterval(this.timer);
     this.root.remove();
   }
 
+  private kind(): string | undefined {
+    return this.dialog.agent_kind || ["codex", "claude", "opencode"].find((kind) => this.profile.toLowerCase().includes(kind));
+  }
+
   private async refresh(): Promise<void> {
     if (this.disposed || this.client.state !== "open" || this.root.closest("[hidden]")) return;
     const revision = ++this.revision;
-    const agent = ["codex", "claude", "opencode"].find((kind) => this.profile.toLowerCase().includes(kind));
+    const agent = this.kind();
     const filters = { agent: agent ? [agent] : [], model: this.model ? [this.model] : [] };
     try {
       const [report, sessionReport, limits, events] = await Promise.all([
@@ -100,12 +119,14 @@ export class AgentUsageSidebar {
   private render(): void {
     const focused = this.root.ownerDocument.activeElement;
     const day = focused instanceof HTMLElement ? focused.dataset.day : undefined;
-    const title = this.el("h3", this.profile || "Агент");
-    const currentModel = this.el("p", this.latestModel ? `Последняя модель · ${this.latestModel}` : "Модель · —");
+    const names: Record<string, string> = { codex: "Codex", claude: "Claude Code", opencode: "OpenCode" };
+    const title = this.el("h3", names[this.kind() ?? ""] ?? (this.profile || "Агент"));
+    const currentModel = this.el("p", this.dialog.model ? `Модель · ${this.dialog.model}` : this.latestModel ? `Последняя модель · ${this.latestModel}` : "Модель · —");
     const state = this.el("p", this.running ? (this.busy ? "● Выполняется" : "● Готов") : "○ Остановлен");
     const summary = this.sessionReport?.summary;
     const tokens = this.el("p", `Токены сессии · ${summary?.known ? compact(summary.full) : "—"}`);
-    const cost = this.el("p", `Эквивалент · ${summary?.cost_usd_est == null ? "—" : "$" + summary.cost_usd_est.toFixed(3)}`);
+    const breakdown = this.el("p", summary?.known ? `Ввод ${compact(summary.fresh)} · вывод ${compact(summary.output)} · кэш ${compact(summary.cache_read + summary.cache_write)}` : "");
+    const cost = this.el("p", `Эквивалент API · ${summary?.cost_usd_est == null ? "—" : "≈ $" + summary.cost_usd_est.toFixed(3)}`);
     const models = this.el("section");
     models.append(this.el("h4", "Модели сессии"));
     for (const model of this.sessionReport?.breakdown.model ?? []) {
@@ -129,11 +150,31 @@ export class AgentUsageSidebar {
       meter.value = window.used_percent;
       meter.setAttribute("aria-label", window.label);
       row.append(this.el("span", `${window.label} · ${Math.round(window.used_percent)}%`), meter);
+      if (window.resets_at !== null) row.append(this.el("p", `Сброс ${new Date(window.resets_at * 1000).toLocaleString("ru")}`));
       quota.append(row);
     }
     if (!this.limits?.windows.length) quota.append(this.el("p", "Нет данных"));
     const calendar = this.calendar();
-    this.root.replaceChildren(title, currentModel, state, tokens, cost, quota, calendar, models);
+    const tools = this.el("section");
+    tools.append(this.el("h4", "Инструменты"));
+    const counts = new Map<string, number>();
+    for (const entry of this.dialog.entries ?? []) if (entry.kind === "tool") counts.set(entry.name, (counts.get(entry.name) ?? 0) + 1);
+    for (const [name, count] of [...counts].sort((a, b) => b[1] - a[1])) {
+      const meter = this.el("progress");
+      meter.max = Math.max(1, ...counts.values());
+      meter.value = count;
+      meter.setAttribute("aria-label", name);
+      tools.append(this.el("p", `${name} · ${count}`), meter);
+    }
+    const context = this.el("section");
+    context.append(this.el("h4", "Контекст"));
+    if (this.dialog.context != null) {
+      const meter = this.el("progress");
+      meter.max = 100; meter.value = this.dialog.context;
+      meter.setAttribute("aria-label", "Заполнение контекста");
+      context.append(this.el("p", `${Math.round(this.dialog.context)}%`), meter);
+    } else context.append(this.el("p", "Нет данных"));
+    this.root.replaceChildren(title, currentModel, state, context, tokens, breakdown, cost, quota, calendar, models, tools);
     if (this.unavailable) this.root.append(this.el("p", "Не удалось обновить статистику"));
     if (day) this.root.querySelector<HTMLButtonElement>(`[data-day="${CSS.escape(day)}"]`)?.focus();
   }
@@ -185,7 +226,13 @@ export class AgentUsageSidebar {
       button.dataset.day = date;
       button.dataset.level = row?.new ? String(Math.max(1, Math.ceil(4 * Math.sqrt(row.new / max)))) : "0";
       button.setAttribute("aria-pressed", String(selected));
-      button.title = `${date} · ${row?.known && this.report?.coverage.state !== "unknown" ? compact(row.new) + " новых токенов" : "нет данных"}${row?.cost_usd_est == null ? "" : " · $" + row.cost_usd_est.toFixed(3)}`;
+      button.title = `${date} · ${row?.known && this.report?.coverage.state !== "unknown" ? compact(row.new) + " новых токенов · " + row.requests + " запросов" : "нет данных"}${row?.cost_usd_est == null ? "" : " · $" + row.cost_usd_est.toFixed(3)}`;
+      button.addEventListener("keydown", (event) => {
+        const step = { ArrowUp: -1, ArrowDown: 1, ArrowLeft: -7, ArrowRight: 7 }[event.key];
+        if (step === undefined) return;
+        const nextDay = grid.querySelector<HTMLButtonElement>(`[data-day="${CSS.escape(addDays(date, step))}"]`);
+        if (nextDay) { event.preventDefault(); nextDay.focus(); }
+      });
       button.setAttribute("aria-label", button.title);
       grid.append(button);
     }
@@ -198,7 +245,12 @@ export class AgentUsageSidebar {
       const amount = cost.length && cost.every((row) => row.cost_usd_est != null)
         ? "$" + cost.reduce((total, row) => total + (row.cost_usd_est ?? 0), 0).toFixed(3) : "—";
       const detail = this.el("p", `${low}${high === low ? "" : ` — ${high}`} · ${selected.length && this.report?.coverage.state !== "unknown" ? compact(sum) + " новых токенов" : "нет данных"}`);
-      section.append(detail, this.el("p", `Запросы · ${requests}; эквивалент · ${amount}`), this.button("Сбросить выбор", () => {
+      section.append(detail, this.el("p", `Запросы · ${requests} · эквивалент ${amount}`),
+        this.button("Открыть отчёт", () => {
+          const agent = this.kind();
+          this.openUsage({ scope: this.scope, period: { from: low, to: addDays(high, 1) },
+            filters: { agent: agent ? [agent] : [], model: this.model ? [this.model] : [], session_ids: [], project_ids: [] } });
+        }), this.button("Сбросить выбор", () => {
         this.startSelection = this.endSelection = "";
         this.render();
       }));

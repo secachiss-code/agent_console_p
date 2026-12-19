@@ -228,6 +228,7 @@ export class ClientApplication {
               diagnostics.open(filter);
               this.shellValue.selectPanel("index");
             } : undefined,
+            (slice) => this.shellValue.openUsage(slice),
           )
         : undefined,
     });

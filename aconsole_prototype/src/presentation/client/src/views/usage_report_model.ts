@@ -46,6 +46,7 @@ export interface UsageCoverage {
   readonly notes: readonly string[];
 }
 export interface UsagePeriod { readonly from: string; readonly to: string }
+export interface UsageSlice { readonly scope: UsageScope; readonly period: UsagePeriod; readonly filters: UsageFilters }
 export interface UsageDelivery {
   readonly mode: "compact" | "full";
   readonly tool: string;

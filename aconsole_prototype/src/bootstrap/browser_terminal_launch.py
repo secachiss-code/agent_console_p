@@ -19,7 +19,10 @@ from bootstrap.terminal_exits import TerminalExits
 from bootstrap.usage_tracker import UsageTracker
 from contracts import command_dto as dto
 from core.errors.aconsole_error import AconsoleError
+from infrastructure.agents.approval_hook_launch import agent_kind
 from infrastructure.agents.claude_quota_capture import ClaudeQuotaCapture, prepare_claude_capture
+from infrastructure.agents.dialog_launch import DialogLaunch
+from infrastructure.agents.dialog_state import dialog_path, read_dialog, text
 from infrastructure.pty.local_pty_launch import LocalPtyLaunch
 from infrastructure.pty.pty_manager import PtyManager
 from infrastructure.pty.pty_session import PtySession
@@ -85,9 +88,14 @@ class TerminalLauncher:
     ) -> BrowserTerminal:
         key, name = (project, raw.session_id), manager_key((project, raw.session_id))
         terminal_id: UUID | None = None
+        kind = agent_kind(executable, profile)
+        history = (dialog_path(self._settings.path, project, raw.session_id, profile)
+                   if raw.unified and launch is not None and kind is not None
+                   and self._settings.path is not None else None)
+        resume = text(read_dialog(history).get("provider_id"))
         launch, agent = await prepare_launch(
             self._approvals, launch, capture, project, raw.session_id, profile, usage, access,
-            caching)
+            caching, resume_session=resume if history is not None and kind == "opencode" else "")
         if access is not None:
             access.agent = agent
 
@@ -106,6 +114,9 @@ class TerminalLauncher:
                     deadline=asyncio.get_running_loop().time() + 20.0)
             if launch is None:
                 raise RuntimeError("Local CLI execution is unavailable")
+            if history is not None and kind is not None:
+                return PtySession(DialogLaunch(launch.cwd, launch.executable, launch.args,
+                                               launch.extra_env, kind, history), emit)
             return PtySession(launch, emit)
 
         try:
@@ -119,8 +130,9 @@ class TerminalLauncher:
             raise _invalid(f"Could not start {profile}: {error}") from error
         terminal = self._sessions[key] = BrowserTerminal(
             project, profile, handle.pty_id, session, launch, capture,
-            access.kind if access else "none")
-        exit_task = follow_exit(self._approvals, agent, session, capture, usage, access)
+            access.kind if access else "none", dialog=history)
+        exit_task = follow_exit(self._approvals, agent, session, capture, usage, access,
+                                unified=history is not None)
         economy = home.economy
         if economy is not None:
             exit_task.add_done_callback(lambda _: economy.ended(token))

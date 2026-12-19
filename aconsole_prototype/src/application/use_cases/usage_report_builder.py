@@ -19,6 +19,7 @@ from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from application.use_cases.usage_cache_report import cache_section
+from application.use_cases.usage_price import estimate_cost
 from application.use_cases.usage_report_dto import ProjectUsage, UsageQuery, UsageSlot
 
 COUNTERS = ("fresh", "cache_write", "cache_read", "output")
@@ -136,10 +137,11 @@ def _sum(slots: Iterable[UsageSlot]) -> dict[str, object]:
     cost = 0.0
     cost_known = True
     for slot in slots:
-        if slot.cost_usd_est is None:
+        equivalent = estimate_cost(slot)
+        if equivalent is None:
             cost_known = False
         else:
-            cost += slot.cost_usd_est
+            cost += equivalent
         total["events"] += slot.events
         total["requests"] += slot.requests
         unknown += slot.unknown

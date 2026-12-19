@@ -1,10 +1,13 @@
 import "@xterm/xterm/css/xterm.css";
 import type { WsClient } from "../transport/ws_client";
 import type { DiagnosticsFilter } from "../store/project_state_follower";
+import { uiPrefs } from "../store/ui_prefs";
+import type { UsageSlice } from "./usage_report_model";
+import { AgentDialogView, type DialogSnapshot } from "./agent_dialog_view";
 import { GlassSwitch } from "../ui/glass";
 import { AgentUsageSidebar } from "./agent_usage_sidebar";
 import { ProjectBeacons } from "./project_beacons";
-import { parseUuid, TerminalView } from "./terminal_view";
+import { handleOutput, parseUuid, TerminalView } from "./terminal_view";
 
 interface TerminalStatus {
   readonly pty_id: string | null;
@@ -13,6 +16,7 @@ interface TerminalStatus {
   readonly exit_code: number | null;
   /** How the CLI reaches the project state: `full`, `commands`, `none`. */
   readonly project_state: string | null;
+  readonly dialog?: DialogSnapshot;
 }
 
 const LIMITED: Readonly<Record<string, string>> = {
@@ -29,6 +33,7 @@ function readStatus(raw: unknown): TerminalStatus {
     throw new Error("Invalid response from the terminal service");
   }
   return { running: raw.running, pty_id: raw.pty_id, profile_id: raw.profile_id, exit_code: raw.exit_code,
+    dialog: "dialog" in raw && typeof raw.dialog === "object" && raw.dialog !== null ? raw.dialog as DialogSnapshot : undefined,
     project_state: "project_state" in raw && typeof raw.project_state === "string" ? raw.project_state : null };
 }
 
@@ -58,6 +63,11 @@ export interface SessionPlaces {
 export class SessionTerminalView {
   private readonly terminal: TerminalView;
   private readonly usage: AgentUsageSidebar;
+  private readonly dialog: AgentDialogView;
+  private readonly screen: HTMLElement;
+  private readonly layout: HTMLElement;
+  private unified = false;
+  private modelsFor = "";
   private readonly status: HTMLElement;
   /** One button: it starts a stopped agent and stops a running one. */
   private readonly toggle: GlassSwitch;
@@ -75,6 +85,7 @@ export class SessionTerminalView {
   private running = false;
   private busy = false;
   private polling: Promise<void> | null = null;
+  private dialogRefresh: ReturnType<typeof setTimeout> | null = null;
   private disposed = false;
   /** Why the last command, the last poll or the agent itself failed. */
   private commandError: string | null = null;
@@ -96,6 +107,7 @@ export class SessionTerminalView {
     profiles: readonly string[],
     places: SessionPlaces,
     openDiagnostics?: (filter: DiagnosticsFilter) => void,
+    openUsage?: (slice: UsageSlice) => void,
   ) {
     const doc = host.ownerDocument;
     const toolbar = doc.createElement("div");
@@ -136,16 +148,23 @@ export class SessionTerminalView {
     this.banner.hidden = true;
     const screen = doc.createElement("div");
     screen.className = "session-terminal";
-    const layout = doc.createElement("div");
+    const layout = this.layout = doc.createElement("div");
     layout.className = "agent-session-layout";
     layout.append(screen);
     host.append(this.banner, layout);
-    this.usage = new AgentUsageSidebar(layout, client, session);
+    this.screen = screen;
+    this.dialog = new AgentDialogView(layout, (command) => this.send(JSON.stringify(command) + "\n"));
+    this.usage = new AgentUsageSidebar(layout, client, session, openUsage);
     this.terminal = new TerminalView(screen);
     this.unsubscribe = client.onBinary((frame) => {
-      if (this.active !== null) this.terminal.handleOutput(frame, this.active);
+      if (this.active === null) return;
+      if (this.unified) {
+        handleOutput(frame, this.active, { write: () => {
+          this.dialogRefresh ??= setTimeout(() => { this.dialogRefresh = null; void this.refresh(); }, 125);
+        } });
+      } else this.terminal.handleOutput(frame, this.active);
     });
-    this.input = this.terminal.onData((text) => this.send(text));
+    this.input = this.terminal.onData((text) => { if (!this.unified) this.send(text); });
 
     this.toggle.element.addEventListener("click", () => {
       if (this.busy || (!this.running && this.frozenProfile() !== null)) return;
@@ -231,6 +250,7 @@ export class SessionTerminalView {
     this.disposed = true;
     for (const element of this.owned) element.remove();
     clearInterval(this.timer);
+    if (this.dialogRefresh !== null) clearTimeout(this.dialogRefresh);
     this.resizeObserver.disconnect();
     this.input.dispose();
     this.unsubscribe();
@@ -244,10 +264,10 @@ export class SessionTerminalView {
     void this.perform(async () => {
       if (this.running) return;
       const result = readStatus(await this.client.request("pty.create", {
-        session_id: this.session, profile_id: this.select.value, ...this.geometry,
+        session_id: this.session, profile_id: this.select.value, ...this.geometry, unified: uiPrefs().cliInterface === "unified",
       }));
       await this.attach(result);
-      if (!this.disposed) this.terminal.focus();
+      if (!this.disposed) { if (this.unified) this.dialog.focus(); else this.terminal.focus(); }
     });
   }
 
@@ -299,7 +319,7 @@ export class SessionTerminalView {
 
   private async poll(): Promise<void> {
     try {
-      const result = readStatus(await this.client.request("pty.status", { session_id: this.session }));
+      const result = readStatus(await this.client.request("pty.status", { session_id: this.session, unified: uiPrefs().cliInterface === "unified" }));
       if (this.disposed) return;
       if (result.profile_id && this.select.querySelectorAll("option").length) {
         const matches = Array.from(this.select.options).some((option) => option.value === result.profile_id);
@@ -307,6 +327,7 @@ export class SessionTerminalView {
           this.select.value = result.profile_id;
         }
       }
+      this.presentDialog(result);
       if (result.pty_id !== this.active) {
         await this.attach(result);
       } else if (!result.running && this.active !== null) {
@@ -324,6 +345,7 @@ export class SessionTerminalView {
   private async attach(result: TerminalStatus): Promise<void> {
     if (this.disposed || result.pty_id === null) return;
     this.active = result.pty_id;
+    this.presentDialog(result);
     this.terminal.reset();
     try {
       await this.client.request("pty.subscribe", { session_id: this.session, pty_id: this.active });
@@ -347,6 +369,7 @@ export class SessionTerminalView {
   private showStopped(result: TerminalStatus): void {
     if (this.disposed) return;
     this.running = false;
+    this.presentDialog(result);
     this.beacons?.setAccess("");
     const text = result.exit_code === null
       ? "Agent stopped." : `Agent exited (code ${result.exit_code}).`;
@@ -376,6 +399,10 @@ export class SessionTerminalView {
   private updateButtons(): void {
     if (this.disposed) return;
     this.usage.setAgent(this.select.value, this.running, this.activity.busy);
+    const showStats = this.unified || (!this.running && uiPrefs().cliInterface === "unified");
+    this.layout.dataset.stats = String(showStats);
+    this.usage.setVisible(showStats);
+    this.dialog.setState(this.running, this.frozenProfile() !== null || this.client.state !== "open");
     const connected = this.client.state === "open";
     // The thumb moves only with the state the server confirmed; a command in flight shows its own state.
     const error = this.commandError ?? this.exitError;
@@ -391,6 +418,26 @@ export class SessionTerminalView {
     this.select.disabled = this.busy || this.running || frozen !== null;
   }
 
+  private presentDialog(result: TerminalStatus): void {
+    this.unified = result.dialog !== undefined;
+    this.screen.hidden = this.unified;
+    this.dialog.element.hidden = !this.unified;
+    if (result.dialog) {
+      this.dialog.render(result.dialog);
+      this.usage.setDialog(result.dialog);
+      const profile = result.profile_id ?? "";
+      if (profile && this.modelsFor !== profile) {
+        this.modelsFor = profile;
+        void this.client.request("fix.models", { profile_id: profile, refresh: false }).then((raw) => {
+          if (!this.disposed && this.modelsFor === profile) {
+            const catalog = raw as { items?: readonly { model_id: string }[] };
+            this.dialog.setModels((catalog.items ?? []).map((item) => item.model_id));
+          }
+        }).catch(() => {});
+      }
+    } else this.usage.setDialog({});
+  }
+
   private resizePty(): void {
     if (this.running && this.active !== null) {
       void this.client.request("pty.resize", {
@@ -399,23 +446,25 @@ export class SessionTerminalView {
     }
   }
 
-  private send(text: string): void {
+  private send(text: string): boolean {
     if (this.frozenProfile() !== null) {
       this.banner.classList.remove("session-frozen-nudge");
       void this.banner.offsetWidth;
       this.banner.classList.add("session-frozen-nudge");
-      return;
+      return false;
     }
     const id = !this.running || this.active === null ? null : parseUuid(this.active);
-    if (id === null) return;
+    if (id === null) return false;
     const payload = new TextEncoder().encode(text);
+    if (this.unified && payload.length > 32768) return false;
     for (let offset = 0; offset < payload.length; offset += 32768) {
       const chunk = payload.subarray(offset, offset + 32768);
       const frame = new Uint8Array(17 + chunk.length);
       frame[0] = 0x02;
       frame.set(id, 1);
       frame.set(chunk, 17);
-      if (!this.client.sendBinary(frame.buffer)) break;
+      if (!this.client.sendBinary(frame.buffer)) return false;
     }
+    return true;
   }
 }

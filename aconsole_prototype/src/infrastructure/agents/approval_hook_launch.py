@@ -45,6 +45,9 @@ def claude_hooks() -> dict[str, object]:
         "PermissionRequest": [{"matcher": "*", "hooks": [{
             "type": "command", "command": hook_command("permission", "claude"),
             "timeout": _PERMISSION_TIMEOUT_S}]}],
+        "SessionStart": [{"hooks": [{
+            "type": "command", "command": hook_command("session", "claude"),
+            "timeout": _SESSION_TIMEOUT_S}]}],
         "UserPromptSubmit": [{"hooks": [{
             "type": "command", "command": hook_command("prompt", "claude"),
             "timeout": _PROMPT_TIMEOUT_S}]}],

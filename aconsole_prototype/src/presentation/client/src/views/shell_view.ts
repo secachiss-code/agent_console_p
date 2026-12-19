@@ -1,3 +1,5 @@
+import { UsagePanel } from "./usage_panel";
+import type { UsageSlice } from "./usage_report_model";
 import { attachSegmentThumb } from "../ui/glass";
 import { SessionStore } from "../store/session_store";
 import { ConceptView } from "./concept_view";
@@ -277,6 +279,13 @@ export class ShellView {
    * the selector contract. A different panel replaces the previous one in
    * O(1); no terminal is created or re-bound by a panel switch.
    */
+  openUsage(slice: UsageSlice): void {
+    this.requireWorkspace("openUsage");
+    this.showPanel("tokens");
+    const view = this.entries.get("tokens")?.view;
+    if (view instanceof UsagePanel) view.openSlice(slice);
+  }
+
   selectPanel(requested: PanelId): void {
     if (!isPanelId(requested)) {
       throw new TypeError(`unknown panel: ${String(requested)}`);

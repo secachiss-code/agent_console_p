@@ -5,7 +5,7 @@ import { SKINS, terminalTheme } from "../src/ui/skins";
 describe("interface preferences", () => {
   it("default to cards, full glass and the system's motion", () => {
     expect(parseUiPrefs(null)).toEqual(DEFAULT_UI_PREFS);
-    expect(DEFAULT_UI_PREFS).toEqual({ layout: "cards", density: "normal", glass: "full", motion: "system", theme: "graphite", mode: "dark" });
+    expect(DEFAULT_UI_PREFS).toEqual({ cliInterface: "unified", layout: "cards", density: "normal", glass: "full", motion: "system", theme: "graphite", mode: "dark" });
   });
 
   it("carry the skin of 0.2.28 into the layout", () => {
@@ -17,8 +17,13 @@ describe("interface preferences", () => {
   it("prefer a saved layout to the old skin and drop unknown values", () => {
     expect(parseUiPrefs({ layout: "cards" }, "panels").layout).toBe("cards");
     expect(parseUiPrefs({ density: "tiny", glass: "reduced", motion: "reduced" })).toEqual({
-      layout: "cards", density: "normal", glass: "reduced", motion: "reduced", theme: "graphite", mode: "dark",
+      cliInterface: "unified", layout: "cards", density: "normal", glass: "reduced", motion: "reduced", theme: "graphite", mode: "dark",
     });
+  });
+
+  it("keeps the CLI interface preference", () => {
+    expect(parseUiPrefs({ cliInterface: "native" }).cliInterface).toBe("native");
+    expect(parseUiPrefs({ cliInterface: "invalid" }).cliInterface).toBe("unified");
   });
 
   it("keep the chosen skin and fall back to graphite", () => {

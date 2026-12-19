@@ -21,6 +21,7 @@ from bootstrap.terminal_exits import TerminalExits
 from contracts import command_dto as dto
 from contracts.cli_limits_dto import RunningCliLimits
 from contracts.pty_frame import MAX_PAYLOAD_BYTES, PtyFrame, PtyFrameKind
+from infrastructure.agents.dialog_state import dialog_path, read_dialog
 from infrastructure.pty.pty_error import PtyError
 from infrastructure.pty.pty_manager import PtyManager
 from infrastructure.runtime.execution_services import ExecutionServices
@@ -40,6 +41,7 @@ class BrowserTerminals:
         *, local: bool, approvals: BrowserApprovals | None = None,
     ) -> None:
         self._resolve = resolve
+        self._settings = settings
         self._execution = execution
         self._local = local
         self._manager = PtyManager()
@@ -95,7 +97,17 @@ class BrowserTerminals:
             raise _invalid("Invalid terminal status request.")
         home = await self._resolve(principal, raw.session_id)
         entry = self._sessions.get((principal.project_id, raw.session_id))
-        return stopped_status(home.profile) if entry is None else entry.status()
+        if entry is not None:
+            return entry.status()
+        result = stopped_status(home.profile)
+        if raw.unified and home.profile and self._settings.path is not None:
+            history = dialog_path(
+                self._settings.path, principal.project_id, raw.session_id, home.profile)
+            projection = read_dialog(history)
+            if projection:
+                projection.update({"ready": False, "busy": False, "pending": {}})
+                result["dialog"] = projection
+        return result
 
     def subscribe(self, principal: Principal, raw: object) -> PtySubscription:
         if not isinstance(raw, dto.PtySubscribeParams):
