@@ -9,7 +9,21 @@ from core.tools.json_text_parser import JsonValue
 from infrastructure.agents.dialog_codex_requests import server_request
 from infrastructure.agents.dialog_codex_settings import load_efforts
 from infrastructure.agents.dialog_pipe import PipeDialog
-from infrastructure.agents.dialog_state import DialogState, detail, obj, text
+from infrastructure.agents.dialog_state import DialogState, detail, items, obj, text
+
+_CHANGE = {"add": "+ создан", "delete": "− удалён", "update": "~ изменён"}
+
+
+def changes_text(changes: list[JsonValue]) -> str:
+    """A file change as a person reads it: the path, what happened, the diff."""
+    parts: list[str] = []
+    for value in changes:
+        change = obj(value)
+        kind = text(obj(change.get("kind")).get("type"))
+        moved = text(obj(change.get("kind")).get("move_path"))
+        head = f"{_CHANGE.get(kind, kind)} {text(change.get('path'))}"
+        parts.append(head + (f" → {moved}" if moved else "") + "\n" + text(change.get("diff")))
+    return "\n".join(parts)
 
 
 @final
@@ -201,13 +215,18 @@ class CodexDialog(PipeDialog):
                 self.state.put(ident, "assistant", value, status=status)
         elif kind != "reasoning":
             name = text(item.get("tool")) or kind
-            content = item.get("command") or item.get("changes") or item.get("arguments") or item
+            changes = items(item.get("changes"))
+            content = (
+                changes_text(changes)
+                if changes
+                else item.get("command") or item.get("arguments") or item
+            )
             output = item.get("aggregatedOutput") or item.get("result") or item.get("error")
             self.state.put(
                 ident,
                 "tool",
                 detail(content),
                 name=name,
-                status="failed" if item.get("status") == "failed" else status,
+                status="failed" if item.get("status") in ("failed", "declined") else status,
                 output=detail(output) if output is not None else "",
             )
