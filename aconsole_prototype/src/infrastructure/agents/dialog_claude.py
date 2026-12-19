@@ -7,6 +7,7 @@ from typing import final, override
 
 from core.tools.json_text_parser import JsonValue
 from infrastructure.agents.dialog_claude_control import control
+from infrastructure.agents.dialog_claude_limits import save_limits, statusline_file
 from infrastructure.agents.dialog_context import claude_context
 from infrastructure.agents.dialog_pipe import PipeDialog
 from infrastructure.agents.dialog_state import DialogState, detail, items, new_id, obj, text
@@ -25,6 +26,7 @@ class ClaudeDialog(PipeDialog):
         self.model_applied = ""
         # A turn stopped by the person ends as "interrupted", like a Codex turn.
         self.stopping = False
+        self.limits = statusline_file(args)
 
     @override
     async def start(self) -> None:
@@ -135,6 +137,11 @@ class ClaudeDialog(PipeDialog):
                 else ""
             )
             self.stopping = False
+        elif kind == "rate_limit_event" and self.limits is not None:
+            try:
+                save_limits(self.limits, obj(event.get("rate_limit_info")))
+            except OSError:
+                pass
         elif kind == "control_request":
             self.background(control(self, event))
         elif kind == "control_response":
