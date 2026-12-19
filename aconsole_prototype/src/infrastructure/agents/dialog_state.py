@@ -126,7 +126,9 @@ class DialogState:
             if self.busy and kind != "user":
                 self.last_output_at_ms = time_ns() // 1_000_000
             self.entries[ident] = entry
-            if append:
+            # Streamed text and command output change many times a second: one write per
+            # quarter second, and at once when the entry settles.
+            if append or (status == "running" and old.get("status") == "running"):
                 self._defer()
             else:
                 self.save()
