@@ -64,8 +64,22 @@ class DialogProvider(ABC):
     @abstractmethod
     async def start(self) -> None: ...
 
+    async def send(
+        self, ident: str, prompt: str, model: str, effort: str | None = None, mode: str = ""
+    ) -> None:
+        if not ident or not prompt or not self.state.ready or not self.state.prompt(ident, prompt):
+            return
+        levels = self.state.efforts.get(model or self.state.model, self.state.efforts.get("*", []))
+        if effort and effort not in levels:
+            self.finish(f"Недоступный уровень рассуждений: {effort}")
+            return
+        if mode and mode not in self.state.modes:
+            self.finish(f"Недоступный режим агента: {mode}")
+            return
+        self.submit(prompt, model, effort, mode)
+
     @abstractmethod
-    async def send(self, ident: str, prompt: str, model: str) -> None: ...
+    def submit(self, prompt: str, model: str, effort: str | None, mode: str) -> None: ...
 
     @abstractmethod
     async def interrupt(self) -> None: ...

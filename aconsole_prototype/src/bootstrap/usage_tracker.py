@@ -68,6 +68,9 @@ class UsageTracker:
             found = await asyncio.to_thread(client.request, "GET", path)
             ident = resume if isinstance(found, dict) else None
         else:
+            ident = None
+        if ident is None:
+            # A saved conversation OpenCode no longer knows starts over instead of failing forever.
             ident = await asyncio.to_thread(create_session, client)
         if ident is None:
             await self.unlinked("opencode", "OpenCode did not create a session for this tab")

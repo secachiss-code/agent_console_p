@@ -7,17 +7,20 @@ import base64
 import http.client
 import os
 from typing import final, override
-from urllib.parse import quote, urlsplit
-
-import msgspec
+from urllib.parse import quote
 
 from core.errors.aconsole_error import AconsoleError
-from core.tools.json_serializer import JsonSerializer
 from core.tools.json_text_parser import JsonValue
+from infrastructure.agents.dialog_context import context_percent
+from infrastructure.agents.dialog_opencode_api import (
+    model_id,
+    model_variants,
+    primary_agents,
+    request_sync,
+)
 from infrastructure.agents.dialog_provider import DialogProvider
 from infrastructure.agents.dialog_state import (
     DialogState,
-    context_percent,
     detail,
     items,
     obj,
@@ -38,34 +41,12 @@ class OpenCodeDialog(DialogProvider):
         self.forms: set[str] = set()
         self.form_tasks: set[asyncio.Task[None]] = set()
 
-    def request_sync(
-        self, method: str, path: str, body: JsonValue = None, *, timeout: float = 10
-    ) -> JsonValue:
-        url = urlsplit(self.url)
-        if url.hostname != "127.0.0.1" or not url.port:
-            raise ValueError("OpenCode private server is unavailable")
-        connection = http.client.HTTPConnection(url.hostname, url.port, timeout=timeout)
-        try:
-            connection.request(
-                method,
-                path,
-                msgspec.json.encode(body) if body is not None else None,
-                {"Authorization": "Basic " + self.auth, "Content-Type": "application/json"},
-            )
-            result = connection.getresponse()
-            raw = result.read()
-            if not 200 <= result.status < 300:
-                raise ValueError(
-                    f"OpenCode HTTP {result.status}: {raw[:500].decode(errors='replace')}"
-                )
-            return JsonSerializer.loads(raw.decode()) if raw else {}
-        finally:
-            connection.close()
-
     async def request(
         self, method: str, path: str, body: JsonValue = None, *, timeout: float = 10
     ) -> JsonValue:
-        return await asyncio.to_thread(self.request_sync, method, path, body, timeout=timeout)
+        return await asyncio.to_thread(
+            request_sync, self.url, self.auth, method, path, body, timeout=timeout
+        )
 
     @property
     def path(self) -> str:
@@ -76,27 +57,49 @@ class OpenCodeDialog(DialogProvider):
         if not self.session:
             raise ValueError("OpenCode session is unavailable")
         if self.state.provider_id and self.state.provider_id != self.session:
-            raise ValueError("OpenCode could not resume the saved session")
+            # The history stays on screen; the agent itself no longer remembers it.
+            self.state.error = "OpenCode не нашёл сохранённую сессию: начат новый разговор"
         self.state.provider_id = self.session
         await self.refresh_messages()
         await self.refresh_context()
+        try:
+            self.state.efforts = model_variants(await self.request("GET", "/api/model", timeout=4))
+            if not self.state.model and self.state.efforts:
+                default = obj(await self.request("GET", "/api/model/default", timeout=4))
+                self.state.model = model_id(obj(default.get("data")))
+        except OSError, ValueError, AconsoleError, http.client.HTTPException:
+            pass
+        self.state.modes = ["build", "plan"]
+        try:
+            modes = primary_agents(await self.request("GET", "/api/agent", timeout=4))
+            if modes:
+                self.state.modes = modes
+        except OSError, ValueError, AconsoleError, http.client.HTTPException:
+            pass
         self.state.save()
 
     @override
-    async def send(self, ident: str, prompt: str, model: str) -> None:
-        if not ident or not prompt or not self.state.ready or not self.state.prompt(ident, prompt):
-            return
-        self.task = asyncio.create_task(self.turn(prompt, model))
+    def submit(self, prompt: str, model: str, effort: str | None, mode: str) -> None:
+        self.task = asyncio.create_task(self.turn(prompt, model, effort, mode))
 
-    async def turn(self, prompt: str, model: str) -> None:
+    async def turn(self, prompt: str, model: str, effort: str | None, mode: str) -> None:
         try:
-            if model and model != self.state.model:
-                provider, sep, name = model.partition("/")
-                if not sep:
+            if mode and mode != self.state.mode:
+                _ = await self.request("POST", self.path + "/agent", {"agent": mode})
+                self.state.mode = mode
+                self.state.save()
+            selected = model or self.state.model
+            if selected != self.state.model or (effort is not None and effort != self.state.effort):
+                provider, _, name = selected.partition("/")
+                if not provider or not name:
                     raise ValueError("OpenCode model must be provider/model")
-                _ = await self.request(
-                    "POST", self.path + "/model", {"model": {"providerID": provider, "id": name}}
-                )
+                reference: dict[str, JsonValue] = {"providerID": provider, "id": name}
+                if effort is not None:
+                    reference["variant"] = effort or "default"
+                _ = await self.request("POST", self.path + "/model", {"model": reference})
+                self.state.model = selected
+                self.state.effort = effort or ""
+                self.state.save()
             _ = await self.request("POST", self.path + "/prompt", {"text": prompt})
             path = "/api/experimental/session/" + quote(self.session, safe="") + "/wait"
             while True:
@@ -121,7 +124,9 @@ class OpenCodeDialog(DialogProvider):
             if not ident or row.get("type") != "assistant":
                 continue
             model = obj(row.get("model"))
-            if model:
+            # Old replies name the model they used, not the one chosen for the next turn:
+            # the context window below reports the current one.
+            if model and not self.state.model:
                 self.state.model = "/".join(
                     filter(None, (text(model.get("providerID")), text(model.get("id"))))
                 )

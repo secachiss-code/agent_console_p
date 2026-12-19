@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 from abc import ABC, abstractmethod
 from collections.abc import Awaitable
 from typing import override
@@ -15,6 +16,9 @@ from core.tools.json_text_parser import JsonValue
 from infrastructure.agents.dialog_provider import DialogProvider
 from infrastructure.agents.dialog_state import DialogState, obj
 
+# Colour and cursor sequences of CLI logs: the reason is shown as plain text.
+_ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
+
 
 class PipeDialog(DialogProvider, ABC):
     def __init__(self, state: DialogState, command: tuple[str, ...], args: tuple[str, ...]) -> None:
@@ -24,6 +28,7 @@ class PipeDialog(DialogProvider, ABC):
         self.stderr: asyncio.Task[None] | None = None
         self.stderr_tail: bytes = b""
         self.tasks: set[asyncio.Task[None]] = set()
+        self.closing: bool = False
 
     async def open(self, args: tuple[str, ...]) -> None:
         self.child = await asyncio.create_subprocess_exec(
@@ -75,14 +80,19 @@ class PipeDialog(DialogProvider, ABC):
             self.state.ready = False
             if self.stderr is not None and self.child.returncode is not None:
                 await self.stderr
-            reason = self.stderr_tail.decode(errors="replace").strip()
-            self.finish(self.state.error or reason or "CLI connection closed")
+            # A CLI stopped by AConsole is no error, whatever it logged on the way out.
+            if self.closing:
+                self.finish(self.state.error)
+            else:
+                reason = _ANSI.sub("", self.stderr_tail.decode(errors="replace")).strip()
+                self.finish(self.state.error or reason[-1000:] or "CLI connection closed")
 
     @abstractmethod
     async def event(self, event: dict[str, JsonValue]) -> None: ...
 
     @override
     async def close(self) -> None:
+        self.closing = True
         await super().close()
         for task in self.tasks:
             _ = task.cancel()

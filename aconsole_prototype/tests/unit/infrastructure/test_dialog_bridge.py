@@ -9,8 +9,16 @@ from pathlib import Path
 
 import pytest
 
+from core.tools.json_serializer import JsonSerializer
 from infrastructure.agents.dialog_launch import DialogLaunch
-from infrastructure.agents.dialog_state import items, obj, read_dialog, text
+from infrastructure.agents.dialog_state import (
+    DialogState,
+    items,
+    obj,
+    read_dialog,
+    read_dialog_cached,
+    text,
+)
 from infrastructure.pty.pty_session import PtySession
 from infrastructure.runtime.process_wait import terminate_and_reap
 
@@ -24,10 +32,24 @@ for line in sys.stdin:
     if 'id' in row:
         result = ({'thread': {'id': 'thread-1'}, 'model': 'gpt-test'}
                   if method.startswith('thread/') else {})
+        if method == 'model/list':
+            result = {'data': [{'id': 'gpt-test', 'model': 'gpt-test',
+                                'supportedReasoningEfforts': [
+                                    {'reasoningEffort': 'medium'}, {'reasoningEffort': 'high'}],
+                                'defaultReasoningEffort': 'medium'}]}
         if method == 'thread/resume' and row['params']['threadId'] != 'thread-1':
             raise RuntimeError('wrong resume')
         print(json.dumps({'id': row['id'], 'result': result}), flush=True)
     if method == 'turn/start':
+        params = row['params']
+        prompt = params['input'][0]['text']
+        if prompt in ('reason', 'reset'):
+            mode = params['collaborationMode']
+            assert mode['mode'] == ('plan' if prompt == 'reason' else 'default')
+            assert mode['settings'] == {
+                'model': 'gpt-test', 'developer_instructions': None,
+                'reasoning_effort': ('high' if prompt == 'reason' else 'medium'),
+            }
         for name, params in [
             ('item/started', {'item': {'id': 'tool-1', 'type': 'commandExecution',
                                      'command': 'pwd'}}),
@@ -40,21 +62,88 @@ for line in sys.stdin:
 """
 _CLAUDE = """
 import json, sys
+effort = 'unset'
+mode = 'unset'
 for line in sys.stdin:
     row = json.loads(line)
+    if row.get('type') == 'control_request':
+        request = row['request']
+        if request['subtype'] == 'set_permission_mode':
+            mode = request['mode']
+        else:
+            assert request['subtype'] == 'apply_flag_settings'
+            effort = request['settings']['effortLevel']
+        print(json.dumps({'type': 'control_response', 'response': {
+            'subtype': 'success', 'request_id': row['request_id']}}), flush=True)
+        continue
     if row.get('type') != 'user': continue
+    prompt = row['message']['content'][0]['text']
+    if prompt in ('reason', 'reset'):
+        assert effort == ('high' if prompt == 'reason' else None)
+        assert mode == ('plan' if prompt == 'reason' else 'default')
     for event in [
         {'type': 'system', 'subtype': 'init', 'session_id': 'session-1', 'model': 'claude-test'},
         {'type': 'assistant', 'message': {'id': 'msg-1', 'content': [
             {'type': 'tool_use', 'id': 'tool-1', 'name': 'Bash', 'input': {'command': 'pwd'}}]}},
         {'type': 'user', 'message': {'content': [
             {'type': 'tool_result', 'tool_use_id': 'tool-1', 'content': '/work'}]}},
+        # As the real CLI: a thinking block streams first, so the text streams at index 1,
+        # and the final message carries the text block alone (list position 0).
+        {'type': 'stream_event', 'event': {'type': 'message_start', 'message': {'id': 'msg-2'}}},
+        {'type': 'stream_event', 'event': {'type': 'content_block_start', 'index': 1,
+                                           'content_block': {'type': 'text', 'text': ''}}},
+        {'type': 'stream_event', 'event': {'type': 'content_block_delta', 'index': 1,
+                                           'delta': {'type': 'text_delta', 'text': 'hello'}}},
         {'type': 'assistant', 'message': {'id': 'msg-2', 'content': [
             {'type': 'text', 'text': 'hello'}]}},
-        {'type': 'result', 'is_error': False},
+        # Fractions with a zero after the point: the end of every real turn.
+        {'type': 'result', 'is_error': False, 'total_cost_usd': 0.06623520000000001,
+         'modelUsage': {'claude-test': {'contextWindow': 1000000, 'costUSD': 0.05}}},
     ]:
         print(json.dumps(event), flush=True)
 """
+
+
+def test_cached_dialog_snapshot_follows_saves(tmp_path: Path) -> None:
+    path = tmp_path / "cached.json"
+    state = DialogState(path, notify=False)
+    first = read_dialog_cached(path)
+    first["busy"] = True
+    assert read_dialog_cached(path)["busy"] is False
+    assert state.prompt("user-1", "hello")
+    assert read_dialog_cached(path)["busy"] is True
+    assert len(items(read_dialog_cached(path).get("entries"))) == 1
+    path.unlink()
+    assert read_dialog_cached(path) == {}
+
+
+def test_dialog_activity_timestamps(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = 1_800_000_000_000
+    monkeypatch.setattr("infrastructure.agents.dialog_state.time_ns", lambda: clock * 1_000_000)
+    path = tmp_path / "activity.json"
+    state = DialogState(path, notify=False)
+    assert state.prompt("user-1", "test")
+    started = clock
+    assert read_dialog(path)["started_at_ms"] == started
+    assert read_dialog(path)["last_output_at_ms"] is None
+
+    clock += 3000
+    state.put("tool-1", "tool", "reading", status="running")
+    first_output = clock
+    clock += 2000
+    state.put("tool-1", "tool", "reading", status="running")
+    state.save()
+    assert read_dialog(path)["started_at_ms"] == started
+    assert read_dialog(path)["last_output_at_ms"] == first_output
+    state.put("tool-1", "tool", "done")
+    assert read_dialog(path)["last_output_at_ms"] == clock
+
+    state.finish("Остановлено")
+    assert read_dialog(path)["started_at_ms"] is None
+    assert read_dialog(path)["last_output_at_ms"] is None
+    assert state.prompt("user-2", "next")
+    assert read_dialog(path)["started_at_ms"] == clock
+    assert read_dialog(path)["last_output_at_ms"] is None
 
 
 @pytest.mark.parametrize(
@@ -77,8 +166,10 @@ def test_dialog_bridge(tmp_path: Path, kind: str, script: str, provider: str) ->
             async with asyncio.timeout(10):
                 while read_dialog(history).get("ready") is not True:
                     await asyncio.sleep(0.025)
+                levels = obj(read_dialog(history).get("efforts"))
+                assert "high" in items(levels.get("gpt-test" if kind == "codex" else "*"))
                 session.write_input(
-                    json.dumps({"type": "prompt", "id": "user-1", "text": "test"}).encode() + b"\n"
+                    b'{"type":"prompt","id":"user-1","text":"reason","effort":"high","mode":"plan"}\n'
                 )
                 while True:
                     snapshot = read_dialog(history)
@@ -93,6 +184,19 @@ def test_dialog_bridge(tmp_path: Path, kind: str, script: str, provider: str) ->
             assert [row["kind"] for row in entries] == ["user", "tool", "assistant"]
             assert text(entries[1].get("output")) == "/work"
             assert entries[2]["text"] == "hello"
+            assert snapshot["effort"] == "high"
+            assert snapshot["mode"] == "plan"
+            session.write_input(
+                b'{"type":"prompt","id":"user-2","text":"reset","effort":"","mode":"default"}\n'
+            )
+            async with asyncio.timeout(10):
+                while not (
+                    (snapshot := read_dialog(history)).get("effort") == ""
+                    and not snapshot.get("busy")
+                ):
+                    await asyncio.sleep(0.025)
+            assert not snapshot["error"]
+            assert snapshot["mode"] == "default"
         finally:
             child = session.child
             session.close()
@@ -104,7 +208,7 @@ def test_dialog_bridge(tmp_path: Path, kind: str, script: str, provider: str) ->
             _ = await restored.start()
             await asyncio.sleep(0.2)
             assert read_dialog(history).get("provider_id") == provider
-            assert len(items(read_dialog(history).get("entries"))) == 3
+            assert len(items(read_dialog(history).get("entries"))) == 4
         finally:
             child = restored.child
             restored.close()
@@ -119,10 +223,11 @@ def test_opencode_dialog_bridge(tmp_path: Path) -> None:
     from threading import Thread
 
     from infrastructure.agents.dialog_opencode import OpenCodeDialog
-    from infrastructure.agents.dialog_state import DialogState
 
     class Server(BaseHTTPRequestHandler):
         submitted = False
+        variants: list[str] = []
+        agents: list[str] = []
 
         def respond(self, value: object) -> None:
             raw = json.dumps(value).encode()
@@ -134,12 +239,38 @@ def test_opencode_dialog_bridge(tmp_path: Path) -> None:
         def do_POST(self) -> None:  # noqa: N802
             length = int(self.headers.get("Content-Length", 0))
             raw = self.rfile.read(length)
-            if self.path.endswith("/prompt"):
+            if self.path.endswith("/model"):
+                model = obj(obj(JsonSerializer.loads(raw.decode())).get("model"))
+                assert (model["providerID"], model["id"]) == ("go", "test")
+                Server.variants.append(text(model.get("variant")))
+            elif self.path.endswith("/agent"):
+                Server.agents.append(text(obj(JsonSerializer.loads(raw.decode())).get("agent")))
+            elif self.path.endswith("/prompt"):
                 assert json.loads(raw) == {"text": "test"}
                 Server.submitted = True
             self.respond({})
 
         def do_GET(self) -> None:  # noqa: N802
+            if self.path == "/api/agent":
+                self.respond(
+                    {
+                        "data": [
+                            {"id": "build", "mode": "primary"},
+                            {"id": "custom", "mode": "all"},
+                            {"id": "explore", "mode": "subagent"},
+                            {"id": "internal", "mode": "all", "hidden": True},
+                        ]
+                    }
+                )
+                return
+            if self.path == "/api/model":
+                self.respond(
+                    {"data": [{"providerID": "go", "id": "test", "variants": [{"id": "high"}]}]}
+                )
+                return
+            if self.path == "/api/model/default":
+                self.respond({"data": {"providerID": "go", "id": "test"}})
+                return
             rows = []
             if "/message?" in self.path and Server.submitted:
                 rows = [
@@ -177,7 +308,9 @@ def test_opencode_dialog_bridge(tmp_path: Path) -> None:
         )
         await adapter.start()
         state.ready = True
-        await adapter.send("user-1", "test", "")
+        assert state.efforts == {"go/test": ["high"]}
+        assert state.modes == ["build", "custom"]
+        await adapter.send("user-1", "test", "", "high", "custom")
         assert adapter.task is not None
         await adapter.task
         assert [row["kind"] for row in state.entries.values()] == ["user", "tool", "assistant"]
@@ -185,6 +318,18 @@ def test_opencode_dialog_bridge(tmp_path: Path) -> None:
         assert state.model == "go/test"
         assert state.provider_id == "session-1"
         assert not state.busy
+        assert state.effort == "high"
+        assert state.mode == "custom"
+        await adapter.send("user-2", "test", "", "", "build")
+        await adapter.task
+        assert state.effort == ""
+        assert state.mode == "build"
+        await adapter.send("user-3", "test", "", "unsupported")
+        assert state.error.endswith("unsupported")
+        assert Server.variants == ["high", "default"]
+        await adapter.send("user-4", "test", "", mode="explore")
+        assert state.error.endswith("explore")
+        assert Server.agents == ["custom", "build"]
         await adapter.close()
 
     try:
@@ -239,3 +384,29 @@ def test_browser_session_launches_unified_and_native_modes(tmp_path: Path) -> No
             assert "dialog" not in native
 
     asyncio.run(scenario())
+
+
+def test_claude_alias_is_switched_once(tmp_path: Path) -> None:
+    """ "haiku" comes back as the full model id; sending it again must not switch again."""
+    from infrastructure.agents.dialog_claude import ClaudeDialog
+
+    async def run() -> None:
+        state = DialogState(tmp_path / "alias.json", notify=False)
+        dialog = ClaudeDialog(state, ("claude",), ())
+        switched: list[str] = []
+
+        async def setting(request: dict[str, object]) -> None:
+            switched.append(str(request.get("model")))
+
+        async def write(_: object) -> None:
+            return None
+
+        dialog.setting = setting  # pyright: ignore[reportAttributeAccessIssue]
+        dialog.write = write  # pyright: ignore[reportAttributeAccessIssue]
+        await dialog.run_turn("a", "haiku", None, "")
+        state.model = "claude-haiku-5-5"  # as the next assistant message reports it
+        await dialog.run_turn("b", "haiku", None, "")
+        await dialog.run_turn("c", "opus", None, "")
+        assert switched == ["haiku", "opus"]
+
+    asyncio.run(run())

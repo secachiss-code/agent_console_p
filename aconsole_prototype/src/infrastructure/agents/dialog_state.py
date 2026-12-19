@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+from time import time_ns
 from typing import final
 from uuid import uuid4
 
@@ -48,6 +49,25 @@ def read_dialog(path: Path | None) -> dict[str, JsonValue]:
         return {}
 
 
+_SNAPSHOTS: dict[Path, tuple[tuple[int, int, int], dict[str, JsonValue]]] = {}
+
+
+def read_dialog_cached(path: Path) -> dict[str, JsonValue]:
+    """The projection for frequent status polls: parse the file again only after it changed."""
+    try:
+        info = path.stat()
+    except OSError:
+        _ = _SNAPSHOTS.pop(path, None)
+        return {}
+    key = (info.st_ino, info.st_mtime_ns, info.st_size)
+    known = _SNAPSHOTS.get(path)
+    if known is None or known[0] != key:
+        known = (key, read_dialog(path))
+        _SNAPSHOTS[path] = known
+    # Callers overwrite top-level keys of a stopped agent; the cached value stays intact.
+    return dict(known[1])
+
+
 @final
 class DialogState:
     def __init__(self, path: Path, *, notify: bool = True) -> None:
@@ -56,6 +76,10 @@ class DialogState:
         self.provider_id = text(previous.get("provider_id"))
         self.agent_kind = text(previous.get("agent_kind"))
         self.model = text(previous.get("model"))
+        self.mode = text(previous.get("mode"))
+        self.modes: list[str] = []
+        self.effort = text(previous.get("effort"))
+        self.efforts: dict[str, list[str]] = {}
         self.entries = {
             text(row.get("id")): row
             for value in items(previous.get("entries"))
@@ -66,6 +90,8 @@ class DialogState:
                 entry["status"] = "interrupted"
         self.pending: dict[str, JsonValue] = {}
         self.busy = False
+        self.started_at_ms: int | None = None
+        self.last_output_at_ms: int | None = None
         self.ready = False
         self.error = ""
         self.context: float | None = None
@@ -97,6 +123,8 @@ class DialogState:
             "output": output[-16000:],
         }
         if entry != old:
+            if self.busy and kind != "user":
+                self.last_output_at_ms = time_ns() // 1_000_000
             self.entries[ident] = entry
             if append:
                 self._defer()
@@ -107,6 +135,8 @@ class DialogState:
         if self.busy or ident in self.entries:
             return False
         self.busy = True
+        self.started_at_ms = time_ns() // 1_000_000
+        self.last_output_at_ms = None
         self.error = ""
         self.put(ident, "user", content)
         return True
@@ -122,13 +152,12 @@ class DialogState:
 
     def _defer(self) -> None:
         if self._deferred is None:
-            self._deferred = asyncio.get_running_loop().call_later(0.05, self.save)
+            self._deferred = asyncio.get_running_loop().call_later(0.25, self.save)
 
     def save(self) -> None:
         if self._deferred is not None:
             self._deferred.cancel()
             self._deferred = None
-        # Keep the visible history bounded independently of the provider's full transcript.
         while len(self.entries) > 500:
             self.truncated = True
             del self.entries[next(iter(self.entries))]
@@ -136,8 +165,14 @@ class DialogState:
             "provider_id": self.provider_id,
             "agent_kind": self.agent_kind,
             "model": self.model,
+            "mode": self.mode,
+            "modes": self.modes,
+            "effort": self.effort,
+            "efforts": self.efforts,
             "entries": list(self.entries.values()),
             "busy": self.busy,
+            "started_at_ms": self.started_at_ms if self.busy else None,
+            "last_output_at_ms": self.last_output_at_ms if self.busy else None,
             "ready": self.ready,
             "error": self.error,
             "pending": self.pending,
@@ -166,23 +201,3 @@ class DialogState:
 
 def new_id() -> str:
     return uuid4().hex
-
-
-def context_percent(used: JsonValue, limit: JsonValue) -> float | None:
-    if isinstance(used, (int, float)) and isinstance(limit, (int, float)) and limit > 0:
-        return max(0.0, min(100.0, 100 * used / limit))
-    return None
-
-
-def claude_context(usage: dict[str, JsonValue], limit: JsonValue) -> float | None:
-    used = sum(
-        value
-        for name in (
-            "input_tokens",
-            "cache_read_input_tokens",
-            "cache_creation_input_tokens",
-            "output_tokens",
-        )
-        if isinstance(value := usage.get(name), (int, float))
-    )
-    return context_percent(used, limit) if usage else None

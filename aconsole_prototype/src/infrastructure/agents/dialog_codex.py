@@ -6,8 +6,9 @@ import asyncio
 from typing import final, override
 
 from core.tools.json_text_parser import JsonValue
+from infrastructure.agents.dialog_codex_requests import server_request
+from infrastructure.agents.dialog_codex_settings import load_efforts
 from infrastructure.agents.dialog_pipe import PipeDialog
-from infrastructure.agents.dialog_provider import policy_decision
 from infrastructure.agents.dialog_state import DialogState, detail, obj, text
 
 
@@ -18,6 +19,7 @@ class CodexDialog(PipeDialog):
         self.calls: dict[int, asyncio.Future[JsonValue]] = {}
         self.sequence = 0
         self.turn = ""
+        self.default_efforts: dict[str, str] = {}
 
     async def call(self, method: str, params: dict[str, JsonValue]) -> JsonValue:
         self.sequence += 1
@@ -50,27 +52,61 @@ class CodexDialog(PipeDialog):
         if not self.state.provider_id:
             raise ValueError("Codex did not open a thread")
         self.state.model = text(result.get("model")) or self.state.model
+        self.state.effort = text(result.get("reasoningEffort"))
+        self.state.modes = ["default", "plan"]
+        try:
+            async with asyncio.timeout(4):
+                await load_efforts(
+                    self.call, self.state, self.default_efforts, text(result.get("modelProvider"))
+                )
+        except ValueError, OSError, TimeoutError:
+            pass
         self.state.save()
 
     @override
-    async def send(self, ident: str, prompt: str, model: str) -> None:
-        if not ident or not prompt or not self.state.ready or not self.state.prompt(ident, prompt):
-            return
-        self.background(self.run_turn(prompt, model))
+    def submit(self, prompt: str, model: str, effort: str | None, mode: str) -> None:
+        self.background(self.run_turn(prompt, model, effort, mode))
 
-    async def run_turn(self, prompt: str, model: str) -> None:
+    async def run_turn(self, prompt: str, model: str, effort: str | None, mode: str) -> None:
         params: dict[str, JsonValue] = {
             "threadId": self.state.provider_id,
             "input": [{"type": "text", "text": prompt, "text_elements": []}],
         }
-        if model:
-            params["model"] = model
+        selected_model = model or self.state.model
+        model_changed = selected_model != self.state.model
+        resolved_effort = effort
+        if effort == "" or (effort is None and model_changed):
+            resolved_effort = self.default_efforts.get(selected_model) or None
+        selected_mode = mode or self.state.mode
+        if selected_mode and not selected_model:
+            self.finish("Выберите модель для переключения режима Codex")
+            return
+        if selected_mode and selected_model:
+            params["collaborationMode"] = {
+                "mode": selected_mode,
+                "settings": {
+                    "model": selected_model,
+                    "reasoning_effort": resolved_effort
+                    if model_changed or effort is not None
+                    else self.state.effort or self.default_efforts.get(selected_model),
+                    "developer_instructions": None,
+                },
+            }
+        else:
+            if model:
+                params["model"] = model
+            if resolved_effort is not None:
+                params["effort"] = resolved_effort
         try:
             result = obj(await self.call("turn/start", params))
             self.turn = text(obj(result.get("turn")).get("id"))
+            if mode:
+                self.state.mode = mode
             if model:
                 self.state.model = model
-                self.state.save()
+            if effort is not None or model_changed:
+                self.state.effort = effort or ""
+            self.state.save()
         except (ValueError, OSError, TimeoutError) as error:
             self.finish(str(error))
 
@@ -97,7 +133,7 @@ class CodexDialog(PipeDialog):
                 else:
                     future.set_result(event.get("result"))
         elif method and ident is not None:
-            self.background(self.server_request(ident, method, params))
+            self.background(server_request(self, ident, method, params))
         elif method == "item/agentMessage/delta":
             self.state.put(
                 text(params.get("itemId")),
@@ -162,31 +198,3 @@ class CodexDialog(PipeDialog):
                 status="failed" if item.get("status") == "failed" else status,
                 output=detail(output) if output is not None else "",
             )
-
-    async def server_request(
-        self, ident: JsonValue, method: str, params: dict[str, JsonValue]
-    ) -> None:
-        if method in ("item/commandExecution/requestApproval", "item/fileChange/requestApproval"):
-            tool = "Bash" if method == "item/commandExecution/requestApproval" else "apply_patch"
-            answer = await policy_decision("codex", tool, params)
-            if answer not in ("allow", "deny"):
-                answer = await self.ask(method, params, approval=True)
-            result: JsonValue = {"decision": "accept" if answer == "allow" else "decline"}
-        elif method == "item/permissions/requestApproval":
-            answer = await self.ask(method, params, approval=True)
-            result = {
-                "permissions": params.get("permissions") if answer == "allow" else {},
-                "scope": "turn",
-            }
-        elif method == "item/tool/requestUserInput":
-            answer = await self.ask("Вопрос Codex", params)
-            result = {"answers": obj(answer)}
-        elif method == "mcpServer/elicitation/request":
-            answer = await self.ask("Запрос MCP", params)
-            result = {"action": "accept" if answer is not None else "decline", "content": answer}
-        else:
-            await self.write(
-                {"id": ident, "error": {"code": -32601, "message": "Unsupported request"}}
-            )
-            return
-        await self.write({"id": ident, "result": result})

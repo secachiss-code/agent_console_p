@@ -23,7 +23,8 @@ async def main() -> None:
     providers = {"codex": CodexDialog, "claude": ClaudeDialog, "opencode": OpenCodeDialog}
     state.agent_kind = text(config.get("kind"))
     provider = providers[state.agent_kind](state, command, args)
-    reader = asyncio.StreamReader(limit=65536)
+    # A pasted document is one line: the limit is the size of a message, not of a keystroke.
+    reader = asyncio.StreamReader(limit=16 * 1024 * 1024)
     transport, _ = await asyncio.get_running_loop().connect_read_pipe(
         lambda: asyncio.StreamReaderProtocol(reader), sys.stdin.buffer
     )
@@ -36,6 +37,10 @@ async def main() -> None:
                 line = await asyncio.wait_for(reader.readline(), timeout=0.5)
             except TimeoutError:
                 continue
+            except ValueError:
+                state.error = "Сообщение слишком длинное"
+                state.save()
+                continue
             if not line:
                 break
             try:
@@ -46,6 +51,8 @@ async def main() -> None:
                         text(document.get("id")),
                         text(document.get("text")),
                         text(document.get("model")),
+                        text(document.get("effort")) if "effort" in document else None,
+                        text(document.get("mode")),
                     )
                 elif kind == "interrupt":
                     await provider.interrupt()

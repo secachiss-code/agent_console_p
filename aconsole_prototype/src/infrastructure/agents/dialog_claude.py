@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import final, override
 
 from core.tools.json_text_parser import JsonValue
-from infrastructure.agents import dialog_state
+from infrastructure.agents.dialog_claude_control import control
+from infrastructure.agents.dialog_context import claude_context
 from infrastructure.agents.dialog_pipe import PipeDialog
-from infrastructure.agents.dialog_provider import policy_decision
 from infrastructure.agents.dialog_state import DialogState, detail, items, new_id, obj, text
 
 
@@ -18,10 +19,15 @@ class ClaudeDialog(PipeDialog):
         self.message = ""
         self.parts: dict[int, str] = {}
         self.last_usage: dict[str, JsonValue] = {}
+        self.settings: dict[str, asyncio.Future[None]] = {}
+        self.effort_applied: str | None = None
+        # The name last asked for: an alias such as "haiku" comes back as the full model id.
+        self.model_applied = ""
 
     @override
     async def start(self) -> None:
         resume = ("--resume", self.state.provider_id) if self.state.provider_id else ()
+        mode = ("--permission-mode", self.state.mode) if self.state.mode else ()
         await self.open(
             (
                 *self.args,
@@ -35,30 +41,56 @@ class ClaudeDialog(PipeDialog):
                 "--permission-prompt-tool",
                 "stdio",
                 *resume,
+                *mode,
             )
         )
+        self.state.efforts["*"] = ["low", "medium", "high", "xhigh", "max"]
+        self.state.modes = ["default", "plan", "acceptEdits"]
 
     @override
-    async def send(self, ident: str, prompt: str, model: str) -> None:
-        if not ident or not prompt or not self.state.ready or not self.state.prompt(ident, prompt):
-            return
+    def submit(self, prompt: str, model: str, effort: str | None, mode: str) -> None:
+        self.background(self.run_turn(prompt, model, effort, mode))
+
+    async def run_turn(self, prompt: str, model: str, effort: str | None, mode: str) -> None:
         try:
-            if model and model != self.state.model:
-                await self.write(
+            if mode and mode != self.state.mode:
+                await self.setting({"subtype": "set_permission_mode", "mode": mode})
+                self.state.mode = mode
+                self.state.save()
+            if model and model not in (self.state.model, self.model_applied):
+                await self.setting({"subtype": "set_model", "model": model})
+                self.state.model = self.model_applied = model
+                self.state.save()
+            target = (self.state.effort or None) if effort is None else effort
+            if target is not None and target != self.effort_applied:
+                await self.setting(
                     {
-                        "type": "control_request",
-                        "request_id": new_id(),
-                        "request": {"subtype": "set_model", "model": model},
+                        "subtype": "apply_flag_settings",
+                        "settings": {"effortLevel": target or None},
                     }
                 )
+                self.state.effort = self.effort_applied = target
+                self.state.save()
             await self.write(
                 {
                     "type": "user",
                     "message": {"role": "user", "content": [{"type": "text", "text": prompt}]},
                 }
             )
-        except OSError as error:
+        except (OSError, ValueError, TimeoutError) as error:
             self.finish(str(error))
+
+    async def setting(self, request: dict[str, JsonValue]) -> None:
+        ident = new_id()
+        future: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+        self.settings[ident] = future
+        try:
+            await self.write({"type": "control_request", "request_id": ident, "request": request})
+            await asyncio.wait_for(future, 10)
+        except TimeoutError as error:
+            raise ValueError("Claude Code не подтвердил настройку") from error
+        finally:
+            _ = self.settings.pop(ident, None)
 
     @override
     async def interrupt(self) -> None:
@@ -90,12 +122,20 @@ class ClaudeDialog(PipeDialog):
                     self.block(ident, index, block)
         elif kind == "result":
             limit = obj(obj(event.get("modelUsage")).get(self.state.model)).get("contextWindow")
-            self.state.context = dialog_state.claude_context(self.last_usage, limit)
+            self.state.context = claude_context(self.last_usage, limit)
             self.finish(
                 detail(event.get("errors") or event.get("result")) if event.get("is_error") else ""
             )
         elif kind == "control_request":
-            self.background(self.control(event))
+            self.background(control(self, event))
+        elif kind == "control_response":
+            response = obj(event.get("response"))
+            future = self.settings.get(text(response.get("request_id")))
+            if future is not None and not future.done():
+                if response.get("subtype") == "success":
+                    future.set_result(None)
+                else:
+                    future.set_exception(ValueError(detail(response.get("error"))))
 
     def partial(self, event: dict[str, JsonValue]) -> None:
         kind = event.get("type")
@@ -127,13 +167,29 @@ class ClaudeDialog(PipeDialog):
                     append=True,
                 )
 
+    def streamed(self, message: str, index: int, block: dict[str, JsonValue]) -> str:
+        """The streamed entry of a final text block.
+
+        Claude sends a final message per block, so its list position is not the stream index
+        (thinking blocks come first in the stream).
+        """
+        value, prefix, running = text(block.get("text")), message + ":", ""
+        for ident, row in self.state.entries.items():
+            if not ident.startswith(prefix) or row.get("kind") != "assistant":
+                continue
+            if row.get("text") == value:
+                return ident
+            if row.get("status") == "running":
+                running = running or ident
+        return running or f"{message}:{index}"
+
     def block(
         self, message: str, index: int, block: dict[str, JsonValue], *, running: bool = False
     ) -> None:
         kind = block.get("type")
         if kind == "text":
             self.state.put(
-                f"{message}:{index}",
+                f"{message}:{index}" if running else self.streamed(message, index, block),
                 "assistant",
                 text(block.get("text")),
                 status="running" if running else "completed",
@@ -158,43 +214,4 @@ class ClaudeDialog(PipeDialog):
                 name=text(old.get("name")),
                 status="failed" if block.get("is_error") else "completed",
                 output=detail(block.get("content")),
-            )
-
-    async def control(self, event: dict[str, JsonValue]) -> None:
-        request = obj(event.get("request"))
-        ident = event.get("request_id")
-        if request.get("subtype") == "can_use_tool":
-            tool = text(request.get("tool_name"))
-            original = obj(request.get("input"))
-            if tool == "AskUserQuestion":
-                answer = await self.ask(tool, original)
-                response: JsonValue = {
-                    "behavior": "allow",
-                    "updatedInput": {**original, "answers": obj(answer)},
-                }
-            else:
-                answer = await policy_decision("claude", tool, original)
-                if answer not in ("allow", "deny"):
-                    answer = await self.ask(tool, original, approval=True)
-                response = (
-                    {"behavior": "allow", "updatedInput": original}
-                    if answer == "allow"
-                    else {"behavior": "deny", "message": "Denied in AConsole"}
-                )
-            await self.write(
-                {
-                    "type": "control_response",
-                    "response": {"subtype": "success", "request_id": ident, "response": response},
-                }
-            )
-        else:
-            await self.write(
-                {
-                    "type": "control_response",
-                    "response": {
-                        "subtype": "error",
-                        "request_id": ident,
-                        "error": "Unsupported control request",
-                    },
-                }
             )
