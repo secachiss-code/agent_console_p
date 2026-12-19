@@ -57,6 +57,7 @@ class UsageSlot:
     plan_node_id: str | None = None
     attempt_no: int | None = None
     plan_title: str | None = None
+    cost_usd_est: float | None = None
     node_title: str | None = None
 
 

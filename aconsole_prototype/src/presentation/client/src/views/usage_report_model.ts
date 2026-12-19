@@ -11,6 +11,7 @@ export type GroupKind = "agent" | "model" | "session" | "project";
 
 export interface UsageCounters {
   readonly events: number;
+  readonly cost_usd_est?: number | null;
   readonly requests: number;
   readonly fresh: number;
   readonly cache_write: number;

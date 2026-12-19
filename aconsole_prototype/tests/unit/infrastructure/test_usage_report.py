@@ -66,6 +66,7 @@ def test_local_days_and_the_exclusive_end(tmp_path: Path) -> None:
                 ("c", "2026-12-03T00:00:00", 1)):
             connection.execute(_NEW, (ident, ident, "p", "s", "claude", 10, 5, 1,
                                       _ms(moment, _MOSCOW), known)).close()
+        connection.execute("UPDATE token_usage_events SET cost_usd_est = 0.125 WHERE event_id = 'a'").close()
         query = _query(_MOSCOW, "2026-12-01", "2026-12-03")
         with closing(open_project_reader(path)) as reader:
             part = read_project_usage(reader, "p", query)
@@ -76,6 +77,9 @@ def test_local_days_and_the_exclusive_end(tmp_path: Path) -> None:
     assert isinstance(summary, dict)
     assert (summary["events"], summary["requests"], summary["requests_incomplete"]) == (2, 1, True)
     assert (summary["new"], summary["full"]) == (22, 32)
+    assert series[0]["cost_usd_est"] == 0.125
+    assert series[1]["cost_usd_est"] is None
+    assert summary["cost_usd_est"] is None
     assert report["tz"] == "Europe/Moscow"
     # A day of a zone with a clock change still ends at the next local midnight.
     berlin = _query(ZoneInfo("Europe/Berlin"), "2026-10-25", "2026-10-26")

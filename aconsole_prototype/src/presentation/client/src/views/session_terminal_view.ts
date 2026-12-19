@@ -2,6 +2,7 @@ import "@xterm/xterm/css/xterm.css";
 import type { WsClient } from "../transport/ws_client";
 import type { DiagnosticsFilter } from "../store/project_state_follower";
 import { GlassSwitch } from "../ui/glass";
+import { AgentUsageSidebar } from "./agent_usage_sidebar";
 import { ProjectBeacons } from "./project_beacons";
 import { parseUuid, TerminalView } from "./terminal_view";
 
@@ -56,6 +57,7 @@ export interface SessionPlaces {
 /** The terminal fills its host; everything that controls the agent lives in the session row. */
 export class SessionTerminalView {
   private readonly terminal: TerminalView;
+  private readonly usage: AgentUsageSidebar;
   private readonly status: HTMLElement;
   /** One button: it starts a stopped agent and stops a running one. */
   private readonly toggle: GlassSwitch;
@@ -107,7 +109,7 @@ export class SessionTerminalView {
       option.textContent = name;
       this.select.append(option);
     }
-    this.select.addEventListener("change", () => { this.select.dataset.userChanged = "true"; });
+    this.select.addEventListener("change", () => { this.select.dataset.userChanged = "true"; this.updateButtons(); });
     this.toggle = new GlassSwitch(doc, "Агент сессии", "agent-switch");
     this.status = doc.createElement("span");
     this.status.className = "sr-only";
@@ -134,7 +136,11 @@ export class SessionTerminalView {
     this.banner.hidden = true;
     const screen = doc.createElement("div");
     screen.className = "session-terminal";
-    host.append(this.banner, screen);
+    const layout = doc.createElement("div");
+    layout.className = "agent-session-layout";
+    layout.append(screen);
+    host.append(this.banner, layout);
+    this.usage = new AgentUsageSidebar(layout, client, session);
     this.terminal = new TerminalView(screen);
     this.unsubscribe = client.onBinary((frame) => {
       if (this.active !== null) this.terminal.handleOutput(frame, this.active);
@@ -230,6 +236,7 @@ export class SessionTerminalView {
     this.unsubscribe();
     this.onState();
     this.beacons?.dispose();
+    this.usage.dispose();
     this.terminal.dispose();
   }
 
@@ -368,6 +375,7 @@ export class SessionTerminalView {
 
   private updateButtons(): void {
     if (this.disposed) return;
+    this.usage.setAgent(this.select.value, this.running, this.activity.busy);
     const connected = this.client.state === "open";
     // The thumb moves only with the state the server confirmed; a command in flight shows its own state.
     const error = this.commandError ?? this.exitError;

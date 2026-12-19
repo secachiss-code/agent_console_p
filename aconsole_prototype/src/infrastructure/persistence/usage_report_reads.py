@@ -80,7 +80,8 @@ def _project(connection: sqlite3.Connection, project_id: str, query: UsageQuery)
         COALESCE(work_session_id, '') AS owner, agent_kind, model_name, COUNT(*),
         SUM({known} IS 1), SUM({known} IS NOT 1),
         SUM(fresh_input_tokens), SUM(cache_write_tokens), SUM(cache_read_tokens),
-        SUM(output_tokens), plan_id, plan_node_id, attempt_no,
+        SUM(output_tokens), CASE WHEN COUNT(cost_usd_est) = COUNT(*) THEN SUM(cost_usd_est) END,
+        plan_id, plan_node_id, attempt_no,
         (SELECT title FROM plan_topologies WHERE plan_id = token_usage_events.plan_id
          AND project_id = token_usage_events.project_id),
         (SELECT node_key || ' · ' || title FROM plan_nodes
@@ -90,7 +91,8 @@ def _project(connection: sqlite3.Connection, project_id: str, query: UsageQuery)
     )) as cursor:
         raw: list[tuple[object, ...]] = cursor.fetchall()
     slots = tuple(UsageSlot(
-        _int(slot), str(owner), str(agent), str(model), *map(_int, rest[:-5]),
+        _int(slot), str(owner), str(agent), str(model), *map(_int, rest[:-6]),
+        cost_usd_est=float(rest[-6]) if isinstance(rest[-6], (int, float)) else None,
         plan_id=str(rest[-5]) if rest[-5] else None,
         plan_node_id=str(rest[-4]) if rest[-4] else None,
         attempt_no=_int(rest[-3]) if rest[-3] is not None else None,

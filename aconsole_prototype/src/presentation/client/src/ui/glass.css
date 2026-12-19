@@ -820,3 +820,26 @@ dialog[open]:is(.glass-dialog, .settings-dialog, .session-dialog, .workbench-con
   .settings-body { padding: var(--s-4); }
   .web-body { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Agent session statistics inherit the active console skin. */
+.agent-session-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(190px, 240px); min-height: 0; overflow: hidden; }
+.agent-session-layout > .session-terminal { min-width: 0; }
+.agent-usage-sidebar { background: var(--sidebar-bg); border-left: 1px solid var(--line); overflow: auto; padding: var(--s-3); font-size: .78rem; }
+.agent-usage-sidebar h3, .agent-usage-sidebar h4 { margin: 0 0 var(--s-2); }
+.agent-usage-sidebar p { margin: var(--s-1) 0; color: var(--muted); overflow-wrap: anywhere; }
+.agent-usage-sidebar section { border-top: 1px solid var(--line); margin-top: var(--s-3); padding-top: var(--s-3); }
+.agent-usage-sidebar button, .agent-usage-sidebar select { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: var(--r-ctl); padding: var(--s-1); cursor: pointer; }
+.agent-usage-sidebar button[aria-pressed="true"] { outline: 1px solid var(--accent); }
+.agent-usage-sidebar button:focus-visible { outline: 2px solid var(--accent); }
+.agent-usage-sidebar progress { display: block; width: 100%; accent-color: var(--accent); }
+.agent-calendar-nav { display: flex; justify-content: space-between; align-items: center; gap: var(--s-1); margin: var(--s-2) 0; }
+.agent-calendar-grid { display: grid; grid-template-rows: repeat(7, 1fr); grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 3px; }
+.agent-calendar-grid button { min-width: 0; aspect-ratio: 1; padding: 0; border-radius: 2px; background: var(--panel-strong); }
+.agent-calendar-grid button[data-level="1"] { background: color-mix(in srgb, var(--accent) 25%, var(--panel)); }
+.agent-calendar-grid button[data-level="2"] { background: color-mix(in srgb, var(--accent) 50%, var(--panel)); }
+.agent-calendar-grid button[data-level="3"] { background: color-mix(in srgb, var(--accent) 75%, var(--panel)); }
+.agent-calendar-grid button[data-level="4"] { background: var(--accent); }
+@media (max-width: 760px) { .agent-session-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(180px, 1fr) minmax(90px, 35%); } .agent-usage-sidebar { border-left: 0; border-top: 1px solid var(--line); } }
+
+.shell-panel[data-panel="terminal"]:not([hidden]):has(> .session-frozen:not([hidden])) { grid-template-rows: auto minmax(0, 1fr); }
+.session-frozen:not([hidden]) ~ .agent-session-layout > .session-terminal { opacity: .6; }

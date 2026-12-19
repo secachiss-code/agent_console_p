@@ -49,7 +49,7 @@ export interface UsageActions {
 }
 
 type Series = readonly (readonly [Exclude<keyof UsageCounters, "known" | "requests_incomplete"
-  | "cache_read_pct">, string, string])[];
+  | "cache_read_pct" | "cost_usd_est">, string, string])[];
 
 const NEW_SERIES: Series = [
   ["fresh", "Свежий ввод", "var(--usage-fresh)"],

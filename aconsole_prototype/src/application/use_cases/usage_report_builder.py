@@ -133,7 +133,13 @@ def day_rows(
 def _sum(slots: Iterable[UsageSlot]) -> dict[str, object]:
     total: dict[str, int] = dict.fromkeys(("events", "requests", *COUNTERS), 0)
     unknown = 0
+    cost = 0.0
+    cost_known = True
     for slot in slots:
+        if slot.cost_usd_est is None:
+            cost_known = False
+        else:
+            cost += slot.cost_usd_est
         total["events"] += slot.events
         total["requests"] += slot.requests
         unknown += slot.unknown
@@ -144,7 +150,8 @@ def _sum(slots: Iterable[UsageSlot]) -> dict[str, object]:
     return {**total, "new": new, "full": new + total["cache_read"],
             "cache_read_pct": round(total["cache_read"] * 100 / whole_input, 2)
             if whole_input else None,
-            "requests_incomplete": unknown > 0, "known": True}
+            "requests_incomplete": unknown > 0, "known": True,
+            "cost_usd_est": cost if cost_known and total["events"] else None}
 
 
 def _group(
