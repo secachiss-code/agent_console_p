@@ -435,6 +435,11 @@ export class AgentDialogView {
     this.sendButton.disabled = !enabled || this.snapshot.busy === true || Boolean(this.sent);
     this.interruptButton.disabled = !enabled || this.snapshot.busy !== true;
     this.input.disabled = !enabled;
+    const hint = !this.running ? "Запустите агента, чтобы написать ему"
+      : this.blocked ? "Агент сейчас недоступен"
+      : this.snapshot.ready !== true ? "Агент запускается…"
+      : "Введите сообщение…";
+    if (this.input.placeholder !== hint) this.input.placeholder = hint;
     this.updateModels();
     this.model.disabled = !enabled || this.snapshot.busy === true;
     this.manualModel.disabled = this.model.disabled;
