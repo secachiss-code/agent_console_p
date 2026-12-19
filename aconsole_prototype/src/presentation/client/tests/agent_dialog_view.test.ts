@@ -36,13 +36,67 @@ describe("AgentDialogView", () => {
     dialog.render({ ready: true, model: "sonnet", efforts: { "gpt-5": ["low"], "*": ["high"] }, entries: [] });
     const select = dialog.element.querySelector<HTMLSelectElement>("select[aria-label='Модель агента']");
     const values = Array.from(select?.options ?? []).map((option) => option.value);
-    expect(values).toEqual(["", "opus", "gpt-5", "\u0000manual"]);
+    // The CLI's catalog only: the effort table also names hidden models.
+    expect(values).toEqual(["", "opus", "\u0000manual"]);
     select!.value = "opus";
     select!.dispatchEvent(new Event("change"));
     const input = dialog.element.querySelector("textarea")!;
     input.value = "go";
     dialog.element.querySelector("form")!.dispatchEvent(new Event("submit"));
     expect(sent[0]).toMatchObject({ type: "prompt", text: "go", model: "opus" });
+    dialog.dispose();
+  });
+
+  it("falls back to the effort table without a catalog", () => {
+    const { dialog } = view();
+    dialog.render({ ready: true, model: "a", efforts: { a: ["low"], b: ["high"] }, entries: [] });
+    const select = dialog.element.querySelector<HTMLSelectElement>("select[aria-label='Модель агента']");
+    expect(Array.from(select?.options ?? []).map((option) => option.value)).toEqual(["", "b", "\u0000manual"]);
+    dialog.dispose();
+  });
+
+  it("returns to the current model after an alias was applied under its full name", () => {
+    const { dialog, sent } = view();
+    dialog.setModels(["haiku", "opus"]);
+    dialog.render({ ready: true, model: "claude-opus-5-5", entries: [] });
+    const select = dialog.element.querySelector<HTMLSelectElement>("select[aria-label='Модель агента']")!;
+    select.value = "haiku";
+    select.dispatchEvent(new Event("change"));
+    const input = dialog.element.querySelector("textarea")!;
+    input.value = "go";
+    dialog.element.querySelector("form")!.dispatchEvent(new Event("submit"));
+    const id = String(sent[0]?.id);
+    dialog.render({ ready: true, model: "claude-haiku-5-5", entries: [entry(id, "user", "go"), entry("r", "assistant", "ok")] });
+    expect(select.value).toBe("");
+    expect(select.options[0]?.textContent).toContain("claude-haiku-5-5");
+    dialog.dispose();
+  });
+
+  it("keeps a refused model and gives the message back to the field", () => {
+    const { dialog, sent } = view();
+    dialog.setModels(["haiku"]);
+    dialog.render({ ready: true, model: "claude-opus-5-5", entries: [] });
+    const select = dialog.element.querySelector<HTMLSelectElement>("select[aria-label='Модель агента']")!;
+    select.value = "haiku";
+    select.dispatchEvent(new Event("change"));
+    const input = dialog.element.querySelector("textarea")!;
+    input.value = "important text";
+    dialog.element.querySelector("form")!.dispatchEvent(new Event("submit"));
+    expect(input.value).toBe("");
+    const id = String(sent[0]?.id);
+    dialog.render({ ready: true, model: "claude-opus-5-5", error: "Model 'haiku' not found", entries: [entry(id, "user", "important text")] });
+    expect(input.value).toBe("important text");
+    expect(select.value).toBe("haiku");
+    dialog.dispose();
+  });
+
+  it("renders a heading followed directly by text", () => {
+    const { dialog } = view();
+    dialog.render({ ready: true, entries: [entry("a", "assistant", "## Title\nBody **bold**\n\n| a | b |\n|---|---|\n| 1 | 2 |")] });
+    const article = dialog.element.querySelector("article")!;
+    expect(article.querySelector("h4")?.textContent).toBe("Title");
+    expect(article.querySelector("p")?.textContent).toBe("Body bold");
+    expect(article.querySelectorAll("td")).toHaveLength(2);
     dialog.dispose();
   });
 });

@@ -119,6 +119,8 @@ export class AgentDialogView {
   private blocked = false;
   private sent = "";
   private sentAt = 0;
+  /** The text of the message in flight, given back to the field if the agent never took it. */
+  private sentText = "";
   private effortDraft: string | undefined;
   private effortOptions = "";
   private modeDraft: string | undefined;
@@ -230,7 +232,14 @@ export class AgentDialogView {
     }
     this.snapshot = snapshot;
     if (this.sent && !snapshot.busy && snapshot.entries?.some((entry) => entry.id === this.sent)) {
+      const entries = snapshot.entries;
+      const unanswered = entries.at(-1)?.id === this.sent;
+      if (snapshot.error && unanswered && !this.input.value) {
+        // Refused before the agent answered (an unknown model, a lost CLI): keep the text.
+        this.input.value = this.sentText;
+      }
       this.sent = "";
+      this.sentText = "";
       this.effortDraft = undefined;
       this.modeDraft = undefined;
       // The agent applied the choice and reports its own name for it ("haiku" comes back as
@@ -239,7 +248,10 @@ export class AgentDialogView {
       if (!snapshot.error) this.resetModel();
     } else if (this.sent && !snapshot.busy && Date.now() - this.sentAt > SEND_TIMEOUT_MS) {
       // The agent refused the message without a trace: unlock the composer instead of hanging.
+      if (!this.input.value) this.input.value = this.sentText;
       this.sent = "";
+      this.sentText = "";
+      this.showFault("Агент не принял сообщение: отправьте ещё раз");
     }
     this.updateControls();
     this.renderTranscript(snapshot.entries ?? [], snapshot.truncated === true);
@@ -357,6 +369,7 @@ export class AgentDialogView {
     if (this.send(command)) {
       this.sent = id;
       this.sentAt = Date.now();
+      this.sentText = value;
       this.showFault("");
       this.input.value = "";
       this.updateControls();
