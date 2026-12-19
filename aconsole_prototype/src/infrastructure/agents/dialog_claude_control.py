@@ -24,6 +24,10 @@ async def control(dialog: PipeDialog, event: dict[str, JsonValue]) -> None:
             # hook already took the request to the AConsole policy and queue: asking them
             # again would put a second card for the same action and wait twice.
             answer = await dialog.ask(tool, original, approval=True)
+            if tool == "ExitPlanMode" and answer == "allow":
+                # An accepted plan ends the plan mode in Claude itself.
+                dialog.state.mode = "default"
+                dialog.state.save()
             response = (
                 {"behavior": "allow", "updatedInput": original}
                 if answer == "allow"
