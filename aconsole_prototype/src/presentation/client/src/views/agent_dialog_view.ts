@@ -56,6 +56,21 @@ const MODE_LABELS = new Map([
   ["acceptEdits", "Автопринятие правок"], ["auto", "Автоматический"],
 ]);
 
+/** Codex names its items by type; a person reads what the agent did. */
+const TOOL_LABELS = new Map([
+  ["commandExecution", "Команда"], ["fileChange", "Правка файлов"], ["webSearch", "Поиск в сети"],
+  ["imageView", "Просмотр изображения"], ["mcpToolCall", "Инструмент MCP"],
+  ["contextCompaction", "Сжатие контекста"], ["collabAgentToolCall", "Субагент"],
+]);
+
+const STATUS_LABELS = new Map([
+  ["running", "в работе"], ["completed", "готово"], ["failed", "ошибка"], ["interrupted", "прервано"],
+]);
+
+function toolLabel(entry: DialogEntry): string {
+  return TOOL_LABELS.get(entry.name) ?? (entry.name || "Инструмент");
+}
+
 const REQUEST_TITLES = new Map([
   ["item/commandExecution/requestApproval", "Выполнить команду?"],
   ["item/fileChange/requestApproval", "Изменить файлы?"],
@@ -321,7 +336,7 @@ export class AgentDialogView {
     const sig = active.map((entry) => `${entry.id}|${entry.name}|${entry.text.slice(0, 90)}`).join("/");
     if (sig === this.activeSig) return;
     this.activeSig = sig;
-    this.activeTools.replaceChildren(...active.map((entry) => this.button(`◉ ${entry.name} · ${entry.text.slice(0, 90)} ▸`, () => {
+    this.activeTools.replaceChildren(...active.map((entry) => this.button(`◉ ${toolLabel(entry)} · ${entry.text.slice(0, 90)} ▸`, () => {
       this.expanded.add(entry.id);
       this.renderTranscript(this.snapshot.entries ?? [], this.snapshot.truncated === true);
       this.transcript.querySelector(`[data-entry="${CSS.escape(entry.id)}"]`)?.scrollIntoView({ block: "nearest" });
@@ -510,7 +525,7 @@ export class AgentDialogView {
       if (details.open) this.expanded.add(entry.id);
       else this.expanded.delete(entry.id);
     });
-    details.append(this.el("summary", "", `${entry.name || "Инструмент"} · ${entry.status === "running" ? "в работе" : entry.status === "completed" ? "готово" : entry.status}`),
+    details.append(this.el("summary", "", `${toolLabel(entry)} · ${STATUS_LABELS.get(entry.status) ?? entry.status}`),
       this.el("pre", "", entry.text));
     if (entry.output) details.append(this.el("pre", "", entry.output));
     return details;
