@@ -75,6 +75,8 @@ data/.aconsole-daemon.lock
 data/projects/*/
 # Installed analyzer packages, the external TUF catalog cache and the worker.
 data/extensions/
+# Live conversations of the unified CLI interface.
+data/dialogs/
 
 # Wheels, the Vite build, starter extensions and their download cache.
 # Produced by aconsole_prototype/scripts/build.sh.
