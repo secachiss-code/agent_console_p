@@ -27,6 +27,8 @@ def tool_text(name: str, value: dict[str, JsonValue]) -> str:
             + "".join(f"-{line}\n" for line in old.splitlines())
             + "".join(f"+{line}\n" for line in new.splitlines())
         )
+    if name in ("Agent", "Task") and text(value.get("prompt")):
+        return f"{text(value.get('description'))}: {text(value.get('prompt'))}"
     if name in ("Read", "NotebookEdit") and path:
         return path
     for key in ("pattern", "url", "query"):
