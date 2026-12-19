@@ -3,7 +3,7 @@ import type { WsClient } from "../transport/ws_client";
 import type { DiagnosticsFilter } from "../store/project_state_follower";
 import { uiPrefs } from "../store/ui_prefs";
 import type { UsageSlice } from "./usage_report_model";
-import { AgentDialogView, type DialogSnapshot } from "./agent_dialog_view";
+import { AgentDialogView, MAX_MESSAGE_BYTES, type DialogSnapshot } from "./agent_dialog_view";
 import { GlassSwitch } from "../ui/glass";
 import { AgentUsageSidebar } from "./agent_usage_sidebar";
 import { ProjectBeacons } from "./project_beacons";
@@ -68,6 +68,9 @@ export class SessionTerminalView {
   private readonly layout: HTMLElement;
   private unified = false;
   private modelsFor = "";
+  /** When the model list was last asked for: a failed list is asked again a minute later. */
+  private modelsAt = 0;
+  private modelsFailed = "";
   private readonly status: HTMLElement;
   /** One button: it starts a stopped agent and stops a running one. */
   private readonly toggle: GlassSwitch;
@@ -160,7 +163,8 @@ export class SessionTerminalView {
       if (this.active === null) return;
       if (this.unified) {
         handleOutput(frame, this.active, { write: () => {
-          this.dialogRefresh ??= setTimeout(() => { this.dialogRefresh = null; void this.refresh(); }, 125);
+          // A notification only: the daemon reads the whole projection, so poll at most ~3 times a second.
+          this.dialogRefresh ??= setTimeout(() => { this.dialogRefresh = null; void this.refresh(); }, 300);
         } });
       } else this.terminal.handleOutput(frame, this.active);
     });
@@ -257,6 +261,7 @@ export class SessionTerminalView {
     this.unsubscribe();
     this.onState();
     this.beacons?.dispose();
+    this.dialog.dispose();
     this.usage.dispose();
     this.terminal.dispose();
   }
@@ -328,7 +333,8 @@ export class SessionTerminalView {
           this.select.value = result.profile_id;
         }
       }
-      this.presentDialog(result);
+      // attach() presents the snapshot of a new process itself.
+      if (result.pty_id === this.active || result.pty_id === null) this.presentDialog(result);
       if (result.pty_id !== this.active) {
         await this.attach(result);
       } else if (!result.running && this.active !== null) {
@@ -427,14 +433,21 @@ export class SessionTerminalView {
       this.dialog.render(result.dialog);
       this.usage.setDialog(result.dialog);
       const profile = result.profile_id ?? "";
-      if (profile && this.modelsFor !== profile) {
+      if (profile && this.modelsFor !== profile && (profile !== this.modelsFailed || Date.now() - this.modelsAt > 60_000)) {
         this.modelsFor = profile;
+        this.modelsAt = Date.now();
         void this.client.request("fix.models", { profile_id: profile, refresh: false }).then((raw) => {
           if (!this.disposed && this.modelsFor === profile) {
             const catalog = raw as { items?: readonly { model_id: string }[] };
-            this.dialog.setModels((catalog.items ?? []).map((item) => item.model_id));
+            const names = (catalog.items ?? []).map((item) => item.model_id);
+            this.dialog.setModels(names);
+            // An empty list is asked for again, at most once a minute.
+            this.modelsFailed = names.length ? "" : profile;
+            if (!names.length) this.modelsFor = "";
           }
-        }).catch(() => {});
+        }).catch(() => {
+          if (this.modelsFor === profile) { this.modelsFor = ""; this.modelsFailed = profile; }
+        });
       }
     } else this.usage.setDialog({});
   }
@@ -462,7 +475,7 @@ export class SessionTerminalView {
     const id = !this.running || this.active === null ? null : parseUuid(this.active);
     if (id === null) return false;
     const payload = new TextEncoder().encode(text);
-    if (this.unified && payload.length > 32768) return false;
+    if (this.unified && payload.length > MAX_MESSAGE_BYTES) return false;
     for (let offset = 0; offset < payload.length; offset += 32768) {
       const chunk = payload.subarray(offset, offset + 32768);
       const frame = new Uint8Array(17 + chunk.length);
