@@ -39,6 +39,18 @@ def tool_text(name: str, value: dict[str, JsonValue]) -> str:
     return detail(value)
 
 
+def result_text(content: JsonValue) -> str:
+    """A tool result is a string or a list of content blocks: show their text."""
+    if not isinstance(content, list):
+        return detail(content)
+    parts = [
+        text(row.get("text")) if row.get("type") == "text" else f"[{text(row.get('type'))}]"
+        for value in content
+        if (row := obj(value))
+    ]
+    return "\n".join(parts)[:16000]
+
+
 @final
 class ClaudeDialog(PipeDialog):
     def __init__(self, state: DialogState, command: tuple[str, ...], args: tuple[str, ...]) -> None:
@@ -259,5 +271,5 @@ class ClaudeDialog(PipeDialog):
                 text(old.get("text")),
                 name=text(old.get("name")),
                 status="failed" if block.get("is_error") else "completed",
-                output=detail(block.get("content")),
+                output=result_text(block.get("content")),
             )
