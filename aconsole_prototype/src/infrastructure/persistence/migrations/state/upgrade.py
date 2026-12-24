@@ -30,6 +30,7 @@ adds the ``review_diff`` kind used by K10 without rewriting ``0009`` rows.
 ``upgrade(path, "0021")`` adds provider request keys of token usage and rotated log sources.
 ``upgrade(path, "0022")`` adds the sizes of project answers delivered to agents.
 ``upgrade(path, "0023")`` adds the prompt cache diagnostics of provider requests.
+``upgrade(path, "0024")`` adds the language, role and function metrics of indexed files.
 """
 
 from __future__ import annotations

@@ -8,6 +8,7 @@ from dataclasses import dataclass, replace
 
 from domain.analysis.analysis_dto import FileRecord
 from domain.analysis.analysis_enums import FileState
+from infrastructure.persistence.code_facts_store import missing_facts
 from infrastructure.persistence.code_index_reads import indexed_stamps
 from infrastructure.persistence.file_inventory_store import counters, load_inventory, unfinished
 
@@ -25,8 +26,11 @@ def saved_inventory(connection: sqlite3.Connection) -> SavedInventory:
 
     The same holds for a file that only the code index knows. A file that does not
     parse keeps the symbols of an earlier version, so its digests differ rightly.
+    A file indexed before its language, role and metrics were kept is read again too.
     """
-    indexed = {path: stamp.digest for path, stamp in indexed_stamps(connection).items()}
+    missing = missing_facts(connection)
+    indexed = {path: "" if path in missing else stamp.digest
+               for path, stamp in indexed_stamps(connection).items()}
     files = {path: replace(record, digest="") if record.state in _INDEXED
              and indexed.get(path) != record.digest else record
              for path, record in load_inventory(connection).items()}

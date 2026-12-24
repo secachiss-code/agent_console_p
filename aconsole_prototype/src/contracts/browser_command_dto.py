@@ -41,3 +41,14 @@ class WorkspacePanelParams(msgspec.Struct, frozen=True, kw_only=True, forbid_unk
     scope: str = "project"
     """Index search: ``project`` or ``all`` visible projects."""
     reindex: bool = False
+    view: str = ""
+    """Index screens: ``map``, ``file``, ``changes``, ``patch``, ``git`` or ``role``."""
+    path: str | None = None
+    role: str | None = None
+    """``map``: the role filter; ``role``: the role to set for ``path`` (``""`` clears)."""
+    mode: str | None = None
+    """``changes``/``patch``: ``worktree``, ``staged``, ``head``, ``commit``, ``between``
+    or ``local`` (a project without Git)."""
+    target: str | None = None
+    base: str | None = None
+    parent: int = 1

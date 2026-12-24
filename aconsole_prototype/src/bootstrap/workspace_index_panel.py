@@ -6,6 +6,7 @@ import asyncio
 from dataclasses import asdict, replace
 
 from bootstrap.browser_errors import invalid
+from bootstrap.workspace_code_panel import code_panel
 from bootstrap.workspace_services import WorkspaceServices
 from bootstrap.workspace_usage_panel import describe_missing
 from contracts.browser_command_dto import WorkspacePanelParams
@@ -20,6 +21,8 @@ from infrastructure.persistence.visible_projects_reads import all_hits
 async def index_panel(
     resources: ProjectResources, services: WorkspaceServices, request: WorkspacePanelParams,
 ) -> dict[str, object]:
+    if request.view:
+        return await code_panel(resources, services, request)
     if request.scope not in ("project", "all"):
         raise invalid("Unknown search scope.")
     if request.reindex:

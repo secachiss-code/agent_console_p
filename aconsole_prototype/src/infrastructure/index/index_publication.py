@@ -14,8 +14,11 @@ from collections.abc import Callable, Sequence
 from typing import final
 
 from domain.analysis.analysis_dto import FileRecord
+from domain.analysis.code_facts_dto import NO_HINTS, FileMetrics, RoleHints
+from domain.analysis.file_roles import classify_role
 from infrastructure.index.file_parsing import ParsedFile, language
 from infrastructure.index.project_links import resolve
+from infrastructure.persistence.code_facts_store import note_change, note_removal, save_facts
 from infrastructure.persistence.code_index_reads import index_counts
 from infrastructure.persistence.code_index_store import FileIndex, remove_file, replace_file
 from infrastructure.persistence.code_link_store import (
@@ -39,11 +42,21 @@ _MANY = 500  # changed files after which all links are drawn again
 
 @final
 class IndexPublication:
-    def __init__(self, project_id: str, writer: SqliteWriterThread, *, relink: bool) -> None:
-        """``relink``: an earlier pass was cut off, so any link may be out of date."""
+    def __init__(
+        self, project_id: str, writer: SqliteWriterThread, *, relink: bool,
+        hints: RoleHints = NO_HINTS, track: bool = False, keep_text: bool = False,
+    ) -> None:
+        """``relink``: an earlier pass was cut off, so any link may be out of date.
+
+        ``track``: record changes (the first index of a project is the base, not a
+        change); ``keep_text``: keep the earlier text of a changed file (no Git).
+        """
         self._project = project_id
         self._writer = writer
         self._relink = relink
+        self._hints = hints
+        self._track = track
+        self._keep_text = keep_text
         self._declared: set[str] = set()
         self.records: dict[str, FileRecord] = {}
         self.removed: set[str] = set()
@@ -100,6 +113,12 @@ class IndexPublication:
 
     def _save(self, connection: sqlite3.Connection, item: ParsedFile, revision: int) -> None:
         path, result = item.record.path, item.result
+        if self._track and item.record.digest:
+            note_change(connection, path, item.record.digest, keep_text=self._keep_text)
+        if item.language is not None:
+            lines = item.text.count("\n") + 1 if item.text else 0
+            save_facts(connection, path, item.language, classify_role(path, self._hints), lines,
+                       item.metrics or FileMetrics("unsupported"))
         if result is not None:
             kind = language(path)
             before = declarations(connection, path)
@@ -112,6 +131,7 @@ class IndexPublication:
         save_record(connection, item.record, revision)
 
     def _remove(self, connection: sqlite3.Connection, path: str, _: int) -> None:
+        note_removal(connection, path, track=self._track, keep_text=self._keep_text)
         remove_file(connection, self._project, path)
         delete_record(connection, path)
         self._declared.add(language(path))

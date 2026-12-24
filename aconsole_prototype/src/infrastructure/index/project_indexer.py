@@ -24,12 +24,14 @@ from typing import final
 
 from domain.analysis.analysis_dto import FileRecord
 from domain.analysis.analysis_enums import FileState
+from domain.analysis.code_facts_dto import RoleHints
 from infrastructure.index.file_parsing import read_changed
 from infrastructure.index.index_publication import IndexPublication
 from infrastructure.index.parse_pool import ParsePool
 from infrastructure.index.project_indexer_dto import IndexState, IndexStatus
 from infrastructure.index.project_root import ProjectRoot
 from infrastructure.index.saved_inventory import paths_in, saved_inventory
+from infrastructure.index.test_config import load_hints
 from infrastructure.index.tree_walk import NO_SKIP, TreeEntry, walk_tree
 from infrastructure.persistence.sqlite_writer_thread import SqliteWriterThread
 
@@ -65,6 +67,7 @@ class ProjectIndexer:
         self._full_at = 0.0
         self._task: asyncio.Task[IndexStatus] | None = None
         self._watch: asyncio.Task[None] | None = None
+        self._hints: RoleHints | None = None
 
     @property
     def status(self) -> IndexStatus:
@@ -123,7 +126,9 @@ class ProjectIndexer:
                 self._status = replace(before, state=IndexState.INDEXING, error=None)
                 entries = await self._settled(entries, paths)
                 paths = self._suspects(entries)
-            work = IndexPublication(self._project, self._writer, relink=unfinished)
+            hints = self._hints = await load_hints(self._root, self._writer, self._hints)
+            work = IndexPublication(self._project, self._writer, relink=unfinished, hints=hints,
+                                    track=bool(known), keep_text=not (self._root / ".git").exists())
             await self._save(work, known, entries, sorted(entries) if full else paths)
             changed = bool(work.records or work.removed)
             if first or changed:

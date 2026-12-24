@@ -33,4 +33,11 @@ export interface WorkspacePanelParams {
   readonly selection?: string | null;
   readonly scope?: string;
   readonly reindex?: boolean;
+  readonly view?: string;
+  readonly path?: string | null;
+  readonly role?: string | null;
+  readonly mode?: string | null;
+  readonly target?: string | null;
+  readonly base?: string | null;
+  readonly parent?: number;
 }

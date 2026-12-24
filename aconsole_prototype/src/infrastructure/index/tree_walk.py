@@ -20,6 +20,7 @@ from infrastructure.index.file_scanner import (
     SUPPORTED_SUFFIXES,
     TEXT_LANGUAGES,
 )
+from infrastructure.index.language_detect import known_name
 
 _EXCLUDED = EXCLUDED_DIRECTORIES | {
     ".aconsole", "__pycache__", "venv", "env", "dist", "build", "target", "bin", "obj", "vendor",
@@ -63,9 +64,10 @@ def walk_tree(root: Path, skip: frozenset[str] = NO_SKIP) -> dict[str, TreeEntry
                             and not (skip and (here / name).relative_to(base).as_posix() in skip))
         for name in names:
             suffix = Path(name).suffix
-            if suffix not in SUPPORTED_SUFFIXES and suffix.lower() not in TEXT_LANGUAGES:
-                continue
             path = here / name
+            if suffix not in SUPPORTED_SUFFIXES and suffix.lower() not in TEXT_LANGUAGES \
+                    and not known_name(name) and not (not suffix and _script(path)):
+                continue
             relative = path.relative_to(base).as_posix()
             if is_secret(relative):
                 continue
@@ -73,6 +75,18 @@ def walk_tree(root: Path, skip: frozenset[str] = NO_SKIP) -> dict[str, TreeEntry
             if entry is not None:
                 found[relative] = entry
     return found
+
+
+def _script(path: Path) -> bool:
+    """An executable file without an extension: its shebang names the language."""
+    try:
+        info = path.lstat()
+        if not stat.S_ISREG(info.st_mode) or not info.st_mode & stat.S_IXUSR:
+            return False
+        with path.open("rb") as handle:
+            return handle.read(2) == b"#!"
+    except OSError:
+        return False
 
 
 def _entry(path: Path) -> TreeEntry | None:

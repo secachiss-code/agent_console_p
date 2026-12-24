@@ -10,8 +10,10 @@ from pathlib import Path
 from application.context.python_symbol_parser import ParseResult, parse_python
 from domain.analysis.analysis_dto import FileRecord
 from domain.analysis.analysis_enums import FileState
+from domain.analysis.code_facts_dto import FileMetrics, Verdict
 from infrastructure.index.csharp_symbol_parser import parse_csharp
-from infrastructure.index.file_scanner import TEXT_LANGUAGES
+from infrastructure.index.file_metrics import file_metrics
+from infrastructure.index.language_detect import detect_language
 from infrastructure.index.project_root import ProjectRoot
 from infrastructure.index.rust_symbol_parser import parse_rust
 from infrastructure.index.tree_walk import MAX_TEXT, TreeEntry
@@ -28,6 +30,9 @@ class ParsedFile:
     record: FileRecord
     result: ParseResult | None = None
     text: str = ""
+    language: Verdict | None = None
+    """Set whenever the bytes were read; ``metrics`` too."""
+    metrics: FileMetrics | None = None
 
 
 def read_changed(
@@ -40,8 +45,7 @@ def read_changed(
 
 
 def language(path: str) -> str:
-    suffix = Path(path).suffix
-    return _LANGUAGES.get(suffix) or TEXT_LANGUAGES.get(suffix.lower(), "")
+    return detect_language(path).value
 
 
 def _read(
@@ -66,12 +70,14 @@ def _parsed(path: str, source: bytes, known: FileRecord | None) -> ParsedFile | 
     if known is not None and known.digest == digest:
         return None
     result = _parse(path, source)
+    kind = detect_language(path, source[:200])
     if not result.is_valid:
         return ParsedFile(FileRecord(path, digest, len(source), FileState.SYNTAX_ERROR,
-                                     "The file has a syntax error"))
+                                     "The file has a syntax error"),
+                          language=kind, metrics=FileMetrics("syntax_error"))
     state = FileState.PARSED if Path(path).suffix in _LANGUAGES else FileState.TEXT
     return ParsedFile(FileRecord(path, digest, len(source), state), result,
-                      source.decode("utf-8", "replace"))
+                      source.decode("utf-8", "replace"), kind, file_metrics(path, source))
 
 
 def _parse(path: str, source: bytes) -> ParseResult:
