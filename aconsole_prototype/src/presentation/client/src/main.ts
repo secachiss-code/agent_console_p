@@ -3,6 +3,7 @@ import { CompanionLink, shareLimits } from "./store/companion_link";
 import { ApprovalQueue, type ApprovalCoverage } from "./store/approval_queue";
 import { DiagnosticsLink, type DiagnosticsFilter } from "./store/project_state_follower";
 import { SessionStore, type SessionRecord } from "./store/session_store";
+import { BuildWatch } from "./store/build_watch";
 import { applyUiPrefs, uiPrefs, watchUiPrefs } from "./store/ui_prefs";
 import {
   WsClient,
@@ -1657,5 +1658,6 @@ const app =
 if (app !== null) {
   // The skin first: skins.css keeps the page hidden until data-mode is set.
   applyUiPrefs(document.documentElement, uiPrefs());
+  new BuildWatch(window).start();
   void bootPage(app as HTMLElement);
 }
