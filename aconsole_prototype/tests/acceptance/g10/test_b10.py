@@ -20,6 +20,7 @@ _DEV = {
     "vite": "6.4.1",
     "vitest": "5.1.2",
     "@playwright/test": "1.65.1",
+    "happy-dom": "21.0.4",
 }
 _COMMANDS = (
     ("vitest", "vitest"),
@@ -93,7 +94,7 @@ def test_npm_ci_reproduces_the_lockfile_and_exposes_runners() -> None:
     manifest = msgspec.json.decode((_CLIENT / "package.json").read_bytes(), type=_Manifest)
     lock = msgspec.json.decode((_CLIENT / "package-lock.json").read_bytes(), type=_Lockfile)
     assert lock.name == manifest.name == "aconsole-presentation"
-    assert lock.version == manifest.version == "0.2.36"
+    assert lock.version == manifest.version == "0.2.37"
     assert lock.lockfileVersion == 3
     root = lock.packages[""]
     assert root.name == "aconsole-presentation"
