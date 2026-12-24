@@ -6,6 +6,7 @@ import asyncio
 import sqlite3
 from collections.abc import Callable
 from pathlib import Path
+from typing import cast
 
 from tests.acceptance.g7.index_rig import IndexRig
 
@@ -31,14 +32,18 @@ async def _scenario(rig: IndexRig) -> None:
     rig.write("README.md", "# project\n")
     _ = await rig.indexer.refresh()
     source = _read(rig, lambda c: code_map(c, "source"))
-    assert [row["path"] for row in source["files"]] == ["src/reader.py"]
-    roles = {row["role"]: row["files"] for row in source["roles"]}
+    assert [row["path"] for row in cast(tuple[dict[str, object], ...], source["files"])] == [
+        "src/reader.py"]
+    role_rows = cast(tuple[dict[str, object], ...], source["roles"])
+    roles = {row["role"]: row["files"] for row in role_rows}
     assert roles == {"source": 1, "test": 1, "ci": 1, "docs": 1}
-    assert [row["qualname"] for row in source["complex"]] == ["parse"]
+    complex_rows = cast(tuple[dict[str, object], ...], source["complex"])
+    assert [row["qualname"] for row in complex_rows] == ["parse"]
     detail = _read(rig, lambda c: file_detail(c, "src/reader.py"))
     assert detail is not None and detail["language"] == "python"
-    assert detail["functions"][0]["complexity"] == 2
-    assert detail["functions"][0]["points"] == [["condition", 2]]
+    functions = cast(list[dict[str, object]], detail["functions"])
+    assert functions[0]["complexity"] == 2
+    assert functions[0]["points"] == [["condition", 2]]
     # The first index is the base: nothing is a change yet.
     assert _read(rig, recent_changes) == []
 
@@ -62,7 +67,8 @@ async def _scenario(rig: IndexRig) -> None:
     changed = await rig.writer.submit(lambda c: set_override(c, "src/new.py", "test"))
     assert changed == 1
     tests = _read(rig, lambda c: code_map(c, "test"))
-    assert sorted(row["path"] for row in tests["files"]) == ["src/new.py", "src/test_reader.py"]
+    test_rows = cast(tuple[dict[str, object], ...], tests["files"])
+    assert sorted(str(row["path"]) for row in test_rows) == ["src/new.py", "src/test_reader.py"]
 
 
 def test_code_facts(tmp_path: Path) -> None:
