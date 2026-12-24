@@ -219,6 +219,15 @@ def test_search_and_check_narrow_the_list(tmp_path: Path) -> None:
     assert paths(FindingsFilter(search="100%_")) == ["src/b.py"]
     assert paths(FindingsFilter(search="s603", check_id="two")) == ["src/b.py"]
     assert paths(FindingsFilter(search="tests/")) == ["tests/c.py"]
+    connection.executemany("""INSERT INTO code_file_facts (path, language, language_source,
+        role, role_source) VALUES (?, 'python', 'extension', ?, 'convention')""",
+        [("src/a.py", "source"), ("src/b.py", "source"), ("tests/c.py", "test")]).close()
+    assert paths(FindingsFilter(role="test")) == ["tests/c.py"]
+    assert paths(FindingsFilter(role="source", rule="S603")) == ["src/a.py", "src/b.py"]
+    assert paths(FindingsFilter(role="ci")) == []
+    assert len(paths(FindingsFilter(role="all"))) == 3
+    tests = read_groups(connection, None, FindingsFilter(role="test"), "rule", "", 0, 10)
+    assert [(row.rule, row.warnings) for row in tests.rows] == [("E1", 1)]
     rules = read_groups(connection, None, FindingsFilter(), "rule", "", 0, 10)
     assert [(row.check_id, row.rule, row.warnings) for row in rules.rows] == [
         ("one", "S603", 1), ("two", "E1", 1), ("two", "S603", 1)]

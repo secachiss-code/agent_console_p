@@ -16,7 +16,7 @@ MAX_LIMIT = 100
 def findings_filter(query: FindingsQuery | GroupsQuery) -> FindingsFilter:
     return FindingsFilter(
         query.path.removeprefix("./").rstrip("/"), query.rule, query.severity, query.since_start,
-        query.extension, query.check_id, query.search.strip()[:200])
+        query.extension, query.check_id, query.search.strip()[:200], query.role)
 
 
 def list_mark(revision: int, version: str, question: str) -> str:

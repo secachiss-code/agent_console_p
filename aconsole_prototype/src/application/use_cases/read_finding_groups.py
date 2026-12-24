@@ -52,4 +52,4 @@ async def read_groups(
 def question_of(query: GroupsQuery) -> tuple[object, ...]:
     """The question without its cursor and page size."""
     return (query.group_by, query.parent, query.path, query.rule, query.severity,
-            query.extension, query.check_id, query.search, query.since_start)
+            query.extension, query.check_id, query.search, query.since_start, query.role)

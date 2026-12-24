@@ -17,7 +17,7 @@ ENDED = ("applied", "applied_pending_check", "applied_unconfirmed", "failed", "c
 
 
 def batch_view(batch: FixBatch, items: list[FixItem], offset: int = 0,
-               limit: int = 0) -> FixBatchView:
+               limit: int = 0, states: tuple[str, ...] = ()) -> FixBatchView:
     counts = Counter(item.state for item in items)
     current = next((item for item in items if item.state == "running"), None)
     if batch.stopped:
@@ -30,8 +30,9 @@ def batch_view(batch: FixBatch, items: list[FixItem], offset: int = 0,
         state = "review"
     else:
         state = "done"
-    page = items[offset:offset + limit] if limit else []
-    more = offset + len(page) if limit and offset + len(page) < len(items) else None
+    listed = [item for item in items if item.state in states] if states else items
+    page = listed[offset:offset + limit] if limit else []
+    more = offset + len(page) if limit and offset + len(page) < len(listed) else None
     return FixBatchView(
         batch=batch, state=state, counts=dict(counts),
         processed=sum(counts[name] for name in (*ENDED, *DECIDE)),

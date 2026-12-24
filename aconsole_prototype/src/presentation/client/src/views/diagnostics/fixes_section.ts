@@ -7,7 +7,10 @@ import { button, el } from "./dom";
 import { FixSessionView } from "./fix_session_view";
 import { BATCH_STATES, METHOD_WORDS } from "./fix_words";
 
-/** «Исправления»: every batch as a work session, newest first; one opens in full. */
+/**
+ * «Исправления»: the batch at work (running, paused or waiting for decisions)
+ * opens at once; «‹ Все исправления» lists every batch, newest first.
+ */
 export class FixesSection {
   readonly element: HTMLElement;
   private readonly doc: Document;
@@ -18,6 +21,8 @@ export class FixesSection {
   private request = 0;
   private readonly gate = gateKey("fix-batches");
   private listed = "";
+  /** Set once a person went back to the list: the active batch no longer opens by itself. */
+  private browsing = false;
 
   constructor(doc: Document, private readonly client: WsClient, private readonly store: DiagnosticsStore,
     say: (text: string) => void, private readonly changed: (batches: readonly FixBatchView[]) => void) {
@@ -27,7 +32,10 @@ export class FixesSection {
     this.note = el(doc, "p", "diag-muted");
     this.list = el(doc, "ul", "fix-batch-list");
     this.list.setAttribute("aria-label", "Партии исправлений");
-    this.session = new FixSessionView(doc, client, () => { store.openBatch(null); }, say);
+    this.session = new FixSessionView(doc, client, () => {
+      this.browsing = true;
+      store.openBatch(null);
+    }, say);
     this.element.append(this.note, this.list, this.session.element);
   }
 
@@ -47,6 +55,10 @@ export class FixesSection {
       return;
     }
     if (this.store.section !== "fixes") return;
+    if (this.store.batch === null && !this.browsing) {
+      const active = this.batches.find((view) => ["running", "paused", "review"].includes(view.state));
+      if (active) this.store.batch = active.batch.batch_id;
+    }
     const chosen = this.store.batch;
     this.list.hidden = chosen !== null;
     this.session.element.hidden = chosen === null;

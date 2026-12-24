@@ -6,6 +6,8 @@ import type { OpenExtensions } from "../diagnostics_view";
 import { button, el } from "./dom";
 import { FindingInspector } from "./finding_inspector";
 import { ProblemsList, type FixGroup } from "./problems_list";
+import type { FixList } from "./group_pick";
+import { ProblemsChart } from "./problems_chart";
 import { ProblemsVisual } from "./problems_visual";
 
 const SEARCH_MS = 250;
@@ -20,6 +22,7 @@ export class ProblemsView {
   private readonly doc: Document;
   private readonly list: ProblemsList;
   private readonly visual: ProblemsVisual;
+  private readonly chart: ProblemsChart;
   private readonly inspector: FindingInspector;
   private readonly chips: HTMLElement;
   private readonly search: HTMLInputElement;
@@ -37,7 +40,7 @@ export class ProblemsView {
   constructor(
     doc: Document, client: WsClient, sessionId: string, private readonly store: DiagnosticsStore,
     private readonly fixGroup: FixGroup, fixOne: (item: FindingItem) => void,
-    openExtensions: OpenExtensions, say: (text: string) => void,
+    openExtensions: OpenExtensions, say: (text: string) => void, fixList: FixList,
   ) {
     this.doc = doc;
     this.element = el(doc, "section", "diag-problems");
@@ -45,7 +48,8 @@ export class ProblemsView {
     const tools = el(doc, "div", "diag-tools");
     this.modeHost = el(doc, "div");
     this.modeHost.append(segmented<ProblemsMode>(doc, "Представление",
-      [["list", "Список"], ["visual", "Визуализация"]], store.mode, (mode) => { store.setMode(mode); }));
+      [["chart", "Диаграмма"], ["list", "Список"], ["visual", "Карта"]], store.mode,
+      (mode) => { store.setMode(mode); }));
     this.search = el(doc, "input", "diag-search");
     this.search.type = "search";
     this.search.placeholder = "Путь, правило или текст";
@@ -92,12 +96,13 @@ export class ProblemsView {
       (by) => { store.setGroupBy(by); }));
     this.list = new ProblemsList(doc, client, sessionId, store, fixGroup, say);
     this.visual = new ProblemsVisual(doc, client, sessionId, store);
+    this.chart = new ProblemsChart(doc, client, sessionId, store, fixGroup, fixList);
     this.inspector = new FindingInspector(doc, client, store, fixOne, openExtensions);
     this.master = el(doc, "div", "diag-master");
     const body = el(doc, "div", "diag-body");
     this.master.append(this.groupRow, this.list.element, this.visual.element);
     body.append(this.master, this.inspector.element);
-    this.element.append(tools, this.chips, body);
+    this.element.append(tools, this.chips, this.chart.element, body);
     sinceBox.checked = store.filters.since_start;
     this.sync();
   }
@@ -106,6 +111,7 @@ export class ProblemsView {
     this.checks = checks;
     this.list.setChecks(checks);
     this.visual.setChecks(checks);
+    this.chart.setChecks(checks);
     this.inspector.setChecks(checks);
     const keys = checks.map((check) => `${check.extension_id}/${check.check_id}`);
     const known = Array.from(this.checkPick.options, (option) => option.value).slice(1);
@@ -126,19 +132,23 @@ export class ProblemsView {
   async reload(): Promise<void> {
     this.sync();
     if (this.store.mode === "list") await this.list.reload();
+    else if (this.store.mode === "chart") await this.chart.reload();
     else await this.visual.reload();
   }
 
   showSelected(): void {
     this.inspector.show(this.store.selected);
-    this.element.classList.toggle("has-detail", this.store.selected !== null);
+    this.element.classList.toggle("has-detail", this.store.selected !== null && this.store.mode !== "chart");
   }
 
   private sync(): void {
-    const list = this.store.mode === "list";
+    const mode = this.store.mode;
+    const list = mode === "list";
     this.list.element.hidden = !list;
     this.groupRow.hidden = !list;
-    this.visual.element.hidden = list;
+    this.visual.element.hidden = mode !== "visual";
+    this.chart.element.hidden = mode !== "chart";
+    (this.master.parentElement ?? this.master).hidden = mode === "chart";
     markSegment(this.modeHost, this.store.mode);
     markSegment(this.groupRow, this.store.groupBy);
     this.renderChips();

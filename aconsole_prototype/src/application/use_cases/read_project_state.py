@@ -61,7 +61,7 @@ class ReadProjectState:
                                            limit=query.limit + 1)
         mark = list_mark(part.facts.revision, part.version, repr((
             session_id, query.path, query.rule, query.severity, query.since_start,
-            query.extension, query.check_id, query.search)))
+            query.extension, query.check_id, query.search, query.role)))
         if query.cursor and known != mark:
             raise stale_cursor()
         items = tuple(_item(found, detail) for found in part.items[:query.limit])

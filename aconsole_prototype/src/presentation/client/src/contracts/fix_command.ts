@@ -5,6 +5,7 @@ export interface FixBatchParams {
   readonly batch_id?: string;
   readonly offset?: number;
   readonly limit?: number;
+  readonly states?: readonly string[];
 }
 
 export interface FixEventsParams {

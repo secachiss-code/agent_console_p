@@ -99,7 +99,14 @@ def condition_of(chosen: FindingsFilter) -> tuple[str, dict[str, object]]:
         parts.append("""(instr(lower(f.path), :search) OR instr(lower(f.rule), :search)
             OR instr(lower(f.message), :search))""")
         values["search"] = chosen.search.strip().lower()
+    if chosen.role in ROLE_GROUPS:
+        parts.append("f.path IN (SELECT path FROM code_file_facts WHERE role = :role)")
+        values["role"] = chosen.role
     return " AND ".join(parts), values
+
+
+ROLE_GROUPS = ("source", "test", "ci")
+"""The roles Diagnostics filters by; any other value means every file."""
 
 
 def own_condition(condition: str) -> str:

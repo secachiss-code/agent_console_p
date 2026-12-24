@@ -7,10 +7,11 @@ import sqlite3
 from collections.abc import Callable
 from pathlib import Path
 
+from tests.acceptance.g7.index_rig import IndexRig
+
 from infrastructure.persistence.code_change_reads import local_patch, recent_changes
 from infrastructure.persistence.code_facts_store import set_override
 from infrastructure.persistence.code_map_reads import code_map, file_detail
-from tests.acceptance.g7.index_rig import IndexRig
 
 _READER = "def parse(a):\n    if a:\n        return 1\n    return 0\n"
 

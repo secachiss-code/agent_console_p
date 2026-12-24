@@ -27,6 +27,7 @@ class FixChoice(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields
     since_start: bool = False
     check_id: str = ""
     search: str = ""
+    role: str = ""
 
 
 class FixStartParams(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):

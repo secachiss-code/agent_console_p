@@ -42,7 +42,7 @@ class AnalysisRpc:
         return await analysis.read.findings(raw.session_id, state.FindingsQuery(
             path=raw.path, rule=raw.rule, severity=raw.severity, extension=raw.extension,
             since_start=raw.since_start, check_id=raw.check_id, search=raw.search,
-            limit=raw.limit, cursor=raw.cursor))
+            role=raw.role, limit=raw.limit, cursor=raw.cursor))
 
     async def groups(self, principal: Principal, raw: object) -> group_dto.GroupsPage:
         if not isinstance(raw, dto.AnalysisGroupsParams):
@@ -51,7 +51,8 @@ class AnalysisRpc:
         return await analysis.read.groups(raw.session_id, group_dto.GroupsQuery(
             group_by=raw.group_by, parent=raw.parent, path=raw.path, rule=raw.rule,
             severity=raw.severity, extension=raw.extension, check_id=raw.check_id,
-            search=raw.search, since_start=raw.since_start, limit=raw.limit, cursor=raw.cursor))
+            search=raw.search, since_start=raw.since_start, role=raw.role, limit=raw.limit,
+            cursor=raw.cursor))
 
     async def snippet(self, principal: Principal, raw: object) -> group_dto.Snippet:
         if not isinstance(raw, dto.AnalysisSnippetParams) or raw.line < 1:

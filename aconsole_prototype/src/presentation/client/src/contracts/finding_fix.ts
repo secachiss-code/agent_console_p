@@ -18,6 +18,7 @@ export interface FixChoice {
   readonly since_start?: boolean;
   readonly check_id?: string;
   readonly search?: string;
+  readonly role?: string;
 }
 
 export interface FixStartParams {

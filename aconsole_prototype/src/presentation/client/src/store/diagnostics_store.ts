@@ -10,14 +10,16 @@ export interface DiagnosticsFilters {
   readonly path: string;
   readonly search: string;
   readonly since_start: boolean;
+  /** The role of the file in the code index: ``source``, ``test``, ``ci``; empty for every file. */
+  readonly role: string;
 }
 
 export type DiagnosticsSection = "problems" | "checks" | "fixes";
-export type ProblemsMode = "list" | "visual";
+export type ProblemsMode = "chart" | "list" | "visual";
 export type GroupBy = "rule" | "file" | "check";
 
 export const NO_FILTERS: DiagnosticsFilters = {
-  severity: "", extension: "", check_id: "", rule: "", path: "", search: "", since_start: false,
+  severity: "", extension: "", check_id: "", rule: "", path: "", search: "", since_start: false, role: "",
 };
 
 /**
@@ -26,7 +28,7 @@ export const NO_FILTERS: DiagnosticsFilters = {
  */
 export class DiagnosticsStore {
   section: DiagnosticsSection = "problems";
-  mode: ProblemsMode = "list";
+  mode: ProblemsMode = "chart";
   groupBy: GroupBy = "rule";
   filters: DiagnosticsFilters = NO_FILTERS;
   selected: FindingItem | null = null;
@@ -92,7 +94,7 @@ export class DiagnosticsStore {
     return {
       path: filters.path, rule: filters.rule, severity: filters.severity,
       extension: filters.extension, check_id: filters.check_id, search: filters.search,
-      since_start: filters.since_start,
+      since_start: filters.since_start, role: filters.role,
     };
   }
 

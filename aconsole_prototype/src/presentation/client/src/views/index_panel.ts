@@ -114,7 +114,8 @@ export class IndexPanel {
     const { errors, warnings, notes } = status.totals;
     const total = (errors ?? 0) + (warnings ?? 0) + (notes ?? 0);
     const coverage = describeCoverage(status);
-    this.count.textContent = ` · ${total}`;
+    this.count.textContent = (errors ?? 0) > 0 ? ` · ${errors}`
+      : (warnings ?? 0) > 0 ? ` · ${warnings} · требуют внимания` : total ? ` · ${total}` : " · чисто";
     this.count.dataset.level = (errors ?? 0) > 0 ? "error" : (warnings ?? 0) > 0 ? "warning" : "clean";
     this.count.title = (errors ?? 0) > 0 ? `Ошибок: ${errors}` : (warnings ?? 0) > 0 ? "Требуют внимания" : "";
     const broken = status.failed_checks > 0;

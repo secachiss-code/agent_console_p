@@ -18,7 +18,7 @@ def choice_filter(choice: dto.FixChoice) -> FindingsFilter:
     """The same filter as the findings list, so a group means exactly its findings."""
     return FindingsFilter(choice.path.removeprefix("./").rstrip("/"), choice.rule,
                           choice.severity, choice.since_start, choice.extension, choice.check_id,
-                          choice.search.strip()[:200])
+                          choice.search.strip()[:200], choice.role)
 
 
 async def chosen_targets(

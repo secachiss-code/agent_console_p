@@ -69,6 +69,8 @@ class FindingsFilter:
     check_id: str = ""
     search: str = ""
     """A piece of the path, the rule or the message, in any case."""
+    role: str = ""
+    """Only files of this role in the code index (``source``, ``test``, ``ci``); empty for all."""
 
 
 @dataclass(frozen=True, slots=True)

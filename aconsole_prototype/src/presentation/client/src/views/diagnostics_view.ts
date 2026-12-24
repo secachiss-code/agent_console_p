@@ -33,6 +33,7 @@ export class DiagnosticsView {
   private readonly summary: HTMLElement;
   private readonly message: HTMLElement;
   private readonly sections: HTMLElement;
+  private readonly roles: HTMLElement;
   private readonly problems: ProblemsView;
   private readonly analyzers: AnalyzersView;
   private readonly fixes: FixesSection;
@@ -57,6 +58,10 @@ export class DiagnosticsView {
     this.summary = el(doc, "div", "diag-summary");
     this.summary.setAttribute("role", "group");
     this.summary.setAttribute("aria-label", "Сводка");
+    this.roles = el(doc, "div", "diag-roles");
+    this.roles.append(segmented<string>(doc, "Назначение файлов",
+      [["source", "Исходники"], ["test", "Тесты"], ["ci", "CI/CD"], ["", "Все"]], this.store.filters.role,
+      (role) => { this.store.setFilters({ role }); }));
     this.message = el(doc, "p", "workspace-status");
     this.message.setAttribute("role", "status");
     this.sections = el(doc, "div", "diag-sections");
@@ -67,11 +72,14 @@ export class DiagnosticsView {
     this.dialog = new FixDialog(doc, host, client, sessionId, (queue) => { this.started(queue); });
     this.problems = new ProblemsView(doc, client, sessionId, this.store,
       (extra, count, title) => { void this.fixGroup(extra, count, title); },
-      (item) => { void this.fixOne(item); }, openExtensions, say);
+      (item) => { void this.fixOne(item); }, openExtensions, say,
+      (targets, title) => { void this.dialog.open({ title: `Исправить: ${title}`, subtitle: "Выбрано вручную", findings: targets }); });
     this.analyzers = new AnalyzersView(doc, client, sessionId, this.store, openExtensions,
       (action) => this.command(action));
     this.fixes = new FixesSection(doc, client, this.store, say, (batches) => { this.batchesChanged(batches); });
-    host.append(this.summary, this.sections, this.message, this.problems.element,
+    const top = el(doc, "div", "diag-top");
+    top.append(this.roles, this.summary);
+    host.append(top, this.message, this.problems.element,
       this.analyzers.element, this.fixes.element);
     this.stops.push(this.store.subscribe((what) => { this.changed(what); }));
     this.stops.push(client.onNotice((method) => { if (method === FIX_NOTICE) this.fixNotice(); }));
@@ -121,6 +129,8 @@ export class DiagnosticsView {
   private showSection(): void {
     const section = this.store.section;
     markSegment(this.sections, section);
+    markSegment(this.roles, this.store.filters.role);
+    this.roles.hidden = section !== "problems";
     this.problems.element.hidden = section !== "problems";
     this.analyzers.element.hidden = section !== "checks";
     this.fixes.element.hidden = section !== "fixes";
@@ -157,40 +167,39 @@ export class DiagnosticsView {
     });
   }
 
+  /**
+   * One line: how fresh the check is, then what needs a look apart from the
+   * findings — failed analyzers, files left unchecked, findings new in the session.
+   * The counts by severity live in the ring of «Проблемы».
+   */
   private paintSummary(status: ProjectStatus, online: boolean): void {
     const doc = this.doc;
     const { errors = 0, warnings = 0, notes = 0 } = status.totals;
     const appeared = status.session?.appeared ?? 0;
-    const counter = (label: string, value: number, level: string, act: () => void): HTMLElement => {
-      const node = button(doc, "", act, "diag-counter");
-      node.dataset.level = level;
-      node.append(el(doc, "span", "diag-counter-value", value.toLocaleString("ru")), el(doc, "span", "diag-counter-label", label));
-      node.setAttribute("aria-label", `${label}: ${value}. Показать.`);
-      node.disabled = value === 0;
-      return node;
-    };
-    const filters = (change: Partial<DiagnosticsFilters>): void => {
-      this.store.setFilters({ severity: "", since_start: false, ...change });
-    };
-    const counters = el(doc, "div", "diag-counters");
-    counters.append(counter("Ошибки", errors, "error", () => { filters({ severity: "error" }); }),
-      counter("Предупреждения", warnings, "warning", () => { filters({ severity: "warning" }); }),
-      counter("Заметки", notes, "info", () => { filters({ severity: "info" }); }),
-      counter("Новые в сессии", appeared, "new", () => { filters({ since_start: true }); }));
-    if (status.failed_checks) {
-      counters.append(counter("Сбои проверок", status.failed_checks, "failure", () => { this.show("failed"); }));
-    }
     const health = status.freshness.health;
     const fresh = !online ? `Нет связи · состояние на ${clock(status.freshness.observed_at_ms)}`
-      : health === "updating" ? "Проверка обновляется…" : health === "partial"
-        ? `Часть файлов не проверена · ${describeCoverage(status)}` : `${describeCoverage(status)} · проверено ${clock(status.freshness.observed_at_ms)}`;
-    const line = el(doc, "p", "diag-freshness", fresh);
+      : health === "updating" ? "Проверка идёт…" : health === "partial"
+        ? `Проверены не все файлы · ${describeCoverage(status)}`
+        : `Проверка завершена · ${clock(status.freshness.observed_at_ms)}`;
+    const line = el(doc, "span", "diag-freshness", fresh);
     line.dataset.health = online ? health : "offline";
-    const facts: string[] = [`файлов ${status.coverage.files.toLocaleString("ru")}`];
-    if (status.coverage.unread) facts.push(`не прочитано ${status.coverage.unread}`);
-    if (status.coverage.syntax_errors) facts.push(`с ошибками синтаксиса ${status.coverage.syntax_errors}`);
-    if (status.session?.without_base) facts.push(`без базы сравнения ${status.session.without_base}`);
-    this.summary.replaceChildren(counters, line, el(doc, "p", "diag-muted", facts.join(" · ")));
+    line.title = `файлов ${status.coverage.files.toLocaleString("ru")}` +
+      (status.coverage.unread ? ` · не прочитано ${status.coverage.unread}` : "") +
+      (status.coverage.syntax_errors ? ` · с ошибками синтаксиса ${status.coverage.syntax_errors}` : "");
+    const flags: HTMLElement[] = [];
+    const flag = (text: string, level: string, act: () => void): void => {
+      const node = button(doc, text, act, "diag-flag");
+      node.dataset.level = level;
+      flags.push(node);
+    };
+    if (status.failed_checks) flag(`Сбой анализатора: ${status.failed_checks}`, "failure", () => { this.show("failed"); });
+    if (status.coverage.syntax_errors) {
+      flag(`С ошибками синтаксиса: ${status.coverage.syntax_errors}`, "warning", () => { this.show("runs"); });
+    }
+    if (appeared) {
+      flag(`Новые в сессии: ${appeared}`, "new", () => { this.store.setFilters({ severity: "", since_start: true }); });
+    }
+    this.summary.replaceChildren(line, ...flags);
     this.problems.setTotal(errors + warnings + notes);
   }
 
@@ -208,7 +217,7 @@ export class DiagnosticsView {
   private async loadCounts(): Promise<void> {
     try {
       const page = await this.client.request("analysis.groups", {
-        session_id: this.sessionId, group_by: "check", limit: 200,
+        session_id: this.sessionId, group_by: "check", limit: 100,
       }) as GroupsPage;
       this.analyzers.setCounts(new Map(page.items.map((item) => [item.key, item.count])));
       if (this.status) this.analyzers.render(this.status);

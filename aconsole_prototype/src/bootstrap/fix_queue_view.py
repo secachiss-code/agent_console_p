@@ -63,12 +63,14 @@ class FixQueueView:
         batch = self.history.batches.get(item.batch_id)
         return not self.paused and (batch is None or not (batch.paused or batch.stopped))
 
-    def batch(self, batch_id: str, offset: int, limit: int) -> FixBatchView:
+    def batch(
+        self, batch_id: str, offset: int, limit: int, states: tuple[str, ...] = (),
+    ) -> FixBatchView:
         items = self.batch_items(batch_id)
         known = self.history.batches.get(batch_id)
         if known is None and (batch_id != LEGACY or not items):
             raise ValueError("Нет такой партии исправлений")
-        return batch_view(known or legacy_batch(items), items, offset, limit)
+        return batch_view(known or legacy_batch(items), items, offset, limit, states)
 
     def batch_items(self, batch_id: str) -> list[FixItem]:
         own = "" if batch_id == LEGACY else batch_id

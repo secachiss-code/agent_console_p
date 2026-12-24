@@ -112,7 +112,7 @@ class FixRpc:
         if not raw.batch_id:
             return fixes.batches()
         try:
-            return fixes.batch(raw.batch_id, raw.offset, raw.limit)
+            return fixes.batch(raw.batch_id, raw.offset, raw.limit, raw.states)
         except ValueError as error:
             raise _invalid(str(error)) from error
 
@@ -190,10 +190,9 @@ class FixRpc:
 def _scope(choice: dto.FixChoice | None) -> str:
     if choice is None:
         return "отмеченные замечания"
+    roles = {"source": "исходники", "test": "тесты", "ci": "CI/CD"}
     parts = [f"{name}: {value}" for name, value in (
         ("путь", choice.path), ("правило", choice.rule), ("важность", choice.severity),
         ("анализатор", choice.extension), ("проверка", choice.check_id),
-        ("поиск", choice.search)) if value]
-    if choice.since_start:
-        parts.append("с начала сессии")
-    return ", ".join(parts) or "все замечания"
+        ("поиск", choice.search), ("назначение", roles.get(choice.role, ""))) if value]
+    return ", ".join(parts + ["с начала сессии"] * choice.since_start) or "все замечания"

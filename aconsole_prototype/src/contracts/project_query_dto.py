@@ -20,6 +20,8 @@ class FindingsQuery(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fi
     check_id: str = ""
     search: str = ""
     """A piece of the path, the rule or the message, in any case."""
+    role: str = ""
+    """Only files of this role: ``source``, ``test`` or ``ci``; empty for all."""
     limit: int = 20
     cursor: str = ""
     detail: str = ""
@@ -57,6 +59,7 @@ class GroupsQuery(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fiel
     check_id: str = ""
     search: str = ""
     since_start: bool = False
+    role: str = ""
     limit: int = 50
     cursor: str = ""
 

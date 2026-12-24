@@ -13,6 +13,8 @@ class FixBatchParams(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_f
     batch_id: str = ""
     offset: int = 0
     limit: int = 50
+    states: tuple[str, ...] = ()
+    """Only fixes in these states on the page; the counts stay those of the whole batch."""
 
 
 class FixEventsParams(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):

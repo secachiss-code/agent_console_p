@@ -13,6 +13,7 @@ export interface AnalysisFindingsParams {
   readonly since_start?: boolean;
   readonly check_id?: string;
   readonly search?: string;
+  readonly role?: string;
   readonly limit?: number;
   readonly cursor?: string;
 }
@@ -28,6 +29,7 @@ export interface AnalysisGroupsParams {
   readonly check_id?: string;
   readonly search?: string;
   readonly since_start?: boolean;
+  readonly role?: string;
   readonly limit?: number;
   readonly cursor?: string;
 }

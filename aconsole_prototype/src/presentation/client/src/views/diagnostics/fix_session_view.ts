@@ -4,11 +4,12 @@ import { clock, messageOf } from "../../store/project_state_follower";
 import type { WsClient } from "../../transport/ws_client";
 import { afterPress, gateKey } from "../../ui/press_gate";
 import { button, el } from "./dom";
+import { FixProgress, SEGMENTS } from "./fix_progress";
 import { FixRetryDialog } from "./fix_retry_dialog";
 import { FixTaskView } from "./fix_task_view";
 import { APPLIED, BATCH_STATES, ITEM_STATES, METHOD_WORDS, POLICY_WORDS, seconds } from "./fix_words";
 
-const ITEMS = 100;
+const ITEMS = 200;
 
 /**
  * One batch of fixes as a visible work session: what was asked, progress over
@@ -20,6 +21,10 @@ export class FixSessionView {
   private readonly doc: Document;
   private readonly head: HTMLElement;
   private readonly progress: HTMLElement;
+  private readonly bar: FixProgress;
+  private readonly listTitle: HTMLElement;
+  private segment: string | null = null;
+  private running: FixItem[] = [];
   private readonly controls: HTMLElement;
   private readonly list: HTMLElement;
   private readonly task: FixTaskView;
@@ -40,6 +45,12 @@ export class FixSessionView {
     this.element.setAttribute("aria-label", "Сессия исправления");
     this.head = el(doc, "header", "fix-session-head");
     this.progress = el(doc, "div", "fix-session-progress");
+    this.bar = new FixProgress(doc, (segment) => {
+      this.segment = segment;
+      this.chosen = "";
+      void this.refresh();
+    });
+    this.listTitle = el(doc, "h4", "fix-list-title");
     this.controls = el(doc, "div", "fix-session-controls");
     this.list = el(doc, "ol", "fix-session-items");
     this.list.setAttribute("aria-label", "Задачи партии");
@@ -48,8 +59,12 @@ export class FixSessionView {
     this.live = el(doc, "p", "sr-only");
     this.live.setAttribute("aria-live", "polite");
     const body = el(doc, "div", "fix-session-body");
-    body.append(this.list, this.task.element);
-    this.element.append(this.head, this.progress, this.controls, body, this.live);
+    const side = el(doc, "div", "fix-session-side");
+    side.append(this.listTitle, this.list);
+    body.append(side, this.task.element);
+    const top = el(doc, "div", "fix-session-top");
+    top.append(this.head, this.controls);
+    this.element.append(top, this.bar.element, this.progress, body, this.live);
   }
 
   async open(batchId: string): Promise<void> {
@@ -58,6 +73,7 @@ export class FixSessionView {
       this.chosen = "";
       this.items = [];
       this.announced = "";
+      this.segment = null;
       this.drawn.clear();
     }
     await this.refresh();
@@ -66,8 +82,15 @@ export class FixSessionView {
   async refresh(): Promise<void> {
     if (!this.batchId) return;
     let view: FixBatchView;
+    let running: FixBatchView;
+    const page = (states: readonly string[], limit: number): Promise<FixBatchView> => this.client.request("fix.batch",
+      { batch_id: this.batchId, offset: 0, limit, states: [...states] }) as Promise<FixBatchView>;
     try {
-      view = await this.client.request("fix.batch", { batch_id: this.batchId, offset: 0, limit: ITEMS }) as FixBatchView;
+      running = await page(["running"], 20);
+      // At first the decisions waiting for a person are shown, when there are any.
+      this.segment ??= (running.counts.review ?? 0) > 0 ? "review" : "";
+      const segment = SEGMENTS.find((item) => item.key === this.segment);
+      view = await page(segment?.states ?? [], ITEMS);
     } catch (error) {
       this.say(messageOf(error));
       return;
@@ -75,6 +98,7 @@ export class FixSessionView {
     afterPress(this.doc, this.gate, () => {
       this.view = view;
       this.items = [...(view.items ?? [])];
+      this.running = [...(running.items ?? [])];
       this.draw(view);
     });
   }
@@ -83,29 +107,25 @@ export class FixSessionView {
     const doc = this.doc;
     const batch = view.batch;
     const total = batch.total ?? this.items.length;
-    const running = view.counts.running ?? 0;
-    if (this.changed("head", [batch, view.state])) this.head.replaceChildren(button(doc, "‹ Все исправления", this.back, "diag-back"),
-      el(doc, "h3", "", batch.title || "Исправления"),
+    const now = view.current ?? this.running[0];
+    const doing = now ? `${now.stage === "verify" || now.stage === "confirm" ? "Проверяем" : "Исправляем"} ` +
+      `${now.target.path} · ${now.target.extension_id} ${now.target.rule}` : BATCH_STATES[view.state] ?? view.state;
+    if (this.changed("head", [batch, view.state, doing])) this.head.replaceChildren(button(doc, "‹ Все исправления", this.back, "diag-back"),
+      el(doc, "h3", "", doing), el(doc, "p", "fix-batch-name", batch.title || "Исправления"),
       el(doc, "p", "diag-muted", [BATCH_STATES[view.state] ?? view.state,
         METHOD_WORDS[batch.method] ?? batch.method,
         batch.profile_id ? `${batch.profile_id}${batch.model ? ` · ${batch.model}` : ""}` : "",
         POLICY_WORDS[batch.apply ?? ""] ?? "", `начато ${clock(batch.created_at_ms)}`,
         batch.finished_at_ms ? `длилось ${seconds(batch.finished_at_ms - batch.created_at_ms)}` : "",
       ].filter(Boolean).join(" · ")));
-    const bar = el(doc, "progress", "fix-progress");
-    bar.max = Math.max(1, total);
-    bar.value = view.processed;
-    bar.setAttribute("aria-label", `Обработано ${view.processed} из ${total}`);
     const counts = view.counts;
-    const applied = APPLIED.reduce((sum, state) => sum + (counts[state] ?? 0), 0);
-    const facts = [`Обработано ${view.processed} из ${total}`, running ? `сейчас работают ${running}` : "",
-      applied ? `применено ${applied}` : "",
-      view.confirmed ? `подтверждено ${view.confirmed}` : "", counts.review ? `ждут решения ${counts.review}` : "",
-      counts.failed ? `не удалось ${counts.failed}` : "", counts.conflict ? `конфликтов ${counts.conflict}` : "",
-      counts.skipped ? `уже не было ${counts.skipped}` : "", counts.queued ? `в очереди ${counts.queued}` : ""];
     const tokens = view.tokens;
-    if (this.changed("progress", [view.processed, counts, view.confirmed, tokens])) {
-      const parts: HTMLElement[] = [bar, el(doc, "p", "fix-progress-facts", facts.filter(Boolean).join(" · "))];
+    this.bar.show(view, total, this.segment ?? "", this.running);
+    const segment = SEGMENTS.find((item) => item.key === this.segment);
+    this.listTitle.textContent = segment ? `${segment.title} · ${segment.states.reduce((sum, state) => sum + (counts[state] ?? 0), 0)}`
+      : "Все задачи";
+    if (this.changed("progress", [tokens])) {
+      const parts: HTMLElement[] = [];
       if (tokens && (tokens.runs ?? 0) > 0) {
         parts.push(el(doc, "p", "diag-muted", `Токены: новые ${(tokens.fresh_in ?? 0).toLocaleString("ru")}, ` +
           `из кэша ${(tokens.cache_read ?? 0).toLocaleString("ru")}, выход ${(tokens.output ?? 0).toLocaleString("ru")}` +
@@ -144,7 +164,7 @@ export class FixSessionView {
     });
     if (view.state === "running") buttons.push(control("Пауза", "pause"));
     if (view.state === "paused") buttons.push(control("Продолжить", "resume"));
-    if (view.state === "running" || view.state === "paused") buttons.push(control("Остановить", "stop"));
+    if (view.state === "running" || view.state === "paused") buttons.push(control("Стоп", "stop"));
     if ((view.counts.failed ?? 0) + (view.counts.cancelled ?? 0) + (view.counts.conflict ?? 0) > 0
       && view.state !== "running") {
       buttons.push(control("Повторить неудачные", "retry"));

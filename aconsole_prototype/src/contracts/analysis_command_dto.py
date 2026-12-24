@@ -20,6 +20,7 @@ class AnalysisFindingsParams(
     since_start: bool = False
     check_id: str = ""
     search: str = ""
+    role: str = ""
     limit: int = 20
     cursor: str = ""
 
@@ -37,6 +38,7 @@ class AnalysisGroupsParams(
     check_id: str = ""
     search: str = ""
     since_start: bool = False
+    role: str = ""
     limit: int = 50
     cursor: str = ""
 
