@@ -80,6 +80,11 @@ export class DiagnosticsView {
     void this.fixes.reload();
   }
 
+  /** The capsule of «Проблемы / Анализаторы / Исправления», for the top row. */
+  get switcher(): HTMLElement {
+    return this.sections;
+  }
+
   dispose(): void {
     this.disposed = true;
     if (this.fixTimer !== null) clearTimeout(this.fixTimer);

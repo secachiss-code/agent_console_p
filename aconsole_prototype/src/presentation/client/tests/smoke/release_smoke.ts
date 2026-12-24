@@ -144,8 +144,8 @@ async function main(): Promise<void> {
       await host.getByLabel("Scope").selectOption("project");
       await host.locator('.usage-view[data-dimension="project"]').waitFor();
     } else if (id === "index") {
-      await host.getByRole("searchbox", {name: "Search code"}).fill("workspace needle");
-      await host.getByRole("button", {name: "Search", exact:true}).click();
+      await host.getByRole("searchbox", {name: "Найти файл, функцию или текст"}).fill("workspace needle");
+      await host.getByRole("button", {name: "Найти", exact:true}).click();
       const match = host.locator('.index-hit[data-path="tracked.txt"]');
       await match.getByText("workspace needle").waitFor();
     }

@@ -3,30 +3,53 @@ import {
   describeCoverage, type DiagnosticsFilter, type DiagnosticsLink,
 } from "../store/project_state_follower";
 import type { WsClient } from "../transport/ws_client";
+import { attachSegmentThumb } from "../ui/glass";
+import { CodeView } from "./code/code_view";
 import { DiagnosticsView, type OpenExtensions } from "./diagnostics_view";
 
-/** The Index panel: code search and the diagnostics of the same files. */
+export interface IndexSearch {
+  dispose(): void;
+}
+/** The search tells when it is shown, when the index changed, and which hit to open. */
+export interface SearchHooks {
+  searching(active: boolean): void;
+  indexed(): void;
+  open(path: string, line?: number): void;
+}
+export type CreateSearch = (host: HTMLElement, hooks: SearchHooks) => IndexSearch;
+
+/**
+ * The Index panel. The top row holds two capsules: «Код / Диагностика» and
+ * the screens of the active section. Search sits under them; while a search
+ * is shown it takes the place of the code screens.
+ */
 export class IndexPanel {
   private readonly code: HTMLElement;
   private readonly diagnostics: HTMLElement;
   private readonly tabs: readonly [HTMLButtonElement, HTMLButtonElement];
-  private readonly search: { dispose(): void };
+  private readonly slot: HTMLElement;
+  private readonly search: IndexSearch;
+  private readonly codeView: CodeView;
   private readonly view: DiagnosticsView;
   private readonly unlink: () => void;
+  private readonly count: HTMLElement;
+  private readonly health: HTMLElement;
 
   constructor(
     host: HTMLElement, client: WsClient, sessionId: string, link: DiagnosticsLink,
-    openExtensions: OpenExtensions, createSearch: (host: HTMLElement) => { dispose(): void },
-    profiles: readonly string[] = [],
+    openExtensions: OpenExtensions, createSearch: CreateSearch, profiles: readonly string[] = [],
   ) {
     const doc = host.ownerDocument;
+    const top = doc.createElement("div");
+    top.className = "index-topbar";
     const bar = doc.createElement("div");
-    bar.className = "index-tabs";
+    bar.className = "index-tabs segmented-control index-capsule";
     bar.setAttribute("role", "group");
     bar.setAttribute("aria-label", "Index");
     const tab = (title: string, act: () => void): HTMLButtonElement => {
       const button = doc.createElement("button");
       button.type = "button";
+      button.className = "segmented-item";
       button.textContent = title;
       button.addEventListener("click", act);
       return button;
@@ -34,14 +57,32 @@ export class IndexPanel {
     this.tabs = [tab("Код", () => { this.select(false); }),
       tab("Диагностика", () => { this.select(true); })];
     this.tabs[1].dataset.tab = "diagnostics";
+    this.count = doc.createElement("span");
+    this.count.className = "index-count";
+    this.health = doc.createElement("span");
+    this.health.className = "index-health";
+    this.tabs[1].append(this.count, this.health);
     bar.append(...this.tabs);
+    this.slot = doc.createElement("div");
+    this.slot.className = "index-screens";
+    top.append(bar, this.slot);
     this.code = doc.createElement("div");
+    this.code.className = "index-code";
     this.diagnostics = doc.createElement("div");
     this.diagnostics.className = "diagnostics";
-    host.append(bar, this.code, this.diagnostics);
-    this.search = createSearch(this.code);
+    host.append(top, this.code, this.diagnostics);
+    const searchHost = doc.createElement("div");
+    searchHost.className = "index-search";
+    this.codeView = new CodeView(doc, client, sessionId);
+    this.code.append(searchHost, this.codeView.element);
+    this.search = createSearch(searchHost, {
+      searching: (active) => { this.codeView.element.hidden = active; },
+      indexed: () => { this.codeView.refresh(); },
+      open: (path, line) => { this.codeView.openFile(path, line); },
+    });
     this.view = new DiagnosticsView(this.diagnostics, client, sessionId,
       (status) => { this.summarize(status); }, openExtensions, profiles);
+    attachSegmentThumb(bar);
     this.select(false);
     this.unlink = link.connect((filter: DiagnosticsFilter) => {
       this.select(true);
@@ -60,13 +101,26 @@ export class IndexPanel {
     this.diagnostics.hidden = !diagnostics;
     this.tabs[0].setAttribute("aria-pressed", String(!diagnostics));
     this.tabs[1].setAttribute("aria-pressed", String(diagnostics));
+    const switcher = diagnostics ? this.view.switcher : this.codeView.switcher;
+    if (switcher.parentElement !== this.slot) this.slot.replaceChildren(switcher);
   }
 
+  /**
+   * The counter stays in sight on both sections: errors make it red with a
+   * mark, warnings alone say «Требуют внимания». A failed analyzer or an
+   * incomplete coverage is a separate mark beside it.
+   */
   private summarize(status: ProjectStatus): void {
     const { errors, warnings, notes } = status.totals;
     const total = (errors ?? 0) + (warnings ?? 0) + (notes ?? 0);
     const coverage = describeCoverage(status);
-    this.tabs[1].textContent = `Диагностика · ${total} · ${coverage}`;
+    this.count.textContent = ` · ${total}`;
+    this.count.dataset.level = (errors ?? 0) > 0 ? "error" : (warnings ?? 0) > 0 ? "warning" : "clean";
+    this.count.title = (errors ?? 0) > 0 ? `Ошибок: ${errors}` : (warnings ?? 0) > 0 ? "Требуют внимания" : "";
+    const broken = status.failed_checks > 0;
+    this.health.textContent = broken ? ` · Сбой анализатора: ${status.failed_checks}` : ` · ${coverage}`;
+    this.health.dataset.state = broken ? "failed" : status.freshness.health;
     this.tabs[1].dataset.health = status.freshness.health;
+    this.tabs[1].title = `Диагностика: ${total}. ${this.count.title} ${coverage}`.trim();
   }
 }

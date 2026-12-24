@@ -4,9 +4,8 @@ import type { WsClient } from "../transport/ws_client";
 import { ConceptPanel } from "./concept_panel";
 import { ConceptView, type ConceptRevisionView } from "./concept_view";
 import { DiffView, type CheckpointDiff } from "./diff_view";
-import { renderIndexOverview, type IndexOverview } from "./index_overview_view";
 import type { OpenExtensions } from "./diagnostics_view";
-import { IndexPanel } from "./index_panel";
+import { IndexPanel, type SearchHooks } from "./index_panel";
 import { IndexView, type CodeSearchHit } from "./index_view";
 import { PlanView, type PlanSnapshot } from "./plan_view";
 import type { ShellViewOptions, WorkspaceKey, WorkspacePanelId } from "./shell_view";
@@ -31,9 +30,10 @@ interface PanelResult {
   readonly empty?: string;
   readonly notice?: string;
   readonly status?: IndexStatus;
-  readonly overview?: IndexOverview;
   readonly data: unknown;
 }
+
+
 
 type ProjectHit = CodeSearchHit & {
   readonly project_id: string;
@@ -49,11 +49,9 @@ export function describeIndex(status: IndexStatus): string {
   if (status.state === "failed") return `Индексация не удалась: ${status.error ?? "причина неизвестна"}`;
   if (status.state === "idle") return "Проект ещё не проиндексирован.";
   if (status.state === "indexing" && status.files === 0) return "Идёт первая индексация проекта…";
-  const at = status.checked_at_epoch_ms ?? status.updated_at_epoch_ms;
-  const when = at === null ? "" : ` · проверено ${new Date(at).toLocaleString("ru")}`;
   const skipped = status.skipped.length ? ` · с ошибками синтаксиса: ${status.skipped.length}` : "";
   const now = status.state === "indexing" ? " · обновляется…" : "";
-  return `Файлов: ${status.files.toLocaleString("ru")} · символов: ${status.symbols.toLocaleString("ru")}${when}${skipped}${now}`;
+  return `Файлов: ${status.files.toLocaleString("ru")} · символов: ${status.symbols.toLocaleString("ru")}${skipped}${now}`;
 }
 
 const labels = { plan: "Plan", diff: "Comparison", concepts: "Concept" } as const;
@@ -75,7 +73,7 @@ export function liveWorkspacePanels(
     concepts: (host) => new ConceptPanel(host, client(), openPlan),
     tokens: (host, scope) => new UsagePanel(host, client(), scope),
     index: (host, scope) => new IndexPanel(host, client(), scope.sessionId, link, openExtensions,
-      (code) => new LivePanel(code, client(), scope, "index"), profiles()),
+      (code, hooks) => new LivePanel(code, client(), scope, "index", hooks), profiles()),
     web: (host, scope) => new WebPanel(host, client(), scope, companion()),
   };
 }
@@ -96,12 +94,15 @@ class LivePanel {
   private disposed = false;
   private searched = false;
   private poll: ReturnType<typeof setTimeout> | null = null;
+  private indexStamp: number | null = null;
+  private readonly refreshButton: HTMLButtonElement | null = null;
 
   constructor(
     host: HTMLElement,
     private readonly client: WsClient,
     private readonly scope: WorkspaceKey,
     private readonly panel: Exclude<WorkspacePanelId, "web" | "tokens">,
+    private readonly hooks: SearchHooks | null = null,
   ) {
     const doc = host.ownerDocument;
     const toolbar = doc.createElement("form");
@@ -119,25 +120,31 @@ class LivePanel {
       input.type = "search";
       input.required = true;
       input.maxLength = 256;
-      input.placeholder = "Search code";
-      input.setAttribute("aria-label", "Search code");
-      // Clearing the field brings the overview back.
+      input.placeholder = "Найти файл, функцию или текст…";
+      input.setAttribute("aria-label", "Найти файл, функцию или текст");
+      // Clearing the field brings the code screens back.
       input.addEventListener("input", () => {
         if (input?.value !== "" || !this.searched) return;
         this.revision += 1;
         this.searched = false;
         this.status.textContent = "";
+        this.content.replaceChildren();
+        this.hooks?.searching(false);
         void this.readStatus(false);
       });
-      button.textContent = "Search";
+      button.textContent = "Найти";
       const reindex = doc.createElement("button");
       reindex.type = "button";
-      reindex.textContent = "Reindex";
+      reindex.className = "index-refresh";
+      reindex.textContent = "↻";
+      reindex.title = "Обновить индекс текущего проекта";
+      reindex.setAttribute("aria-label", "Обновить индекс текущего проекта");
       reindex.addEventListener("click", () => { void this.readStatus(true); });
+      this.refreshButton = reindex;
       const scope = doc.createElement("label");
-      scope.textContent = "Search in";
+      scope.textContent = "Искать в";
       this.searchScope = doc.createElement("select");
-      for (const [value, title] of [["project", "Current project"], ["all", "All projects"]]) {
+      for (const [value, title] of [["project", "Проект"], ["all", "Все проекты"]]) {
         const option = doc.createElement("option");
         option.value = value ?? "";
         option.textContent = title ?? "";
@@ -149,7 +156,7 @@ class LivePanel {
       scope.append(this.searchScope);
       this.indexLine = doc.createElement("p");
       this.indexLine.className = "index-progress";
-      toolbar.append(input, scope, reindex);
+      toolbar.append(input, scope, button, reindex);
     } else {
       button.textContent = "Refresh";
       const label = doc.createElement("label");
@@ -160,7 +167,7 @@ class LivePanel {
       toolbar.append(label);
       this.select.addEventListener("change", () => { void this.load(this.select?.value ?? null); });
     }
-    toolbar.append(button);
+    if (panel !== "index") toolbar.append(button);
     toolbar.addEventListener("submit", (event) => {
       event.preventDefault();
       void this.load(input?.value.trim() ?? this.selection);
@@ -184,6 +191,7 @@ class LivePanel {
   private async load(selection: string | null): Promise<void> {
     const revision = ++this.revision;
     this.searched = Boolean(selection);
+    if (this.panel === "index") this.hooks?.searching(this.searched);
     this.status.textContent = "Loading…";
     try {
       const result = await this.client.request("workspace.readPanel", {
@@ -209,9 +217,8 @@ class LivePanel {
   /** Read the index progress; only ``reindex`` starts a pass. Search results stay as they are. */
   private async readStatus(reindex: boolean): Promise<void> {
     let status: IndexStatus | undefined;
-    let overview: IndexOverview | undefined;
     try {
-      ({ status, overview } = await this.client.request("workspace.readPanel", {
+      ({ status } = await this.client.request("workspace.readPanel", {
         session_id: this.scope.sessionId, panel: this.panel, selection: null, reindex,
       }) as PanelResult);
     } catch (error) {
@@ -221,11 +228,19 @@ class LivePanel {
     }
     if (this.disposed || !status) return;
     this.showIndex(status);
-    if (overview && !this.searched) renderIndexOverview(this.content, overview, status.skipped);
   }
 
   private showIndex(status: IndexStatus): void {
     if (this.indexLine) this.indexLine.textContent = describeIndex(status);
+    const at = status.checked_at_epoch_ms ?? status.updated_at_epoch_ms;
+    if (this.refreshButton) {
+      this.refreshButton.textContent = at === null ? "↻" : `↻ ${new Date(at).toLocaleTimeString("ru", { hour: "2-digit", minute: "2-digit" })}`;
+    }
+    // A new index revision: the code screens read again, keeping what is chosen.
+    if (status.updated_at_epoch_ms !== this.indexStamp) {
+      if (this.indexStamp !== null) this.hooks?.indexed();
+      this.indexStamp = status.updated_at_epoch_ms;
+    }
     if (this.poll !== null) clearTimeout(this.poll);
     this.poll = setTimeout(() => { void this.readStatus(false); },
       status.state === "indexing" ? INDEX_POLL_MS : INDEX_IDLE_MS);
@@ -311,6 +326,19 @@ class LivePanel {
             mark.className = "index-outdated";
             mark.textContent = "Файл изменился и не разобран: показан прежний текст и символы";
             card.prepend(mark);
+          }
+          if (this.hooks && this.searchScope?.value !== "all" && card.dataset.path) {
+            const path = card.dataset.path;
+            const line = Number(card.dataset.line ?? "") || undefined;
+            const open = card.ownerDocument.createElement("button");
+            open.type = "button";
+            open.className = "index-open";
+            open.textContent = "Открыть в коде";
+            open.addEventListener("click", () => {
+              this.hooks?.searching(false);
+              this.hooks?.open(path, line);
+            });
+            card.append(open);
           }
           const location = card.querySelector(".index-match-location");
           const snippet = card.querySelector(".index-snippet");

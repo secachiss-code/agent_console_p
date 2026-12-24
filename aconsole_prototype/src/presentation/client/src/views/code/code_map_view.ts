@@ -1,0 +1,202 @@
+import type { WsClient } from "../../transport/ws_client";
+import { messageOf } from "../../store/project_state_follower";
+import { segmented } from "../../ui/glass";
+import { afterPress } from "../../ui/press_gate";
+import { button, el } from "../diagnostics/dom";
+import { squarify } from "../diagnostics/treemap_layout";
+import { band, CodeFileCard } from "./code_file_card";
+import {
+  type CodeMap, type MapFile, languageColor, number, readCode, type RoleFilter, ROLE_TITLES,
+} from "./code_types";
+
+const WIDTH = 1000;
+const HEIGHT = 600;
+const TILES = 600;
+const LABEL_AREA = 0.01;
+
+/**
+ * «Код → Обзор»: the project map right away. Area is the number of lines,
+ * colour the language; the legend shows shares and filters. A file opens
+ * its card beside the map, or in place of it on a narrow panel.
+ */
+export class CodeMapView {
+  readonly element: HTMLElement;
+  private readonly doc: Document;
+  private readonly counts: HTMLElement;
+  private readonly legend: HTMLElement;
+  private readonly map: HTMLElement;
+  private readonly side: HTMLElement;
+  private readonly complex: HTMLElement;
+  private readonly card: CodeFileCard;
+  private readonly find: HTMLInputElement;
+  private role: RoleFilter = "source";
+  private language = "";
+  private data: CodeMap | null = null;
+  private request = 0;
+
+  constructor(doc: Document, private readonly client: WsClient, private readonly sessionId: string) {
+    this.doc = doc;
+    this.element = el(doc, "section", "code-overview");
+    this.element.setAttribute("aria-label", "Обзор проекта");
+    const tools = el(doc, "div", "code-tools");
+    tools.append(segmented<RoleFilter>(doc, "Назначение файлов",
+      [["source", "Исходники"], ["test", "Тесты"], ["ci", "CI/CD"], ["all", "Все"]],
+      this.role, (role) => { this.role = role; this.language = ""; void this.reload(); }));
+    this.counts = el(doc, "span", "diag-muted code-counts");
+    tools.append(this.counts);
+    const body = el(doc, "div", "code-overview-body");
+    const mapCard = el(doc, "section", "code-map-card");
+    mapCard.setAttribute("aria-label", "Карта проекта");
+    this.legend = el(doc, "div", "code-legend");
+    this.legend.setAttribute("role", "group");
+    this.legend.setAttribute("aria-label", "Языки: доля строк, нажатие — фильтр");
+    this.find = el(doc, "input", "code-find");
+    this.find.type = "search";
+    this.find.placeholder = "Найти на карте по пути";
+    this.find.setAttribute("aria-label", "Найти на карте по пути");
+    this.find.addEventListener("input", () => { this.drawMap(); });
+    this.map = el(doc, "div", "code-map");
+    this.map.setAttribute("role", "group");
+    this.map.setAttribute("aria-label", "Файлы: площадь — строки, цвет — язык");
+    mapCard.append(this.legend, this.find, this.map);
+    this.side = el(doc, "div", "code-side");
+    this.complex = el(doc, "section", "code-complex");
+    this.card = new CodeFileCard(doc, client, sessionId, () => { this.closeFile(); }, () => { void this.reload(); });
+    this.card.element.hidden = true;
+    this.side.append(this.complex, this.card.element);
+    body.append(mapCard, this.side);
+    this.element.append(tools, body);
+  }
+
+  /** Background refreshes keep the filter, the chosen file and the scroll. */
+  async reload(): Promise<void> {
+    const request = ++this.request;
+    try {
+      const data = await readCode<CodeMap>(this.client, this.sessionId, { view: "map", role: this.role });
+      if (request !== this.request) return;
+      afterPress(this.doc, "code-map", () => {
+        this.data = data;
+        this.draw();
+      });
+    } catch (error) {
+      if (request === this.request) this.map.replaceChildren(el(this.doc, "p", "diag-empty", messageOf(error)));
+    }
+  }
+
+  openFile(path: string, line?: number): void {
+    this.element.dataset.detail = "open";
+    this.complex.hidden = true;
+    this.card.element.hidden = false;
+    this.markChosen(path);
+    void this.card.open(path, line);
+  }
+
+  private closeFile(): void {
+    delete this.element.dataset.detail;
+    this.card.path = "";
+    this.card.element.hidden = true;
+    this.complex.hidden = false;
+    this.markChosen("");
+    this.map.querySelector<HTMLElement>(".code-tile")?.focus();
+  }
+
+  private draw(): void {
+    const data = this.data;
+    if (data === null) return;
+    const files = data.total.files;
+    this.counts.textContent = `${number(files)} файлов · ${number(data.total.lines)} строк` +
+      (data.shown < files ? ` · на карте ${number(data.shown)} крупнейших` : "");
+    this.drawLegend(data);
+    this.drawMap();
+    this.drawComplex(data);
+  }
+
+  private drawLegend(data: CodeMap): void {
+    const doc = this.doc;
+    const total = data.total.lines || 1;
+    const chips: HTMLElement[] = data.languages.slice(0, 8).map((share) => {
+      const name = share.language ?? "";
+      const chip = button(doc, "", () => {
+        this.language = this.language === name ? "" : name;
+        this.drawLegend(data);
+        this.drawMap();
+      }, "code-chip");
+      chip.setAttribute("aria-pressed", String(this.language === name));
+      const dot = el(doc, "span", "code-dot");
+      dot.style.background = languageColor(name);
+      chip.append(dot, el(doc, "span", "", name || "другое"),
+        el(doc, "span", "diag-num", `${Math.round((share.lines / total) * 100)}%`));
+      return chip;
+    });
+    const rest = data.languages.slice(8).reduce((sum, share) => sum + share.lines, 0);
+    if (rest > 0) chips.push(el(doc, "span", "diag-muted", `Другие языки ${Math.round((rest / total) * 100)}%`));
+    const notes = data.coverage.filter((row) => row.metrics !== "ok" && row.files > 0).map((row) =>
+      row.metrics === "syntax_error" ? `с ошибкой разбора: ${row.files}` : `без расчёта сложности: ${row.files}`);
+    if (notes.length) chips.push(el(doc, "span", "diag-muted", notes.join(" · ")));
+    this.legend.replaceChildren(...chips);
+  }
+
+  private drawMap(): void {
+    const doc = this.doc;
+    const data = this.data;
+    if (data === null) return;
+    const needle = this.find.value.trim().toLowerCase();
+    const files = data.files.filter((file) => (!this.language || file.language === this.language)
+      && (!needle || file.path.toLowerCase().includes(needle))).slice(0, TILES);
+    if (!files.length) {
+      this.map.replaceChildren(el(doc, "p", "diag-empty", data.files.length
+        ? "Нет файлов под фильтром." : "Индекс ещё не знает файлов этой группы."));
+      return;
+    }
+    const rects = squarify(files.map((file) => Math.max(1, file.lines)), { x: 0, y: 0, w: WIDTH, h: HEIGHT });
+    const tiles = files.map((file, index) => this.tile(file, rects[index]!));
+    this.map.replaceChildren(...tiles);
+    this.markChosen(this.card.path);
+  }
+
+  private tile(file: MapFile, rect: { x: number; y: number; w: number; h: number }): HTMLElement {
+    const doc = this.doc;
+    const tile = button(doc, "", () => { this.openFile(file.path); }, "code-tile");
+    tile.dataset.path = file.path;
+    tile.style.left = `${(rect.x / WIDTH) * 100}%`;
+    tile.style.top = `${(rect.y / HEIGHT) * 100}%`;
+    tile.style.width = `${(rect.w / WIDTH) * 100}%`;
+    tile.style.height = `${(rect.h / HEIGHT) * 100}%`;
+    tile.style.setProperty("--tile", languageColor(file.language));
+    const name = file.path.split("/").pop() ?? file.path;
+    tile.title = `${file.path} — ${number(file.lines)} строк, ${file.language || "язык не определён"}, ` +
+      `${ROLE_TITLES[file.role] ?? file.role}`;
+    tile.setAttribute("aria-label", tile.title);
+    if ((rect.w * rect.h) / (WIDTH * HEIGHT) >= LABEL_AREA) {
+      tile.append(el(doc, "span", "code-tile-name", name), el(doc, "span", "code-tile-lines", `${number(file.lines)} строк`));
+    }
+    return tile;
+  }
+
+  private markChosen(path: string): void {
+    this.map.querySelectorAll<HTMLElement>(".code-tile").forEach((tile) => {
+      tile.setAttribute("aria-current", String(tile.dataset.path === path));
+    });
+  }
+
+  private drawComplex(data: CodeMap): void {
+    const doc = this.doc;
+    const title = el(doc, "h3", "", "Самые сложные функции");
+    if (!data.complex.length) {
+      this.complex.replaceChildren(title, el(doc, "p", "diag-muted", "Функций с расчётом сложности нет."));
+      return;
+    }
+    const list = el(doc, "ol", "code-complex-list");
+    for (const fn of data.complex) {
+      const item = el(doc, "li");
+      const pick = button(doc, "", () => { this.openFile(fn.path, fn.line_start); }, "code-complex-item");
+      pick.dataset.band = band(fn.complexity);
+      pick.append(el(doc, "span", "diag-num code-complexity", String(fn.complexity)),
+        el(doc, "span", "code-complex-name", fn.qualname),
+        el(doc, "span", "diag-place", `${fn.path}:${fn.line_start}`));
+      item.append(pick);
+      list.append(item);
+    }
+    this.complex.replaceChildren(title, list);
+  }
+}
