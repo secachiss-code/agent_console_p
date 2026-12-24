@@ -68,6 +68,19 @@ def file_detail(connection: sqlite3.Connection, path: str) -> dict[str, object] 
     }
 
 
+def path_hits(
+    connection: sqlite3.Connection, project_id: str, query: str, limit: int = 20,
+) -> tuple[dict[str, object], ...]:
+    """Files whose path holds ``query``: a search finds files as well as lines."""
+    escaped = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    rows = _rows(connection, r"""SELECT path, language, role FROM code_file_facts
+        WHERE path LIKE ? ESCAPE '\' ORDER BY length(path), path LIMIT ?""",
+                 (f"%{escaped}%", limit))
+    return tuple({"project_id": project_id, "path": row["path"], "line": 1,
+                  "content_snippet": f"Файл · {row['language'] or 'язык не определён'}",
+                  "symbol_name": ""} for row in rows)
+
+
 def roles_by_path(connection: sqlite3.Connection) -> dict[str, str]:
     return {str(row["path"]): str(row["role"])
             for row in _rows(connection, "SELECT path, role FROM code_file_facts")}

@@ -17,6 +17,7 @@ from tests.unit.bootstrap.workspace_rig import (
 
 from application.use_cases.token_usage_event import TokenUsageEvent
 from contracts.browser_command_dto import SessionRefParams
+from core.errors.aconsole_error import AconsoleError
 from infrastructure.agents.usage_log_dto import UsageLogKind, UsageSource
 from infrastructure.index.project_indexer_dto import IndexState
 from infrastructure.persistence.project_state_location import project_state_path
@@ -232,9 +233,18 @@ def test_index_covers_documents_skips_secrets_and_finds_parts_of_words(tmp_path:
                                  ("индексац", "notes.md")):
                 hits = rows_of(await rig.panel(session, "index", query))
                 assert [hit["path"] for hit in hits] == [found], query
-            overview = (await rig.panel(session, "index"))["overview"]
-            assert isinstance(overview, dict)
-            languages = rows_of({"data": overview["languages"]})
+            found = (await rig.panel(session, "index", view="map", role="all"))["data"]
+            assert isinstance(found, dict)
+            languages = rows_of({"data": found["languages"]})
             assert {row["language"] for row in languages} == {"python", "markdown"}
+            detail = (await rig.panel(session, "index", view="file", path="a.py"))["data"]
+            assert isinstance(detail, dict) and detail["role"] == "source"
+            _ = (rig.root / "a.py").write_text("def readUsagePanel():\n    return 1\n")
+            _ = await indexer.refresh()
+            changes = (await rig.panel(session, "index", view="changes"))["data"]
+            assert isinstance(changes, dict)
+            assert [row["path"] for row in rows_of({"data": changes["files"]})] == ["a.py"]
+            with pytest.raises(AconsoleError):
+                _ = await rig.panel(session, "index", view="file", path="../etc/passwd")
 
     asyncio.run(scenario())

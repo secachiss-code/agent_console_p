@@ -62,20 +62,6 @@ def line_hits(
     return tuple(hits)
 
 
-def index_overview(connection: sqlite3.Connection) -> dict[str, object]:
-    """What the index holds: languages, kinds of symbols, recent and largest files."""
-    return {
-        "languages": _rows(connection, """SELECT language, COUNT(*) AS files, SUM(loc) AS lines
-            FROM code_files GROUP BY language ORDER BY lines DESC"""),
-        "symbols": _rows(connection, """SELECT kind, COUNT(*) AS count FROM code_symbols
-            GROUP BY kind ORDER BY count DESC"""),
-        "recent": _rows(connection, """SELECT path, loc AS lines, last_indexed_epoch_ms AS at_ms
-            FROM code_files ORDER BY last_indexed_epoch_ms DESC, path LIMIT 8"""),
-        "largest": _rows(connection, """SELECT path, loc AS lines FROM code_files
-            ORDER BY loc DESC, path LIMIT 8"""),
-    }
-
-
 def _rows(connection: sqlite3.Connection, query: str) -> tuple[dict[str, object], ...]:
     with closing(connection.execute(query)) as cursor:
         names = [column[0] for column in cursor.description]

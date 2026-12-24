@@ -12,7 +12,8 @@ from bootstrap.workspace_usage_panel import describe_missing
 from contracts.browser_command_dto import WorkspacePanelParams
 from infrastructure.git.workspace_git_reads import search_tracked
 from infrastructure.index.project_indexer_dto import IndexState, IndexStatus
-from infrastructure.persistence.code_index_reads import index_counts, index_overview, line_hits
+from infrastructure.persistence.code_index_reads import index_counts, line_hits
+from infrastructure.persistence.code_map_reads import path_hits
 from infrastructure.persistence.file_inventory_store import outdated_paths
 from infrastructure.persistence.project_db_registry import ProjectResources
 from infrastructure.persistence.visible_projects_reads import all_hits
@@ -31,9 +32,7 @@ async def index_panel(
     status = asdict(_status(resources, services))
     query = (request.selection or "").strip()
     if not query:
-        with resources.reads.connection() as connection:
-            overview = index_overview(connection)
-        return {"data": (), "status": status, "overview": overview}
+        return {"data": (), "status": status}
     if request.scope == "all":
         hits, missing = await asyncio.to_thread(all_hits, services.visible_projects(), query)
         return {"data": hits, "status": status, "notice":
@@ -42,7 +41,8 @@ async def index_panel(
     with resources.reads.connection() as connection:
         stale = outdated_paths(connection)
         found = tuple({**hit, "outdated": hit["path"] in stale}
-                      for hit in line_hits(connection, project, query))
+                      for hit in (*path_hits(connection, project, query),
+                                  *line_hits(connection, project, query)))
     return {"data": found or await search_tracked(services.root(), project, query),
             "status": status}
 

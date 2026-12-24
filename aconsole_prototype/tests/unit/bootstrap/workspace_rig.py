@@ -89,10 +89,12 @@ class WorkspaceRig:
         return await self.space.projects.activate(self.project, self.who)
 
     async def panel(self, session_id: str, panel: str, selection: str | None = None, *,
-                    scope: str = "project", reindex: bool = False) -> dict[str, object]:
+                    scope: str = "project", reindex: bool = False, view: str = "",
+                    path: str | None = None, role: str | None = None,
+                    mode: str | None = None) -> dict[str, object]:
         return await self.space.read_panel(self.who, WorkspacePanelParams(
             session_id=session_id, panel=panel, selection=selection, scope=scope,
-            reindex=reindex))
+            reindex=reindex, view=view, path=path, role=role, mode=mode))
 
     async def total(self, session_id: str, scope: str = "session") -> int | None:
         """Input and output tokens shown by the panel; ``None`` when usage is unknown."""
