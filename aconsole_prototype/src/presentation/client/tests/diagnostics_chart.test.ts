@@ -51,13 +51,15 @@ test("the chart chooses a group, shows its findings and fixes only the kept ones
     .toMatchObject({ extension: "pyright", check_id: "types", rule: "x", role: "test" });
   const boxes = chart.element.querySelectorAll<HTMLInputElement>(".diag-pick-item input");
   expect(boxes).toHaveLength(2);
-  const fix = chart.element.querySelector<HTMLButtonElement>(".diag-pick-actions .diag-primary");
-  fix?.click();
-  expect(groups).toHaveLength(1);
+  const primary = (): HTMLButtonElement | null => chart.element.querySelector(".diag-pick-actions .diag-primary");
+  expect(primary()?.textContent).toBe("Исправить всю группу · 2…");
+  primary()?.click();
+  expect(groups).toEqual([[{ extension: "pyright", check_id: "types", rule: "x" }, 2, "x · pyright"]]);
   boxes[0]!.checked = false;
   boxes[0]!.dispatchEvent(new Event("change"));
-  expect(fix?.textContent).toBe("Исправить выбранные 1…");
-  fix?.click();
+  expect(primary()?.textContent).toBe("Исправить отмеченные · 1…");
+  expect(chart.element.querySelector(".diag-pick-state")?.textContent).toBe("Показано 2 из 2 · Отмечено 1");
+  primary()?.click();
   expect(fixed[0]?.targets.map((target) => target.path)).toEqual(["b.py"]);
 });
 
@@ -77,4 +79,68 @@ test("the batch bar counts every state and opens one", () => {
   expect(progress.element.querySelector(".fix-worker")?.textContent).toContain("src/r.py:84");
   parts[1]?.click();
   expect(chosen).toEqual(["review"]);
+});
+
+function bigGroup(count: number): { calls: Record<string, unknown>[]; client: WsClient } {
+  const calls: Record<string, unknown>[] = [];
+  const all = Array.from({ length: count }, (_, index) => ({ extension_id: "ruff", check_id: "lint", rule: "I001",
+    severity: "warning", path: `f${index}.py`, line: 1, column: 1, message: "m" }));
+  const client = { request: async (method: string, params: Record<string, unknown>) => {
+    if (method === "analysis.groups") {
+      return { ...GROUPS, total: count, totals: { errors: 0, warnings: count, notes: 0 }, groups: 1,
+        items: [{ ...GROUPS.items[0], count, warnings: count, files: count }] };
+    }
+    if (method === "analysis.findings") {
+      calls.push(params);
+      const start = params.cursor ? Number(params.cursor) : 0;
+      const end = Math.min(count, start + Number(params.limit));
+      return { freshness: GROUPS.freshness, total: count, items: all.slice(start, end),
+        next_cursor: end < count ? String(end) : null };
+    }
+    return { path: "f0.py", state: "ok", lines: [] };
+  } } as unknown as WsClient;
+  return { calls, client };
+}
+
+test.each([1, 50, 51, 80])("a group of %i: the button, the ticks and the sent findings agree", async (count) => {
+  const { calls, client } = bigGroup(count);
+  const fixed: (readonly FixTarget[])[] = [];
+  const whole: number[] = [];
+  const chart = new ProblemsChart(document, client, "s", new DiagnosticsStore(),
+    (_extra, total) => { whole.push(total); }, (targets) => { fixed.push(targets); });
+  document.body.replaceChildren(chart.element);
+  await chart.reload();
+  await settle();
+  chart.element.querySelector<HTMLButtonElement>(".diag-chart-pick")?.click();
+  await settle();
+  const primary = (): HTMLButtonElement => chart.element.querySelector<HTMLButtonElement>(".diag-pick-actions .diag-primary")!;
+  expect(primary().textContent).toBe(`Исправить всю группу · ${count}…`);
+  const shown = Math.min(50, count);
+  expect(chart.element.querySelector(".diag-pick-state")?.textContent).toBe(`Показано ${shown} из ${count} · Исправляется вся группа`);
+  const more = Array.from(chart.element.querySelectorAll("button")).find((node) => node.textContent?.startsWith("Показать ещё"));
+  expect(more?.textContent ?? "").toBe(count > 50 ? `Показать ещё ${Math.min(50, count - 50)}` : "");
+  const box = chart.element.querySelector<HTMLInputElement>(".diag-pick-item input")!;
+  box.checked = false;
+  box.dispatchEvent(new Event("change"));
+  expect(primary().textContent).toBe(`Исправить отмеченные · ${shown - 1}…`);
+  expect(primary().disabled).toBe(shown - 1 === 0);
+  // The whole-group action is gone until the choice is reset.
+  expect(Array.from(chart.element.querySelectorAll("button")).some((node) => node.textContent?.startsWith("Исправить всю группу"))).toBe(false);
+  if (count > 50) {
+    more?.click();
+    await settle();
+    expect(calls.at(-1)?.cursor).toBe("50");
+    expect(chart.element.querySelectorAll(".diag-pick-item")).toHaveLength(count);
+    // Rows of the next page come unticked into a manual choice.
+    expect(primary().textContent).toBe("Исправить отмеченные · 49…");
+  }
+  if (shown - 1 > 0) {
+    primary().click();
+    expect(fixed[0]).toHaveLength(shown - 1);
+    expect(fixed[0]?.some((target) => target.path === "f0.py")).toBe(false);
+  }
+  Array.from(chart.element.querySelectorAll<HTMLButtonElement>("button")).find((node) => node.textContent === "Сбросить выбор")?.click();
+  expect(primary().textContent).toBe(`Исправить всю группу · ${count}…`);
+  primary().click();
+  expect(whole).toEqual([count]);
 });

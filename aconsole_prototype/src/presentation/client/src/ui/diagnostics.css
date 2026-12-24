@@ -360,3 +360,18 @@
 .diag-pick-list { max-height: 11rem; }
 .diag-pick .diag-code-lines { max-height: 12rem; }
 .diag-pick .diag-snippet h4 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.diag-flag[data-level="error"] { color: var(--c-error); font-weight: 600; }
+.diag-flag[data-level="warning"]:not(:has(+ *)) , .diag-flag[data-level="warning"] { font-weight: 600; }
+.diag-pick-state { margin: 0; font-weight: 600; font-size: 0.82rem; }
+.fix-nav { display: flex; flex-wrap: wrap; gap: var(--s-3); }
+@container (max-width: 35rem) {
+  .diag-roles .segmented-control { flex-direction: column; position: relative; padding: 2px; }
+  .diag-roles .segmented-control > .segmented-thumb { display: none; }
+  .diag-roles .segmented-control:not(:focus-within) > .segmented-item:not([aria-checked="true"]) { display: none; }
+  .diag-roles .segmented-control:not(:focus-within) > .segmented-item[aria-checked="true"]::after { content: " ▾"; }
+  .diag-roles .segmented-control:focus-within { position: absolute; z-index: 5; background: var(--c-surface); }
+}
+.diag-pick-place { display: flex; align-items: baseline; gap: var(--s-2); min-width: 0; }
+.diag-pick-place > .diag-place { flex: none; }
+.diag-pick-dir { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; color: var(--c-text-2); font-size: 0.74rem; }
+.fix-bar-title { white-space: normal; overflow-wrap: anywhere; line-height: 1.15; }

@@ -114,12 +114,26 @@ export class IndexPanel {
     const { errors, warnings, notes } = status.totals;
     const total = (errors ?? 0) + (warnings ?? 0) + (notes ?? 0);
     const coverage = describeCoverage(status);
-    this.count.textContent = (errors ?? 0) > 0 ? ` · ${errors}`
-      : (warnings ?? 0) > 0 ? ` · ${warnings} · требуют внимания` : total ? ` · ${total}` : " · чисто";
+    const mark = (level: string, sign: string, value: number, word: string): HTMLElement => {
+      const node = this.count.ownerDocument.createElement("span");
+      node.className = "index-mark";
+      node.dataset.level = level;
+      node.textContent = `${sign} ${value.toLocaleString("ru")}`;
+      node.title = word;
+      return node;
+    };
+    const marks: HTMLElement[] = [];
+    if (errors) marks.push(mark("error", "⨯", errors, `Ошибок: ${errors}`));
+    if (warnings) marks.push(mark("warning", "⚠", warnings, `Предупреждений: ${warnings}`));
+    if (!marks.length) marks.push(mark("clean", "✓", total, total ? `Заметок: ${total}` : "Замечаний нет"));
+    this.count.replaceChildren(...marks);
     this.count.dataset.level = (errors ?? 0) > 0 ? "error" : (warnings ?? 0) > 0 ? "warning" : "clean";
-    this.count.title = (errors ?? 0) > 0 ? `Ошибок: ${errors}` : (warnings ?? 0) > 0 ? "Требуют внимания" : "";
+    this.count.title = [errors ? `ошибок ${errors}` : "", warnings ? `предупреждений ${warnings}` : "",
+      !errors && warnings ? "требуют внимания" : ""].filter(Boolean).join(", ");
     const broken = status.failed_checks > 0;
-    this.health.textContent = broken ? ` · Сбой анализатора: ${status.failed_checks}` : ` · ${coverage}`;
+    // Only a short mark here; the words are in the status line of Diagnostics.
+    this.health.textContent = broken ? " !" : status.freshness.health === "partial" ? " ◐" : "";
+    this.health.title = broken ? `Сбой анализатора: ${status.failed_checks}` : coverage;
     this.health.dataset.state = broken ? "failed" : status.freshness.health;
     this.tabs[1].dataset.health = status.freshness.health;
     this.tabs[1].title = `Диагностика: ${total}. ${this.count.title} ${coverage}`.trim();

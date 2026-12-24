@@ -49,6 +49,8 @@ class FixStartParams(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_f
     title: str = ""
     expected: int = 0
     """How many findings the preview showed; another count refuses the start."""
+    expected_version: str = ""
+    """The preview's ``version``: the same count with other findings refuses the start too."""
 
 
 class FixRefParams(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):

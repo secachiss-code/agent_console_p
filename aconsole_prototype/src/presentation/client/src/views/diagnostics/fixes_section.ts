@@ -35,7 +35,7 @@ export class FixesSection {
     this.session = new FixSessionView(doc, client, () => {
       this.browsing = true;
       store.openBatch(null);
-    }, say);
+    }, say, (batch) => store.origin?.batch === batch ? () => { store.backToOrigin(); } : null);
     this.element.append(this.note, this.list, this.session.element);
   }
 

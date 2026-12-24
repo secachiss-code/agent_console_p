@@ -3,6 +3,7 @@ import type { FixTokens } from "../../contracts/fix_batch";
 import { messageOf } from "../../store/project_state_follower";
 import type { WsClient } from "../../transport/ws_client";
 import { segmented } from "../../ui/glass";
+import { markSegment } from "./problems_view";
 import { button, el } from "./dom";
 import { FixConsole } from "./fix_console";
 import { FINAL, ITEM_STATES, number, seconds, STAGE_ORDER } from "./fix_words";
@@ -25,6 +26,8 @@ export class FixTaskView {
   private item: FixItem | null = null;
   private diffFor = "";
   private headFor = "";
+  private shownId = "";
+  private readonly tabs: HTMLElement;
 
   constructor(
     doc: Document, private readonly client: WsClient,
@@ -43,7 +46,7 @@ export class FixTaskView {
       changes: el(doc, "div", "fix-changes"), check: el(doc, "div", "fix-check"),
       tokens: el(doc, "div", "fix-tokens"),
     };
-    const tabs = segmented<Tab>(doc, "Сведения о задаче", [["activity", "Активность"],
+    const tabs = this.tabs = segmented<Tab>(doc, "Сведения о задаче", [["activity", "Активность"],
       ["console", "Консоль CLI"], ["changes", "Изменения"], ["check", "Проверка"], ["tokens", "Токены"]],
     this.tab, (tab) => { this.tab = tab; this.render(); });
     const body = el(doc, "div", "fix-task-body");
@@ -55,6 +58,13 @@ export class FixTaskView {
     this.item = item;
     this.element.hidden = item === null;
     if (item === null) return;
+    if (item.fix_id !== this.shownId) {
+      // A new task opens where it matters: the change of a decision, the log of work going on.
+      this.shownId = item.fix_id;
+      if (item.state === "review") this.tab = "changes";
+      else if (item.state === "running") this.tab = "activity";
+      markSegment(this.tabs, this.tab);
+    }
     this.drawHead(item);
     this.drawStages(item);
     this.drawCheck(item);

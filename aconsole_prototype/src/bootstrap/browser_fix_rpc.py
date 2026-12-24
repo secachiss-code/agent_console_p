@@ -8,7 +8,7 @@ import msgspec
 
 from application.use_cases.read_app_snapshot import Principal
 from bootstrap.browser_errors import invalid as _invalid
-from bootstrap.browser_fix_choice import chosen_targets, preview
+from bootstrap.browser_fix_choice import chosen_targets, preview, targets_version
 from bootstrap.browser_projects import BrowserProjects
 from bootstrap.browser_sessions import require_session
 from bootstrap.finding_fixes import FindingFixes
@@ -65,9 +65,10 @@ class FixRpc:
             targets = await chosen_targets(analysis, raw.session_id, raw.choice, raw.limit)
         if not targets:
             raise _invalid("No findings to fix.")
-        if raw.expected and raw.expected != len(targets):
-            raise _invalid(f"Список изменился: сейчас {len(targets)}, а не {raw.expected}. "
-                           + "Посмотрите предварительный объём ещё раз.")
+        if raw.expected and raw.expected != len(targets) or raw.expected_version \
+                and raw.expected_version != targets_version(targets):
+            raise _invalid(f"Состав выбора изменился (сейчас {len(targets)}). "
+                           + "Посмотрите обновлённый предпросмотр и запустите ещё раз.")
         batch_id, added, duplicates = fixes.add(
             targets, raw.method, raw.profile_id, raw.model, apply=raw.apply,
             request_id=raw.request_id, title=raw.title, session_id=raw.session_id or "",

@@ -85,7 +85,7 @@ export class ProblemsView {
     more.append(this.severity.parentElement ?? this.severity, this.checkPick.parentElement ?? this.checkPick,
       this.path, since);
     this.bulk = button(doc, "Исправить…", () => {
-      this.fixGroup({}, this.total, store.active().length ? "Замечания фильтра" : "Все замечания");
+      this.fixGroup({}, this.total, store.active().length || store.filters.role ? "Все замечания фильтра" : "Все замечания");
     }, "diag-bulk");
     tools.append(this.modeHost, this.search, more, this.bulk);
     this.chips = el(doc, "div", "diag-chips");
@@ -124,7 +124,8 @@ export class ProblemsView {
 
   setTotal(total: number): void {
     this.total = total;
-    this.bulk.textContent = total ? `Исправить ${total.toLocaleString("ru")}…` : "Исправить…";
+    this.bulk.textContent = total ? `Исправить по фильтру · ${total.toLocaleString("ru")}…` : "Исправить по фильтру…";
+    this.bulk.title = "Все замечания текущих фильтров, а не только выбранная группа";
     this.bulk.disabled = total === 0;
   }
 

@@ -13,7 +13,7 @@ import { AnalyzersView } from "./diagnostics/analyzers_view";
 import { button, el } from "./diagnostics/dom";
 import { FixDialog } from "./diagnostics/fix_dialog";
 import { FixesSection } from "./diagnostics/fixes_section";
-import { findings } from "./diagnostics/labels";
+import { findings, plural } from "./diagnostics/labels";
 import { markSegment, ProblemsView } from "./diagnostics/problems_view";
 
 /** Open Settings → Extensions, at one card; ``back`` runs when Settings close. */
@@ -174,7 +174,6 @@ export class DiagnosticsView {
    */
   private paintSummary(status: ProjectStatus, online: boolean): void {
     const doc = this.doc;
-    const { errors = 0, warnings = 0, notes = 0 } = status.totals;
     const appeared = status.session?.appeared ?? 0;
     const health = status.freshness.health;
     const fresh = !online ? `Нет связи · состояние на ${clock(status.freshness.observed_at_ms)}`
@@ -192,6 +191,13 @@ export class DiagnosticsView {
       node.dataset.level = level;
       flags.push(node);
     };
+    const { errors = 0, warnings = 0 } = status.totals;
+    const severity = this.store.filters.severity;
+    const level = (value: string): void => { this.store.setFilters({ severity: severity === value ? "" : value }); };
+    if (errors) flag(`⨯ ${plural(errors, "ошибка", "ошибки", "ошибок")}`, "error", () => { level("error"); });
+    if (warnings) {
+      flag(`⚠ ${plural(warnings, "предупреждение", "предупреждения", "предупреждений")}`, "warning", () => { level("warning"); });
+    }
     if (status.failed_checks) flag(`Сбой анализатора: ${status.failed_checks}`, "failure", () => { this.show("failed"); });
     if (status.coverage.syntax_errors) {
       flag(`С ошибками синтаксиса: ${status.coverage.syntax_errors}`, "warning", () => { this.show("runs"); });
@@ -200,7 +206,6 @@ export class DiagnosticsView {
       flag(`Новые в сессии: ${appeared}`, "new", () => { this.store.setFilters({ severity: "", since_start: true }); });
     }
     this.summary.replaceChildren(line, ...flags);
-    this.problems.setTotal(errors + warnings + notes);
   }
 
   private async loadProblems(): Promise<void> {
@@ -239,6 +244,10 @@ export class DiagnosticsView {
     const added = queue.added ?? 0;
     this.message.textContent = added ? `Поставлено в очередь: ${added}` +
       (queue.duplicates ? `, уже были в очереди: ${queue.duplicates}` : "") : "Все выбранные замечания уже в очереди.";
+    if (queue.batch_id) {
+      const store = this.store;
+      store.origin = { batch: queue.batch_id, filters: store.filters, mode: store.mode, groupBy: store.groupBy };
+    }
     this.store.openBatch(queue.batch_id ?? null);
   }
 

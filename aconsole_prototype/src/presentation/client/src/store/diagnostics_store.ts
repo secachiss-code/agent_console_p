@@ -28,12 +28,15 @@ export const NO_FILTERS: DiagnosticsFilters = {
  */
 export class DiagnosticsStore {
   section: DiagnosticsSection = "problems";
-  mode: ProblemsMode = "chart";
+  mode: ProblemsMode = savedMode();
   groupBy: GroupBy = "rule";
   filters: DiagnosticsFilters = NO_FILTERS;
   selected: FindingItem | null = null;
   batch: string | null = null;
   runsFailed = false;
+  /** Where a batch was started from, to go back to it from the batch. */
+  origin: { readonly batch: string; readonly filters: DiagnosticsFilters; readonly mode: ProblemsMode;
+    readonly groupBy: GroupBy } | null = null;
   private readonly listeners = new Set<(what: string) => void>();
 
   subscribe(listener: (what: string) => void): () => void {
@@ -50,6 +53,9 @@ export class DiagnosticsStore {
   setMode(mode: ProblemsMode): void {
     if (mode === this.mode) return;
     this.mode = mode;
+    try {
+      globalThis.localStorage?.setItem(MODE_KEY, mode);
+    } catch { /* A private window keeps no choice. */ }
     this.emit("mode");
   }
 
@@ -111,6 +117,18 @@ export class DiagnosticsStore {
     return found;
   }
 
+  /** Back to the choice a batch was started from: its filters, view and grouping. */
+  backToOrigin(): void {
+    const origin = this.origin;
+    if (origin === null) return;
+    this.filters = origin.filters;
+    this.mode = origin.mode;
+    this.groupBy = origin.groupBy;
+    this.selected = null;
+    this.section = "problems";
+    this.emit("filters");
+  }
+
   private emit(what: string): void {
     for (const listener of [...this.listeners]) listener(what);
   }
@@ -119,3 +137,15 @@ export class DiagnosticsStore {
 export const SEVERITY_WORDS: Readonly<Record<string, string>> = {
   error: "Ошибки", warning: "Предупреждения", info: "Заметки",
 };
+
+const MODE_KEY = "aconsole.diagnostics.mode";
+
+/** The view of «Проблемы» a person used last; the chart on the first visit. */
+function savedMode(): ProblemsMode {
+  try {
+    const saved = globalThis.localStorage?.getItem(MODE_KEY);
+    return saved === "list" || saved === "visual" ? saved : "chart";
+  } catch {
+    return "chart";
+  }
+}

@@ -60,8 +60,13 @@ async def preview(
     checks = {(target.extension_id, target.check_id) for target in targets}
     auto = any(check is not None and check.spec.fixes
                for check in (analysis.queue.checks.get(key) for key in checks))
-    version = digest(*(f"{target.path}:{target.line}:{target.rule}:{target.message}"
-                       for target in targets))[:16]
+    version = targets_version(targets)
     return FixPreview(total=total, queueable=len(targets) - duplicates, duplicates=duplicates,
                       limit=limit, over_limit=total > limit, auto=auto, version=version,
                       choice=raw.choice)
+
+
+def targets_version(targets: tuple[dto.FixTarget, ...]) -> str:
+    """Names the make-up of a choice: the start compares it with the preview's."""
+    return digest(*(f"{target.path}:{target.line}:{target.rule}:{target.message}"
+                    for target in targets))[:16]

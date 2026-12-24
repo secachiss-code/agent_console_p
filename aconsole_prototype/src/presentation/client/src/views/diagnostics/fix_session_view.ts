@@ -39,7 +39,8 @@ export class FixSessionView {
   private readonly drawn = new Map<string, string>();
 
   constructor(doc: Document, private readonly client: WsClient, private readonly back: () => void,
-    private readonly say: (text: string) => void) {
+    private readonly say: (text: string) => void,
+    private readonly origin: (batch: string) => (() => void) | null = () => null) {
     this.doc = doc;
     this.element = el(doc, "section", "fix-session");
     this.element.setAttribute("aria-label", "Сессия исправления");
@@ -110,7 +111,9 @@ export class FixSessionView {
     const now = view.current ?? this.running[0];
     const doing = now ? `${now.stage === "verify" || now.stage === "confirm" ? "Проверяем" : "Исправляем"} ` +
       `${now.target.path} · ${now.target.extension_id} ${now.target.rule}` : BATCH_STATES[view.state] ?? view.state;
-    if (this.changed("head", [batch, view.state, doing])) this.head.replaceChildren(button(doc, "‹ Все исправления", this.back, "diag-back"),
+    const toOrigin = this.origin(batch.batch_id);
+    if (this.changed("head", [batch, view.state, doing, toOrigin !== null])) this.head.replaceChildren(
+      this.nav(toOrigin), 
       el(doc, "h3", "", doing), el(doc, "p", "fix-batch-name", batch.title || "Исправления"),
       el(doc, "p", "diag-muted", [BATCH_STATES[view.state] ?? view.state,
         METHOD_WORDS[batch.method] ?? batch.method,
@@ -145,6 +148,28 @@ export class FixSessionView {
     }
   }
 
+  private nav(toOrigin: (() => void) | null): HTMLElement {
+    const doc = this.doc;
+    const row = el(doc, "div", "fix-nav");
+    row.append(button(doc, "‹ Все исправления", this.back, "diag-back"));
+    if (toOrigin) row.append(button(doc, "‹ К исходной выборке", toOrigin, "diag-back"));
+    return row;
+  }
+
+  /** The next task waiting for a decision after the chosen one; the list switches to them if needed. */
+  private nextDecision(): void {
+    const waiting = this.items.filter((item) => item.state === "review");
+    if (this.segment !== "review" || !waiting.length) {
+      this.segment = "review";
+      this.chosen = "";
+      void this.refresh();
+      return;
+    }
+    const at = waiting.findIndex((item) => item.fix_id === this.chosen);
+    this.chosen = (waiting[(at + 1) % waiting.length] ?? waiting[0])!.fix_id;
+    if (this.view) this.draw(this.view);
+  }
+
   /** True once per new value of ``what``: a part is drawn again only when it changed. */
   private changed(part: string, what: unknown): boolean {
     const key = JSON.stringify(what);
@@ -156,8 +181,9 @@ export class FixSessionView {
   private drawControls(view: FixBatchView): void {
     const doc = this.doc;
     const c = view.counts;
-    if (!this.changed("controls", [view.state, c.failed, c.cancelled, c.conflict])) return;
+    if (!this.changed("controls", [view.state, c.failed, c.cancelled, c.conflict, c.review])) return;
     const buttons: HTMLElement[] = [];
+    if (c.review) buttons.push(button(doc, `Следующее решение · ${c.review} →`, () => { this.nextDecision(); }, "diag-primary"));
     const control = (label: string, action: string): HTMLButtonElement => button(doc, label, () => {
       void this.client.request("fix.control", { action, batch_id: this.batchId }).then(
         () => this.refresh(), (error: unknown) => { this.say(messageOf(error)); });

@@ -24,7 +24,7 @@ def test_browser_test_commands_are_declared_in_the_manifest() -> None:
     manifest = msgspec.json.decode((_CLIENT / "package.json").read_bytes(), type=_Manifest)
     assert manifest.name == "aconsole-presentation"
     assert manifest.private is True
-    assert manifest.version == __version__ == "0.2.38"
+    assert manifest.version == __version__ == "0.2.39"
     codex = _SRC / "infrastructure" / "agents" / "codex_account_limits.py"
     assert f'"version": "{__version__}"' in codex.read_text(encoding="utf-8")
     assert manifest.type == "module"

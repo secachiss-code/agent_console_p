@@ -32,7 +32,7 @@ export class ProblemsVisual {
     this.element = el(doc, "div", "diag-visual");
     this.charts = el(doc, "div", "diag-charts");
     this.treemap = new TreemapView(doc, client, sessionId, store);
-    this.element.append(this.charts, this.treemap.element);
+    this.element.append(this.treemap.element, this.charts);
   }
 
   setChecks(checks: readonly CheckStatus[]): void {

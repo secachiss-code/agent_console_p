@@ -242,7 +242,7 @@ export class FixDialog {
         profile_id: method === "auto" ? "" : profile, model: method === "auto" ? "" : model, apply,
         limit: Math.max(1, Math.min(preview.limit, preview.queueable + preview.duplicates)),
         request_id: requestId, title: "",
-        expected: preview.queueable + preview.duplicates,
+        expected: preview.queueable + preview.duplicates, expected_version: preview.version,
       }) as FixQueue;
       this.remember(method, profile, model, apply);
       this.dialog.close();

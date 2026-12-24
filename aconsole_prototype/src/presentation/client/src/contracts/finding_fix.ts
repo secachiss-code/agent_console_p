@@ -33,6 +33,7 @@ export interface FixStartParams {
   readonly request_id?: string;
   readonly title?: string;
   readonly expected?: number;
+  readonly expected_version?: string;
 }
 
 export interface FixRefParams {
