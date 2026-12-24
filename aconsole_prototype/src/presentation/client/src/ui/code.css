@@ -139,3 +139,13 @@
 .code-git-graph { flex: none; font: 0.78rem/1.2 var(--mono); color: var(--c-accent); white-space: pre; }
 .code-git-tag { flex: none; padding: 0 var(--s-1); border-radius: var(--r-pill); background: color-mix(in srgb, var(--c-ok) 16%, transparent); color: var(--c-ok); font-size: 0.7rem; }
 .code-overview[data-detail="open"] .code-overview-body { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); }
+
+/* Tables under the map: the exact numbers. */
+.code-tables { display: grid; grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr)); gap: var(--s-3); align-items: start; }
+.code-table-card { min-width: 0; display: grid; gap: var(--s-2); padding: var(--s-3); border: 1px solid var(--c-glass-border); border-radius: var(--r-card); background: color-mix(in srgb, var(--c-surface) 55%, transparent); }
+.code-table { width: 100%; border-collapse: collapse; font-size: 0.8rem; table-layout: auto; }
+.code-table th, .code-table td { padding: var(--s-1) var(--s-2); border-bottom: 1px solid var(--line, var(--c-glass-border)); text-align: left; }
+.code-table th { color: var(--c-text-2); font-weight: 600; }
+.code-table .diag-num { text-align: right; font-variant-numeric: tabular-nums; }
+.code-table-name { max-width: 0; width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.code-table-name .diag-link { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

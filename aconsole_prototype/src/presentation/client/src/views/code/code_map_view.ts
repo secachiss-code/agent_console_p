@@ -6,7 +6,7 @@ import { button, el } from "../diagnostics/dom";
 import { squarify } from "../diagnostics/treemap_layout";
 import { band, CodeFileCard } from "./code_file_card";
 import {
-  type CodeMap, type MapFile, languageColor, number, readCode, type RoleFilter, ROLE_TITLES,
+  type CodeMap, type MapFile, languageColor, number, readCode, type RoleFilter, ROLE_TITLES, shortTime,
 } from "./code_types";
 
 const WIDTH = 1000;
@@ -27,6 +27,7 @@ export class CodeMapView {
   private readonly map: HTMLElement;
   private readonly side: HTMLElement;
   private readonly complex: HTMLElement;
+  private readonly tables: HTMLElement;
   private readonly card: CodeFileCard;
   private readonly find: HTMLInputElement;
   private role: RoleFilter = "source";
@@ -65,7 +66,10 @@ export class CodeMapView {
     this.card.element.hidden = true;
     this.side.append(this.complex, this.card.element);
     body.append(mapCard, this.side);
-    this.element.append(tools, body);
+    this.tables = el(doc, "div", "code-tables");
+    this.map.append(el(doc, "p", "diag-loading", "Загрузка карты…"));
+    this.complex.append(el(doc, "h3", "", "Самые сложные функции"), el(doc, "p", "diag-loading", "Загрузка…"));
+    this.element.append(tools, body, this.tables);
   }
 
   /** Background refreshes keep the filter, the chosen file and the scroll. */
@@ -109,6 +113,7 @@ export class CodeMapView {
     this.drawLegend(data);
     this.drawMap();
     this.drawComplex(data);
+    this.drawTables(data);
   }
 
   private drawLegend(data: CodeMap): void {
@@ -171,6 +176,72 @@ export class CodeMapView {
       tile.append(el(doc, "span", "code-tile-name", name), el(doc, "span", "code-tile-lines", `${number(file.lines)} строк`));
     }
     return tile;
+  }
+
+  /** Exact numbers beside the map: languages, roles, symbols, recent changes, largest files. */
+  private drawTables(data: CodeMap): void {
+    const doc = this.doc;
+    const total = data.total.lines || 1;
+    const table = (title: string, head: readonly string[], rows: readonly (readonly (string | number)[])[],
+      open?: (index: number) => void): HTMLElement => {
+      const box = el(doc, "section", "code-table-card");
+      box.append(el(doc, "h3", "", title));
+      if (!rows.length) {
+        box.append(el(doc, "p", "diag-muted", "Нет данных."));
+        return box;
+      }
+      const grid = el(doc, "table", "code-table");
+      const tr = el(doc, "tr");
+      for (const name of head) tr.append(el(doc, "th", "", name));
+      grid.append(el(doc, "thead"));
+      grid.tHead?.append(tr);
+      const tbody = el(doc, "tbody");
+      rows.forEach((row, index) => {
+        const line = el(doc, "tr");
+        row.forEach((cell, at) => {
+          const td = el(doc, "td", typeof cell === "number" ? "diag-num" : at === 0 ? "code-table-name" : "",
+            typeof cell === "number" ? number(cell) : cell);
+          if (at === 0 && open) {
+            const text = String(cell);
+            const link = button(doc, text.split("/").slice(-2).join("/"), () => { open(index); }, "diag-link");
+            link.title = text;
+            td.replaceChildren(link);
+          }
+          line.append(td);
+        });
+        tbody.append(line);
+      });
+      grid.append(tbody);
+      box.append(grid);
+      return box;
+    };
+    const languages = data.languages.map((share) => [share.language || "другое", share.files, share.lines,
+      `${Math.round((share.lines / total) * 100)}%`] as const);
+    const roleTotal = data.roles.reduce((sum, share) => sum + share.lines, 0) || 1;
+    const roles = data.roles.map((share) => [ROLE_TITLES[share.role ?? ""] ?? share.role ?? "", share.files,
+      share.lines, `${Math.round((share.lines / roleTotal) * 100)}%`] as const);
+    const words: Record<string, string> = { function: "функции", async_function: "асинхронные функции",
+      class: "классы", method: "методы", interface: "интерфейсы", type: "типы", struct: "структуры",
+      enum: "перечисления" };
+    const symbols = (data.symbols ?? []).map((row) => [words[row.kind] ?? row.kind, row.count] as const);
+    const recent = data.recent ?? [];
+    const changes: Record<string, string> = { added: "новый", modified: "изменён", removed: "удалён" };
+    const largest = data.files.slice(0, 10);
+    this.tables.replaceChildren(
+      table("Языки", ["Язык", "Файлов", "Строк", "Доля"], languages, (index) => {
+        this.language = data.languages[index]?.language ?? "";
+        this.drawLegend(data);
+        this.drawMap();
+      }),
+      table("Назначение файлов (весь проект)", ["Назначение", "Файлов", "Строк", "Доля"], roles),
+      table("Символы", ["Вид", "Количество"], symbols),
+      table("Последние изменения", ["Файл", "Изменение", "Обнаружено"],
+        recent.map((row) => [row.path, changes[row.change] ?? row.change, shortTime(row.detected_at_ms)]),
+        (index) => { const row = recent[index]; if (row && row.change !== "removed") this.openFile(row.path); }),
+      table("Самые большие файлы", ["Файл", "Строк", "Язык"],
+        largest.map((file) => [file.path, file.lines, file.language || "—"]),
+        (index) => { const file = largest[index]; if (file) this.openFile(file.path); }),
+    );
   }
 
   private markChosen(path: string): void {

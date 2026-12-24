@@ -23,6 +23,8 @@ export interface CodeMap {
   readonly roles: readonly Share[];
   readonly coverage: readonly { readonly metrics: string; readonly files: number }[];
   readonly complex: readonly ComplexFunction[];
+  readonly symbols?: readonly { readonly kind: string; readonly count: number }[];
+  readonly recent?: readonly { readonly path: string; readonly change: string; readonly detected_at_ms: number }[];
 }
 export interface FunctionDetail {
   readonly qualname: string; readonly name: string; readonly line_start: number;

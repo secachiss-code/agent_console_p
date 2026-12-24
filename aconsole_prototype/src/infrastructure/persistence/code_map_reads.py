@@ -33,6 +33,13 @@ def code_map(connection: sqlite3.Connection, role: str) -> dict[str, object]:
         "coverage": _rows(connection, f"""SELECT metrics, COUNT(*) AS files
             FROM code_file_facts {where} GROUP BY metrics""", args),
         "complex": top_functions(connection, role),
+        "symbols": _rows(connection, f"""SELECT kind, COUNT(*) AS count FROM code_symbols
+            WHERE kind != 'import' AND file_path IN (SELECT path FROM code_file_facts {where})
+            GROUP BY kind ORDER BY count DESC""", args),
+        "recent": _rows(connection, f"""SELECT changes.path, changes.change, changes.detected_at_ms
+            FROM code_changes AS changes LEFT JOIN code_file_facts USING (path)
+            {where.replace("role", "COALESCE(code_file_facts.role, '')")}
+            ORDER BY changes.detected_at_ms DESC LIMIT 10""", args),
     }
 
 
