@@ -86,7 +86,9 @@ async def respond(
     content_type: str = "text/plain; charset=utf-8",
     cookie: str | None = None,
 ) -> None:
-    extra_headers = f"Cache-Control: no-store\r\nSet-Cookie: {cookie}\r\n" if cookie else ""
+    # The client is rebuilt in place: a browser must ask again instead of showing an old build.
+    extra_headers = f"Cache-Control: no-store\r\nSet-Cookie: {cookie}\r\n" if cookie \
+        else "Cache-Control: no-cache\r\n"
     head = (
         f"HTTP/1.1 {status.value} {status.phrase}\r\n"
         f"Content-Type: {content_type}\r\n"
