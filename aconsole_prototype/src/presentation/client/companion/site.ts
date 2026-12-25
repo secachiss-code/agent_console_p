@@ -71,6 +71,7 @@ class SiteTask {
     chrome.runtime.onMessage.addListener((raw, _sender, reply) => {
       const message = raw as ToSite;
       if (message.kind === "next") reply(this.next(message.found));
+      else if (message.kind === "note") this.card.say(message.text);
       else if (message.attempt === this.job.attempt && (this.state === "taken" || this.state === "refused")) {
         this.state = message.error === "" ? "saved" : "refused";
         this.draw(message.error);
@@ -252,6 +253,8 @@ class SiteTask {
       const link = document.createElement("a");
       link.href = URL.createObjectURL(file);
       link.download = file.name;
+      // Told first, or this download would come back as a file of the site.
+      await ask({ kind: "own", attempt: this.job.attempt, url: link.href });
       link.click();
       setTimeout(() => { URL.revokeObjectURL(link.href); }, 60_000);
     }

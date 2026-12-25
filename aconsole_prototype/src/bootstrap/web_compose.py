@@ -138,6 +138,9 @@ def _take_files(
         if item.role == "question":
             wanted += [file.file_id for file in files.attached(
                 connection, item.task_id, item.question_id, own=True)]
+        else:
+            wanted += [file.file_id for file in files.received(
+                connection, item.task_id, item.question_id)]
     chosen: list[str] = []
     for file in dict.fromkeys(wanted):
         size = files.size_of(connection, file)

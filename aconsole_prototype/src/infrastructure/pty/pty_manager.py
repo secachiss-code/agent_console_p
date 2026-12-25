@@ -57,7 +57,8 @@ class PtyManager:
         if entry.stopping is not None:
             raise RuntimeError("PTY is stopping")
         startup = entry.startup
-        assert startup is not None
+        if startup is None:
+            raise RuntimeError("PTY is unavailable")
         handle = await asyncio.shield(startup)
         if self._entries.get(session_id) is not entry or entry.stopping is not None:
             raise RuntimeError("PTY stopped during start")

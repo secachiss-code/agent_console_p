@@ -9,10 +9,11 @@ import { messageOf } from "../store/project_state_follower";
 import { currentDialog, webNeedsPerson, webProgress } from "../store/web_sessions";
 import type { JsonValue, WsClient } from "../transport/ws_client";
 import { renderSafeMarkdown } from "./concept_view";
-import type { WebCallView } from "../contracts/web_work";
+import type { WebCallView, WebSavedFile } from "../contracts/web_work";
 import { WebFileShelf } from "./web_file_shelf";
 import { WebKit } from "./web_kit";
 import { callList, estimated, fileChips, RESULTS, sentLine, withoutCalls } from "./web_message_parts";
+import { receivedFiles } from "./web_received_files";
 import type { WorkspaceKey } from "./shell_view";
 
 /** Decisions of a person about the head question, by its state. */
@@ -681,7 +682,7 @@ export class WebPanel {
     const own = this.task()?.provider_id ?? this.siteId();
     const asked = new Map(this.questions.map((item) => [item.question_id, item]));
     const key = [this.current, this.calls.length, ...this.questions.map((item) => `${sentLine(item.sent ?? {})}${item.answer_tokens ?? 0}`),
-      ...all.map((item) => `${item.message_id}:${item.text.length}`)].join();
+      ...all.map((item) => `${item.message_id}:${item.text.length}:${(item.files ?? []).length}`)].join();
     if (key === this.drawn) return;
     this.drawn = key;
     this.chat.hidden = all.length === 0;
@@ -716,13 +717,22 @@ export class WebPanel {
         tools.append(this.button("Сохранить как концепт", () => { void this.run(() => this.keep(item)); }));
       }
       if (about?.answer_tokens) tools.append(this.text("small", estimated(about.answer_tokens), "web-tokens"));
-      box.append(text, tools);
+      box.append(text);
+      if ((item.files ?? []).length > 0) {
+        box.append(receivedFiles(this.doc, item.files ?? [], (file, path) => this.saveFile(file, path)));
+      }
+      box.append(tools);
       return box;
     }));
     // Show the beginning of a new answer under its question.
     const last = this.chat.querySelector<HTMLElement>(".web-message[data-role='question']:nth-last-child(-n+2)")
       ?? this.chat.lastElementChild as HTMLElement | null;
     if (last) this.chat.scrollTop = last.offsetTop - this.chat.offsetTop;
+  }
+
+  private async saveFile(file: string, path: string): Promise<string> {
+    const saved = await this.client.request("web.saveFile", { file_id: file, path }) as WebSavedFile;
+    return `Сохранено в проект: ${saved.path}`;
   }
 
   /** Buttons for the head question; rebuilt only when it changes, so a click is never lost. */

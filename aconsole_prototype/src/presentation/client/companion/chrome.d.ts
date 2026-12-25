@@ -11,6 +11,13 @@ interface ChromeArea {
   set(items: Record<string, unknown>): Promise<void>;
   remove(key: string): Promise<void>;
 }
+interface ChromeDownload {
+  readonly id: number;
+  readonly url: string;
+  /** The absolute path; it may be empty until the download is complete. */
+  readonly filename: string;
+  readonly state: "in_progress" | "interrupted" | "complete";
+}
 declare const chrome: {
   readonly runtime: {
     readonly id?: string;
@@ -37,11 +44,18 @@ declare const chrome: {
   };
   readonly tabs: {
     create(options: { url: string; active: boolean; index?: number; windowId?: number }): Promise<{ id?: number }>;
-    query(filter: { url: string[] }): Promise<{ id?: number }[]>;
+    query(filter: { url?: string[]; active?: boolean; lastFocusedWindow?: boolean }): Promise<{ id?: number }[]>;
     get(tab: number): Promise<{ readonly active: boolean }>;
     update(tab: number, change: { active?: boolean; url?: string }): Promise<unknown>;
     sendMessage(tab: number, message: unknown, options?: { documentId?: string; frameId?: number }): Promise<unknown>;
     readonly onRemoved: { addListener(listener: (tab: number) => void): void };
+  };
+  readonly downloads: {
+    search(query: { id: number }): Promise<ChromeDownload[]>;
+    readonly onCreated: { addListener(listener: (item: ChromeDownload) => void): void };
+    readonly onChanged: {
+      addListener(listener: (change: { readonly id: number; readonly state?: { readonly current?: string } }) => void): void;
+    };
   };
   readonly scripting: { executeScript(options: { target: { tabId: number }; files: string[] }): Promise<unknown> };
 };

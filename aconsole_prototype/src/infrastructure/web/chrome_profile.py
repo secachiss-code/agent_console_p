@@ -11,7 +11,6 @@ from __future__ import annotations
 import asyncio
 import os
 import shutil
-import subprocess
 from collections.abc import Mapping
 from pathlib import Path
 from typing import final
@@ -30,7 +29,7 @@ class ChromeProfile:
         self._env: Mapping[str, str] = os.environ if environment is None else environment
         data = self._env.get("XDG_DATA_HOME") or Path.home() / ".local" / "share"
         self.folder: Path = Path(data) / "aconsole" / "browser"
-        self._started: list[subprocess.Popen[bytes]] = []
+        self._started: list[asyncio.subprocess.Process] = []
 
     def obstacle(self) -> str:
         if self._executable() is None:
@@ -43,26 +42,27 @@ class ChromeProfile:
     async def open(self, url: str) -> None:
         if problem := self.obstacle():
             raise _failed(problem)
-        await asyncio.to_thread(self._start, url)
+        await self._start(url)
 
-    def _start(self, url: str) -> None:
+    async def _start(self, url: str) -> None:
         executable = self._executable()
         if executable is None:
             raise _failed(self.obstacle())
         self.folder.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.folder.chmod(0o700)
         try:
-            child = subprocess.Popen(
-                (executable, f"--user-data-dir={self.folder}", "--no-first-run",
-                 "--no-default-browser-check", url),
-                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            child = await asyncio.create_subprocess_exec(
+                executable, f"--user-data-dir={self.folder}", "--no-first-run",
+                "--no-default-browser-check", url,
+                stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.DEVNULL,
+                stderr=asyncio.subprocess.DEVNULL,
                 env=dict(self._env), cwd=self.folder, start_new_session=True)
         except OSError as error:
             raise _failed(f"Браузер не запустился: {error.strerror}") from error
-        self._started = [item for item in self._started if item.poll() is None]
+        self._started = [item for item in self._started if item.returncode is None]
         try:
-            code = child.wait(_EARLY_EXIT_S)
-        except subprocess.TimeoutExpired:
+            code = await asyncio.wait_for(child.wait(), _EARLY_EXIT_S)
+        except TimeoutError:
             self._started.append(child)
             return
         if code != 0:

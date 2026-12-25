@@ -53,6 +53,7 @@ def _with_files(
     connection: sqlite3.Connection, task_id: str, message: dto.WebMessageView,
 ) -> dto.WebMessageView:
     if message.role != "question":
-        return message
+        return structs.replace(message, files=files.received(
+            connection, task_id, message.question_id))
     return structs.replace(message, files=files.attached(
         connection, task_id, message.message_id, own=True))

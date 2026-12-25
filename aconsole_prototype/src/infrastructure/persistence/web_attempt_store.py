@@ -24,9 +24,11 @@ class Grant(NamedTuple):
 
 def queued_heads(connection: sqlite3.Connection) -> tuple[WebQuestion, ...]:
     """Heads of open dialogs that wait for a browser, the oldest first."""
-    found = rows(connection, f"""SELECT t.task_id FROM web_tasks t WHERE t.closed = 0
+    found = rows(connection, """SELECT t.task_id FROM web_tasks t WHERE t.closed = 0
         AND (SELECT q.state FROM web_questions q WHERE q.task_id = t.task_id
-             AND q.state NOT IN ('answered', 'cancelled') ORDER BY {questions.HEAD_ORDER}
+             AND q.state NOT IN ('answered', 'cancelled')
+             ORDER BY CASE WHEN q.state IN ('preparing', 'needs_user', 'submitting', 'sent',
+                 'uncertain') THEN 0 WHEN q.turn = 'tool_results' THEN 1 ELSE 2 END, q.seq
              LIMIT 1) = 'queued'
         ORDER BY t.updated_at_epoch_ms LIMIT 50""")
     heads = (questions.head(connection, str(row[0])) for row in found)

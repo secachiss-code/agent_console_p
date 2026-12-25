@@ -81,6 +81,24 @@ class WebFilePart(msgspec.Struct, frozen=True, kw_only=True):
     last: bool
 
 
+class WebReceiveParams(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):
+    """A file the browser has downloaded from the site of a question; ``path`` is on this disk."""
+    file_id: str
+    task_id: str
+    question_id: str
+    path: str
+
+
+class WebSaveFileParams(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):
+    """``path`` is relative to the project; an existing file is never replaced."""
+    file_id: str
+    path: str
+
+
+class WebSavedFile(msgspec.Struct, frozen=True, kw_only=True):
+    path: str
+
+
 class WebSkillParams(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):
     """A skill of the person, for every project; the same title replaces it."""
     title: str

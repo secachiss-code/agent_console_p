@@ -48,9 +48,14 @@ const GEMINI = `<!doctype html><main><div id="chips"></div><rich-textarea>
 /** Takes files only through its file field. */
 const CHATGPT = `<!doctype html><main><div id="chips"></div><input type="file" multiple style="display:none">
 <div id="prompt-textarea" contenteditable="true" role="textbox" style="min-height:40px;white-space:pre-wrap"></div>
-<button data-testid="send-button">Send</button><div id="log"></div></main><script>${TAKE}
+<button data-testid="send-button">Send</button><button id="get">Скачать</button><div id="log"></div></main><script>${TAKE}
   const field = document.querySelector("#prompt-textarea");
   document.querySelector("input").addEventListener("change", (event) => { take([...event.target.files]); });
+  document.querySelector("#get").addEventListener("click", () => {
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob([new Uint8Array([0, 255, 137, 7])], { type: "application/pdf" }));
+    link.download = "отчёт.pdf"; link.click();
+  });
   document.querySelector("button").addEventListener("click", () => {
     const query = document.createElement("div"); query.dataset.messageAuthorRole = "user"; query.style.whiteSpace = "pre-wrap";
     query.textContent = field.innerText; log.append(query); field.replaceChildren(); chips.replaceChildren();
@@ -143,6 +148,19 @@ test("a model gets the photo it asks for, and each site gets what it has not see
     await expect(chatgpt.locator("[data-message-author-role=user]")).toContainText("Что на фото?");
     await shot("work-other");
 
+    // A document made by the site: downloaded there, it is under the answer here.
+    await chatgpt.bringToFront();
+    await chatgpt.locator("#get").click();
+    await expect(chatgpt.getByRole("status")).toContainText("в сессии AConsole", { timeout: 15_000 });
+    await page.bringToFront();
+    const received = answers.nth(2).getByLabel("Файлы ответа");
+    await expect(received.locator("li")).toHaveCount(1);
+    await received.getByRole("button", { name: "Сохранить в проект" }).click();
+    await received.getByLabel("Путь в проекте").fill("docs/новый/отчёт.pdf");
+    await shot("work-received");
+    await received.getByRole("button", { name: "Сохранить", exact: true }).click();
+    await expect(received).toContainText("Сохранено в проект: docs/новый/отчёт.pdf");
+
     // Back on the first site: its own dialog, only what it has missed.
     await panel.getByLabel("Сайт", { exact: true }).selectOption("gemini");
     await expect(panel).toContainText("Gemini продолжит свой диалог");
@@ -153,7 +171,9 @@ test("a model gets the photo it asks for, and each site gets what it has not see
     await expect(missed).toContainText("Второй сайт:");
     await expect(missed).not.toContainText("Что на фото?");
     await expect(missed).not.toContainText("# Инструменты AConsole");
-    await expect(answers.nth(3)).toContainText("Получено моё.bin");
+    await expect(answers.nth(3)).toContainText(/Получено .*моё\.bin/);
+    // The other site's document goes along with its answer.
+    await expect(answers.nth(3)).toContainText(":4:399");
     await expect(panel.locator(".web-tokens").last()).toContainText("≈");
     await shot("work-back");
 

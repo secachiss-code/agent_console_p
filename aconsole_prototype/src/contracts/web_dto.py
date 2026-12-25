@@ -155,6 +155,7 @@ class WebMessageView(msgspec.Struct, frozen=True, kw_only=True):
     provider_id: str = ""
     """The site of a message from another dialog of the conversation."""
     files: tuple[WebFileView, ...] = ()
+    """Sent with a question, or made by the site with an answer."""
 
 
 class WebCompanion(msgspec.Struct, frozen=True, kw_only=True):

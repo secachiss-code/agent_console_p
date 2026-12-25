@@ -17,11 +17,11 @@ export class WebUsageView {
   private readonly root: HTMLElement;
   private revision = 0;
 
-  constructor(private readonly host: HTMLElement, private readonly client: WsClient, before: HTMLElement) {
+  constructor(private readonly host: HTMLElement, private readonly client: WsClient) {
     this.root = host.ownerDocument.createElement("section");
     this.root.className = "web-usage";
     this.root.hidden = true;
-    host.insertBefore(this.root, before);
+    host.append(this.root);
   }
 
   async load(scope: UsageScope, session: string, period: UsagePeriod): Promise<void> {
@@ -29,8 +29,8 @@ export class WebUsageView {
     const answer = await this.client.request("web.usage", {
       from_ms: midnight(period.from), to_ms: midnight(period.to), session_id: scope === "session" ? session : "",
     }).catch(() => null) as WebUsage | null;
-    if (revision !== this.revision || !Array.isArray(answer?.rows)) return;
-    this.draw(answer.rows, scope);
+    if (revision !== this.revision) return;
+    this.draw(Array.isArray(answer?.rows) ? answer.rows : [], scope);
   }
 
   private draw(rows: readonly WebUsageRow[], scope: UsageScope): void {
@@ -55,8 +55,14 @@ export class WebUsageView {
     const body = table.createTBody();
     for (const row of rows) {
       const line = body.insertRow();
-      line.insertCell().textContent = row.title;
-      for (const [, value] of COLUMNS) line.insertCell().textContent = value(row).toLocaleString("ru");
+      const site = line.insertCell();
+      site.dataset.label = "Сайт";
+      site.textContent = row.title;
+      for (const [name, value] of COLUMNS) {
+        const cell = line.insertCell();
+        cell.dataset.label = name;
+        cell.textContent = value(row).toLocaleString("ru");
+      }
     }
     const scroll = doc.createElement("div");
     scroll.className = "web-usage-table";

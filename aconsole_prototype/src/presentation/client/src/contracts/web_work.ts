@@ -64,6 +64,22 @@ export interface WebFilePart {
   readonly last: boolean;
 }
 
+export interface WebReceiveParams {
+  readonly file_id: string;
+  readonly task_id: string;
+  readonly question_id: string;
+  readonly path: string;
+}
+
+export interface WebSaveFileParams {
+  readonly file_id: string;
+  readonly path: string;
+}
+
+export interface WebSavedFile {
+  readonly path: string;
+}
+
 export interface WebSkillParams {
   readonly title: string;
   readonly description: string;

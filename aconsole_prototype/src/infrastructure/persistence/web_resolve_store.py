@@ -37,7 +37,7 @@ def resolve(connection: sqlite3.Connection, task_id: str, question_id: str, acti
 def close_dialog(connection: sqlite3.Connection, task_id: str, chosen: WebQuestion) -> str:
     """No more questions go to this conversation; those that wait stay visible as cancelled."""
     _ = run(connection, "UPDATE web_tasks SET closed = 1, updated_at_epoch_ms = ? "
-            + "WHERE task_id = ?", now_ms(), task_id)
+                      "WHERE task_id = ?", now_ms(), task_id)
     for question in questions.in_states(connection, ("approval", "queued", "preparing",
                                                      "needs_user", "submitting", "sent",
                                                      "uncertain")):

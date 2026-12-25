@@ -118,7 +118,8 @@ class Connection:
                     ),
                 )
             return
-        assert isinstance(decoded, RpcRequest)
+        if not isinstance(decoded, RpcRequest):
+            return
         if self.router.is_control(decoded.method):
             task = asyncio.create_task(self._answer(decoded))
             self._control.add(task)

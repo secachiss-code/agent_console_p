@@ -1,6 +1,6 @@
 import {
   PROTOCOL, pageMessage, siteMessage, type Answer, type Delivery, type DeliveryReply, type FilePart, type FromPage,
-  type FromSite, type Job, type JobState, type TabJob, type ToPage, type ToSite,
+  type Download, type FromSite, type Job, type JobState, type TabJob, type ToPage, type ToSite,
 } from "./messages";
 import { LIMITS_KEY, SHOWN_KEY, keptRows, merge, severity, tightest, type LimitRow } from "./limits";
 
@@ -116,6 +116,66 @@ async function handOver(job: Job, sender: ChromeSender): Promise<boolean> {
   });
 }
 
+/** Downloads that the companion started for a person; the worker lives long enough between the two. */
+const own = new Set<string>();
+
+/**
+ * A person downloads from the tab they look at. Only a tab with a question of AConsole counts:
+ * other tabs, of the same site too, are none of its business.
+ */
+async function downloading(item: ChromeDownload): Promise<void> {
+  if (own.delete(item.url)) return;
+  const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  const found = tab?.id === undefined ? null : await jobOf(tab.id);
+  if (tab?.id === undefined || found === null) return;
+  await chrome.storage.session.set({ [`download:${item.id}`]: { tab: tab.id, job: found.job } });
+  if (item.state === "complete") await downloaded(item.id);
+}
+
+async function downloaded(id: number): Promise<void> {
+  const key = `download:${id}`;
+  const from = (await chrome.storage.session.get(key))[key] as { readonly tab: number; readonly job: Job } | undefined;
+  const item = (await chrome.downloads.search({ id }))[0];
+  if (from === undefined || item === undefined) return;
+  await chrome.storage.session.remove(key);
+  const { job, tab } = from;
+  const download: Download = { id: crypto.randomUUID(), project: job.project, task: job.task,
+    question: job.question, path: item.filename, takenAt: Date.now() };
+  await chrome.storage.local.set({ [`file:${download.id}`]: download });
+  await chrome.storage.session.set({ [`filing:${download.id}`]: tab });
+  await say(tab, `Файл «${nameOf(download)}» скачан. Передам его в AConsole, когда она открыта.`);
+  await tell({ kind: "download", download });
+}
+
+/** The daemon has the file, or has refused it: then it is still in the downloads of the browser. */
+async function filed(id: string, error: string): Promise<void> {
+  const [key, place] = [`file:${id}`, `filing:${id}`];
+  const download = (await chrome.storage.local.get(key))[key] as Download | undefined;
+  const tab = (await chrome.storage.session.get(place))[place] as number | undefined;
+  await chrome.storage.local.remove(key);
+  await chrome.storage.session.remove(place);
+  if (download === undefined || tab === undefined) return;
+  await say(tab, error === "" ? `Файл «${nameOf(download)}» в сессии AConsole, под ответом.`
+    : `AConsole не взяла файл «${nameOf(download)}»: ${error}`);
+}
+
+const nameOf = (download: Download): string => download.path.split(/[\\/]/).at(-1) ?? "";
+
+async function say(tab: number, text: string): Promise<void> {
+  await chrome.tabs.sendMessage(tab, { kind: "note", text } satisfies ToSite).catch(() => undefined);
+}
+
+async function downloads(): Promise<Download[]> {
+  const kept: Download[] = [];
+  for (const [key, value] of Object.entries(await chrome.storage.local.get(null))) {
+    if (!key.startsWith("file:")) continue;
+    const download = value as Download;
+    if (Date.now() - download.takenAt > KEPT_MS) await chrome.storage.local.remove(key);
+    else kept.push(download);
+  }
+  return kept;
+}
+
 async function answers(): Promise<Answer[]> {
   const kept: Answer[] = [];
   for (const [key, value] of Object.entries(await chrome.storage.local.get(null))) {
@@ -143,6 +203,9 @@ async function fromPage(message: FromPage, sender: ChromeSender): Promise<unknow
     await chrome.tabs.sendMessage(page, { kind: "ready", version: manifest.version_name, protocol: PROTOCOL,
       instance: await instance() } satisfies ToPage);
     for (const answer of await answers()) await chrome.tabs.sendMessage(page, { kind: "answer", answer } satisfies ToPage);
+    for (const download of await downloads()) {
+      await chrome.tabs.sendMessage(page, { kind: "download", download } satisfies ToPage);
+    }
     for (const [, { job, state }] of await jobs()) {
       await chrome.tabs.sendMessage(page, { kind: "state", project: job.project, task: job.task,
         question: job.question, state, note: "" } satisfies ToPage);
@@ -161,6 +224,7 @@ async function fromPage(message: FromPage, sender: ChromeSender): Promise<unknow
     });
   }
   if (message.kind === "limits") return keepLimits(message.rows);
+  if (message.kind === "filed") return inOrder(() => filed(message.id, message.error));
   // A refused answer stays: it may be the only copy.
   if (message.error === "") await chrome.storage.local.remove(`answer:${message.id}`);
   for (const [tab, found] of await jobs()) {
@@ -201,6 +265,10 @@ async function fromSite(message: FromSite, tab: number, sender: ChromeSender): P
   const found = await jobOf(tab);
   if (found === null || found.job.attempt !== message.attempt || found.document !== (sender.documentId ?? found.document)) {
     return null;
+  }
+  if (message.kind === "own") {
+    own.add(message.url);
+    return true;
   }
   if (message.kind === "state") return mark(tab, message.attempt, { state: message.state, base: message.base }, message.note);
   if (message.kind === "deliver") {
@@ -271,6 +339,11 @@ chrome.runtime.onMessage.addListener((raw, sender, reply) => {
   }
   void work.then((value) => { reply(value ?? null); }, () => { reply(null); });
   return true;
+});
+
+chrome.downloads.onCreated.addListener((item) => { void inOrder(() => downloading(item)); });
+chrome.downloads.onChanged.addListener((change) => {
+  if (change.state?.current === "complete") void inOrder(() => downloaded(change.id));
 });
 
 chrome.tabs.onRemoved.addListener((tab) => {

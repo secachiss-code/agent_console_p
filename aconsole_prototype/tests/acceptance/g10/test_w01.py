@@ -31,7 +31,7 @@ from presentation.transport.ws_gateway import (
 _PROJECT_A = "prj_w01_a"
 _ORIGIN = "http://127.0.0.1"
 _FOREIGN_ORIGIN = "https://attacker.example"
-_TOKEN = "token-w01"
+_AUTH_VALUE = "token-w01"
 _REQUEST_ID = 41
 _SESSION_ID = "ses_w01"
 _PTY_ID = UUID("00112233-4455-6677-8899-aabbccddeeff")
@@ -83,7 +83,7 @@ class _FakeSocket:
         block_first_binary: bool = False,
     ) -> None:
         self.origin: str = origin
-        self.token: str = _TOKEN
+        self.token: str = _AUTH_VALUE
         self.sent: list[str | bytes] = []
         self.closed: bool = False
         self.blocked: asyncio.Event = asyncio.Event()

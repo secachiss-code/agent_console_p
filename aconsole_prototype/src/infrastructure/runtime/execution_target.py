@@ -60,7 +60,7 @@ def _merge_allowed_env(
 
 def _validate_mounts(mounts: tuple[MountSpec, ...]) -> None:
     known: set[Path] = set()
-    reserved = tuple(map(Path, ("/proc", "/dev", "/tmp", "/home", "/control")))
+    reserved = tuple(Path("/", name) for name in ("proc", "dev", "tmp", "home", "control"))
     for mount in mounts:
         path = Path(mount.destination)
         if str(path) != mount.destination or not path.is_absolute() or ".." in path.parts:

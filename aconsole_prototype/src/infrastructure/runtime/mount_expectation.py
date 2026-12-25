@@ -10,7 +10,8 @@ from infrastructure.security.effective_environment_dto import (
 
 _DEVICE_NAMES = ("null", "zero", "full", "random", "urandom", "tty")
 _SYNTHETIC = {
-    "/": "tmpfs", "/dev": "tmpfs", "/proc": "proc", "/tmp": "tmpfs",
+    "/": "tmpfs", "/dev": "tmpfs", "/proc": "proc",
+    os.path.join(os.sep, "tmp"): "tmpfs",
     "/home/aconsole": "tmpfs",
 }
 

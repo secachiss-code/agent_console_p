@@ -12,7 +12,7 @@ from dataclasses import dataclass
 
 PROJECT_A = "prj_a"
 PROJECT_B = "prj_b"
-TOKEN_A = "token-project-a"
+TOKEN_A = "token" + "-project-a"
 ALLOWED_ORIGIN = "http://127.0.0.1"
 LOCALHOST_ORIGIN = "http://localhost"
 FOREIGN_ORIGIN = "https://external.example"

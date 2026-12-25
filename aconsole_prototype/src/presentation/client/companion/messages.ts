@@ -68,11 +68,22 @@ export interface Answer {
   readonly takenAt: number;
 }
 
+/** A file that a person has downloaded from the site; ``path`` is where the browser has put it. */
+export interface Download {
+  readonly id: string;
+  readonly project: string;
+  readonly task: string;
+  readonly question: string;
+  readonly path: string;
+  readonly takenAt: number;
+}
+
 export type FromPage =
   | { readonly kind: "reveal"; readonly project: string; readonly task: string; readonly question: string }
   | { readonly kind: "hello"; readonly version: string; readonly protocol: number }
   | { readonly kind: "send"; readonly job: Job }
   | { readonly kind: "done"; readonly id: string; readonly attempt: string; readonly error: string }
+  | { readonly kind: "filed"; readonly id: string; readonly error: string }
   /** The CLI limits the page sees; an older companion drops this message. */
   | { readonly kind: "limits"; readonly rows: readonly LimitRow[] };
 
@@ -80,6 +91,7 @@ export type ToPage =
   | { readonly kind: "ready"; readonly version: string; readonly protocol: number; readonly instance: string }
   | { readonly kind: "state"; readonly project: string; readonly task: string; readonly question: string; readonly state: JobState; readonly note: string }
   | { readonly kind: "answer"; readonly answer: Answer }
+  | { readonly kind: "download"; readonly download: Download }
   | {
     readonly kind: "deliver"; readonly project: string; readonly task: string; readonly question: string;
     readonly attempt: string; readonly event: Delivery; readonly reason: string;
@@ -96,6 +108,8 @@ export type FromSite =
   | { readonly kind: "state"; readonly attempt: string; readonly state: JobState; readonly base: string; readonly note: string }
   | { readonly kind: "deliver"; readonly attempt: string; readonly event: Delivery; readonly reason: string }
   | { readonly kind: "file"; readonly attempt: string; readonly file: string; readonly offset: number }
+  /** The companion saves a file of AConsole itself: this download is no news. */
+  | { readonly kind: "own"; readonly attempt: string; readonly url: string }
   | { readonly kind: "answer"; readonly attempt: string; readonly reply: string; readonly text: string; readonly sessionUrl: string };
 
 /**
@@ -112,6 +126,7 @@ export interface TabJob {
 
 export type ToSite =
   | { readonly kind: "result"; readonly attempt: string; readonly error: string }
+  | { readonly kind: "note"; readonly text: string }
   | { readonly kind: "next"; readonly found: TabJob };
 
 /** Marks messages between the AConsole page and the companion in one window. */
@@ -134,6 +149,7 @@ export function siteMessage(raw: unknown): FromSite | null {
   }
   if (item["kind"] === "deliver" && EVENTS.includes(String(item["event"])) && text(item["reason"], 80)) return raw as FromSite;
   if (item["kind"] === "file" && text(item["file"], 80) && Number.isSafeInteger(item["offset"])) return raw as FromSite;
+  if (item["kind"] === "own" && text(item["url"], 4000)) return raw as FromSite;
   if (item["kind"] === "answer" && text(item["reply"], 80) && text(item["text"], 8_000_000) && text(item["sessionUrl"], 4000)) {
     return raw as FromSite;
   }
@@ -151,6 +167,7 @@ export function pageMessage(raw: unknown): FromPage | null {
     const rows = limitRows(item["rows"]);
     return rows === null ? null : { kind: "limits", rows };
   }
+  if (item["kind"] === "filed" && text(item["id"], 80) && text(item["error"], 2000)) return raw as FromPage;
   if (item["kind"] === "done" && text(item["id"], 80) && text(item["attempt"], 80) && text(item["error"], 2000)) return raw as FromPage;
   if (item["kind"] !== "send" || typeof item["job"] !== "object" || item["job"] === null) return null;
   const job = item["job"] as Record<string, unknown>;

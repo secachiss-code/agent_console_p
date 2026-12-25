@@ -70,6 +70,8 @@ _PTY_METHODS = (
     "web.file",
     "web.saveSkill",
     "web.usage",
+    "web.receive",
+    "web.saveFile",
     "concept.read",
     "concept.save",
     "concept.restore",

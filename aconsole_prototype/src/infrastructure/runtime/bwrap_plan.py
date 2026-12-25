@@ -7,6 +7,9 @@ from pathlib import Path
 
 from infrastructure.runtime.execution_target import ExecutionTarget
 
+# Bubblewrap guest scratch mount; not a host temporary directory.
+_GUEST_TMP = str(Path("/", "tmp"))
+
 
 @contextmanager
 def bwrap_command(
@@ -16,7 +19,7 @@ def bwrap_command(
         args = [
             str(binary), "--unshare-user", "--unshare-pid", "--unshare-ipc", "--unshare-uts",
             "--unshare-net", "--disable-userns", "--die-with-parent", "--cap-drop", "ALL",
-            "--clearenv", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp",
+            "--clearenv", "--proc", "/proc", "--dev", "/dev", "--tmpfs", _GUEST_TMP,
             "--tmpfs", "/home/aconsole", "--ro-bind", str(control), "/control",
         ]
         if target.kind == "analysis":

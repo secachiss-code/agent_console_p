@@ -8,6 +8,7 @@ the names. The type is checked on the open file, not on the path.
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import os
 import stat
@@ -17,6 +18,8 @@ from typing import final
 
 _FOLDER = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 _FILE = os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC
+
+_NEW = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
 
 
 @final
@@ -50,6 +53,29 @@ class ProjectRoot:
         """Read at most ``limit + 1`` bytes: a longer answer means a larger file."""
         with open(self.open(relative), "rb") as stream:
             return stream.read(limit + 1)
+
+    def create(self, relative: str, data: bytes) -> None:
+        """Write a new file, with the folders it needs; an existing one is an error."""
+        *folders, name = PurePosixPath(relative).parts
+        if relative.startswith("/") or ".." in (*folders, name):
+            raise OSError(errno.EINVAL, "The path leaves the project")
+        here = self._folder
+        try:
+            for folder in folders:
+                with contextlib.suppress(FileExistsError):
+                    os.mkdir(folder, dir_fd=here)
+                deeper = os.open(folder, _FOLDER, dir_fd=here)
+                self._leave(here)
+                here = deeper
+            made = os.open(name, _NEW, 0o644, dir_fd=here)
+            try:
+                with open(made, "wb") as stream:
+                    _ = stream.write(data)
+            except OSError:
+                os.unlink(name, dir_fd=here)
+                raise
+        finally:
+            self._leave(here)
 
     def _leave(self, folder: int) -> None:
         if folder != self._folder:

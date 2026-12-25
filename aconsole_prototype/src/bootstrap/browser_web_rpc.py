@@ -18,6 +18,7 @@ from bootstrap.web_delivery_coordinator import coordinator
 from bootstrap.web_dialog import configured, question
 from bootstrap.web_queue_rpc import Answered, WebQueueRpc
 from bootstrap.web_queue_rpc import task_of as _task
+from bootstrap.web_received_rpc import WebReceivedRpc
 from bootstrap.web_state import web_state
 from bootstrap.web_work import WebWork
 from bootstrap.web_work_rpc import WebWorkRpc
@@ -53,6 +54,7 @@ class WebRpc:
         self.work = WebWork(projects, self._catalog, skills)
         self.queue = WebQueueRpc(projects, settings, self._state, answered, self.work)
         self.files = WebWorkRpc(projects, self.work)
+        self.received = WebReceivedRpc(projects)
 
     def register(self, router: RpcRouter) -> None:
         router.register("web.list", None, self.list)
@@ -65,6 +67,7 @@ class WebRpc:
         router.register("web.configure", dto.WebConfigureParams, self.configure)
         self.queue.register(router)
         self.files.register(router)
+        self.received.register(router)
 
     async def list(self, principal: Principal, _raw: object) -> dto.WebState:
         resources = await self._open(principal)

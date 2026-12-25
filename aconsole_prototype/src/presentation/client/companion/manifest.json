@@ -6,7 +6,8 @@
   "version_name": "@BUILD@",
   "permissions": [
     "storage",
-    "scripting"
+    "scripting",
+    "downloads"
   ],
   "host_permissions": [
     "@ACONSOLE@/*",

@@ -59,7 +59,7 @@ def main() -> None:
             stream.flush()
             if stream.readline(4) != b"go\n":
                 raise SystemExit(125)
-    os.execve(argv[0], argv, env)
+    os.execve(argv[0], argv, env)  # noqa: S606 - direct exec without a shell by design
 
 
 if __name__ == "__main__":

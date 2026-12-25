@@ -249,8 +249,10 @@ def test_process_with_a_stuck_stage_and_thread_exits_in_its_window(tmp_path: Pat
     env = {**os.environ, "ACONSOLE_SHUTDOWN_TIMEOUT": "0.5",
            "PYTHONPATH": os.pathsep.join(sys.path)}
     started = time.monotonic()
-    done = subprocess.run([sys.executable, "-c", _PROCESS, str(tmp_path / "settings.db")],
-                          env=env, capture_output=True, text=True, timeout=20, check=False)
+    # Fixed interpreter and inline test script; arguments never pass through a shell.
+    done = subprocess.run(  # noqa: S603
+        [sys.executable, "-c", _PROCESS, str(tmp_path / "settings.db")],
+        env=env, capture_output=True, text=True, timeout=20, check=False)
     lasted = time.monotonic() - started
     assert done.returncode == EXIT_SHUTDOWN_TIMEOUT, done.stderr
     assert "still running after the shutdown deadline" in done.stderr

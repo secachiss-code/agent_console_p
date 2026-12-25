@@ -273,10 +273,11 @@ def _replace_locked(
     replacement: bytes,
 ) -> WriteOutcome:
     current = _read_snapshot(target)
+    if current is None:
+        return _conflict_outcome(target, expected, current, "missing")
     reason = _conflict_reason(current, expected)
     if reason is not None:
         return _conflict_outcome(target, expected, current, reason)
-    assert current is not None
 
     if current.content == replacement:
         return WriteOutcome(
@@ -292,10 +293,11 @@ def _replace_locked(
     temp = _write_temp_sibling(target, replacement, current.mode)
     try:
         latest = _read_snapshot(target)
+        if latest is None:
+            return _conflict_outcome(target, expected, latest, "missing")
         reason = _conflict_reason(latest, expected, initial=current)
         if reason is not None:
             return _conflict_outcome(target, expected, latest, reason)
-        assert latest is not None
 
         os.replace(temp, target)
         _fsync_directory(target.parent)

@@ -50,7 +50,7 @@ from presentation.transport.ws_gateway import WsGateway
 _PROJECTS = ("A", "B")
 _SESSION = "ses-b05"
 _ORIGIN = "http://127.0.0.1"
-_TOKEN = "token-b05"
+_HEADER_VALUE = "token-b05"
 _TIMEOUT = 5.0
 
 
@@ -401,7 +401,7 @@ async def _ws_connect(
         f"Sec-WebSocket-Key: {key}\r\n"
         "Sec-WebSocket-Version: 13\r\n"
         f"Origin: {_ORIGIN}\r\n"
-        f"X-Aconsole-Token: {_TOKEN}\r\n\r\n"
+        f"X-Aconsole-Token: {_HEADER_VALUE}\r\n\r\n"
     )
     writer.write(request.encode("ascii"))
     await writer.drain()
