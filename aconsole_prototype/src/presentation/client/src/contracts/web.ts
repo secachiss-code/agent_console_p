@@ -43,6 +43,7 @@ export interface WebAskParams {
   readonly mode_id?: string;
   readonly skill_id?: string;
   readonly continues?: string;
+  readonly session_id?: string;
   readonly request_id?: string;
 }
 
@@ -118,6 +119,7 @@ export interface WebTaskView {
   readonly waiting?: number;
   readonly auto_steps?: number;
   readonly continues?: string;
+  readonly session_id?: string;
 }
 
 export interface WebMessageView {

@@ -94,7 +94,7 @@ class SqliteSessionCreateUnitOfWork:
                 ),
             )
             if existing is not None:
-                return session_snapshot(existing)
+                return session_snapshot(existing, profile_id)
             session_id = decode_outcome(record).session_id
             worktree_path = Path(root_path) / _WORKTREE_DIR / session_id
             try:
@@ -113,7 +113,7 @@ class SqliteSessionCreateUnitOfWork:
                     request_id,
                 ),
             )
-            return session_snapshot(session)
+            return session_snapshot(session, profile_id)
 
     def _reserve(
         self,

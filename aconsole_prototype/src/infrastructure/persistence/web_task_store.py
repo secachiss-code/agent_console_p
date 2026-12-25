@@ -31,7 +31,7 @@ _SELECT = f"""SELECT json_object('task_id', t.task_id, 'provider_id', t.provider
     'closed', json(CASE t.closed WHEN 1 THEN 'true' ELSE 'false' END), 'run_owner', t.run_owner,
     'head_question', COALESCE(h.question_id, ''), 'head_state', COALESCE(h.state, ''),
     'head_reason', COALESCE(h.reason, ''), 'auto_steps', t.auto_steps,
-    'continues', t.continues,
+    'continues', t.continues, 'session_id', t.session_id,
     'waiting', (SELECT COUNT(*) FROM web_questions w WHERE w.task_id = t.task_id
         AND w.state NOT IN ('answered', 'cancelled')) - (h.question_id IS NOT NULL))
     FROM web_tasks t LEFT JOIN web_questions h ON h.task_id = t.task_id
@@ -41,7 +41,7 @@ _SELECT = f"""SELECT json_object('task_id', t.task_id, 'provider_id', t.provider
 
 def list_tasks(connection: sqlite3.Connection) -> tuple[WebTaskView, ...]:
     return _tasks(connection, f"{_SELECT} ORDER BY t.updated_at_epoch_ms DESC, t.task_id "
-                  + "LIMIT 200")
+                  + "LIMIT 1000")
 
 
 def find_task(connection: sqlite3.Connection, task_id: str) -> WebTaskView | None:

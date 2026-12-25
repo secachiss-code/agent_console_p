@@ -1,4 +1,4 @@
-/* The project Web panel shares message rendering, but not layout, with Concepts. */
+/* The Web panel shares message rendering, but not layout, with Concepts. */
 .shell-panel[data-panel="web"] > .web-panel {
   container-type: inline-size;
   grid-template-columns: minmax(0, 1fr);

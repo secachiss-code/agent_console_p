@@ -12,8 +12,9 @@ from application.use_cases.web_question_dto import NewQuestion, digest
 from bootstrap.browser_errors import invalid as _invalid
 from bootstrap.browser_projects import BrowserProjects
 from bootstrap.settings_lease import SettingsLease
+from bootstrap.web_ask import asked_task, place_task
 from bootstrap.web_delivery_coordinator import coordinator
-from bootstrap.web_dialog import configured, continued, new_task, next_question, providers, question
+from bootstrap.web_dialog import configured, providers, question
 from bootstrap.web_queue_rpc import Answered, WebQueueRpc
 from bootstrap.web_queue_rpc import task_of as _task
 from contracts import web_dto as dto
@@ -75,14 +76,7 @@ class WebRpc:
             raise _invalid("Неверный вопрос.")
         text = question(raw.text)
         resources = await self._open(principal)
-        if raw.task_id is not None:
-            task = next_question(self._catalog, _task(resources, raw.task_id), text)
-        else:
-            source = _task(resources, raw.continues).task_id if raw.continues else ""
-            task = new_task(self._catalog, raw.provider_id, raw.mode_id, raw.skill_id, text,
-                            continues=source)
-        with resources.reads.connection() as connection:
-            task = continued(self._catalog, connection, task, text)
+        task = asked_task(self._catalog, resources, raw, text)
         new = NewQuestion(
             question_id=IdGenerator.web_task_id(), text=text, prompt=task.prompt, turn="human",
             state="queued", approval="person", request_owner=f"web:{principal.project_id}",
@@ -92,6 +86,7 @@ class WebRpc:
             lambda connection: questions.create(connection, task, new))
         with resources.reads.connection() as connection:
             found = questions.task_of(connection, made) or task.task_id
+        await place_task(self._projects.entry(principal).workspace, principal, resources, task)
         self._notice(principal)
         return self._state(resources, found, receipt=made)
 

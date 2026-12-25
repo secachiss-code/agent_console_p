@@ -4,36 +4,13 @@ import type {
   WebMessageView, WebModeView, WebProviderView, WebState, WebTaskView,
 } from "../contracts/web";
 import type { WebQuestionView, WebSource } from "../contracts/web_queue";
-import type { JobState } from "../../companion/messages";
 import { tooLarge, type CompanionLink } from "../store/companion_link";
 import { messageOf } from "../store/project_state_follower";
+import { currentDialog, webNeedsPerson, webProgress } from "../store/web_sessions";
 import type { JsonValue, WsClient } from "../transport/ws_client";
 import { renderSafeMarkdown } from "./concept_view";
 import type { WorkspaceKey } from "./shell_view";
 
-/** The state of the head question of a conversation, as the daemon knows it. */
-const HEADS: Readonly<Record<string, string>> = {
-  approval: "вопрос агента ждёт вашего решения в разрешениях", queued: "в очереди",
-  preparing: "готовлю вопрос…", needs_user: "нужны вы", submitting: "отправляю…",
-  sent: "ждёт ответа", uncertain: "неизвестно, ушёл ли вопрос",
-};
-const REASONS: Readonly<Record<string, string>> = {
-  field_busy: "в поле сайта уже есть текст", insert_failed: "текст не вставился", form_changed: "поле изменилось",
-  manual_send: "отправьте вопрос на сайте сами", person_inserted: "отправьте вопрос на сайте сами",
-  auto_off: "автоотправка выключена: отправьте сами", tab_closed: "вкладка сайта закрыта",
-  no_confirmation: "сайт не показал вопрос после отправки", document_changed: "страница сайта перезагрузилась после отправки",
-  window_missed: "отправка не успела", migrated: "перенесён из прошлой версии: сверьте на сайте",
-  run_ended: "запуск агента закончился", policy_changed: "правила для агентов изменились",
-  payload_too_large: "текст длиннее предела", prepared_again: "текст будет собран заново",
-  manual: "отправьте вопрос на сайте, ответ добавьте ниже", not_sent: "вопрос не ушёл",
-  closed: "беседа закрыта",
-};
-/** What the companion sees in the tab of a conversation, until the answer is here. */
-const ON_SITE: Readonly<Partial<Record<JobState, string>>> = {
-  waiting: "подключаюсь…", answering: "формируется ответ…",
-  ready: "ответ готов: нажмите «Забрать ответ» на сайте", taken: "забираю ответ…",
-  refused: "ответ не сохранён", closed: "вкладка сайта закрыта до ответа", lost: "вкладка сайта больше не ведёт вопрос",
-};
 /** Decisions of a person about the head question, by its state. */
 const FIXES: Readonly<Record<string, readonly (readonly [string, string])[]>> = {
   approval: [["cancel", "Отменить вопрос"]],
@@ -79,7 +56,13 @@ export function modeNote(mode: WebModeView): string {
   return mode.documented ? "в документации" : "проверить в аккаунте";
 }
 
-/** Project → Web: conversations with the sites on which a person has accounts. */
+/**
+ * Conversations of one session with the sites on which a person has accounts.
+ *
+ * In a Web session it is the session itself: one conversation, which may move to
+ * another site. Next to an agent it holds the dialogs of that agent and the
+ * person's own ones; dialogs of concepts belong to the project and show there too.
+ */
 export class WebPanel {
   private readonly doc: Document;
   private readonly note: HTMLElement;
@@ -115,6 +98,7 @@ export class WebPanel {
   private readonly actions: HTMLButtonElement[];
   private readonly unsubscribe: () => void;
   private readonly key: string;
+  private readonly session: string;
   private links: WebSource[] = [];
   private state: WebState | null = null;
   private messages: readonly WebMessageView[] = [];
@@ -131,10 +115,11 @@ export class WebPanel {
   private disposed = false;
 
   constructor(host: HTMLElement, private readonly client: WsClient, scope: WorkspaceKey,
-    private readonly companion: CompanionLink | null = null) {
+    private readonly companion: CompanionLink | null = null, private readonly own = false) {
     this.asks = pendingAsks(client);
     this.doc = host.ownerDocument;
-    this.key = `aconsole.web.${scope.projectId}`;
+    this.key = `aconsole.web.${scope.projectId}.${scope.sessionId}`;
+    this.session = scope.sessionId;
     const root = this.el("div", "web-panel");
     this.note = this.el("p", "web-note");
     this.note.setAttribute("role", "status");
@@ -157,12 +142,13 @@ export class WebPanel {
       this.input.focus();
     });
     create.className = "web-new";
+    create.hidden = own;
     tools.append(create, accounts, this.install, settingsLink(this.doc, "web", "Web"));
 
     this.history = this.el("nav", "web-list");
     this.history.setAttribute("aria-label", "Диалоги Web");
     this.history.hidden = true;
-    const heading = this.text("h3", "Диалоги");
+    const heading = this.text("h3", own ? "Сайты беседы" : "Диалоги");
     this.count = this.el("span");
     heading.append(this.count);
     this.search = this.el("input", "web-search");
@@ -189,6 +175,8 @@ export class WebPanel {
     this.provider.addEventListener("change", () => { this.modes(); this.render(); });
     this.mode.addEventListener("change", () => { this.render(); });
     this.remove = this.button("Удалить диалог", () => { this.askRemove(); });
+    // A Web session is deleted as any other: from its row.
+    this.remove.hidden = own;
     this.move = this.el("select", "web-move");
     this.move.setAttribute("aria-label", "Продолжить в другом сервисе");
     this.move.addEventListener("change", () => { this.moveTo(this.move.value); });
@@ -291,14 +279,16 @@ export class WebPanel {
     if (this.skill.selectedIndex < 0) this.skill.selectedIndex = 0;
     this.input.value = draft?.text ?? "";
     this.companion?.hello(this.state.companion?.version);
-    const wanted = draft === null ? this.state.tasks[0]?.task_id : draft.task;
-    const exists = (id: string | null | undefined): boolean => this.state?.tasks.some((item) => item.task_id === id) === true;
+    const latest = this.own ? currentDialog(this.tasksHere())?.task_id : this.tasksHere()[0]?.task_id;
+    const wanted = draft === null ? latest : draft.task;
+    const exists = (id: string | null | undefined): boolean => this.tasksHere().some((item) => item.task_id === id);
     if (draft?.task === null && draft.from != null && exists(draft.from)) {
       await this.choose(draft.from);
       this.moveTo(draft.provider, draft.mode);
       return;
     }
-    await this.choose(exists(wanted) ? wanted ?? null : null);
+    // A Web session has one conversation: a new one is another session.
+    await this.choose(exists(wanted) ? wanted ?? null : this.own ? latest ?? null : null);
   }
 
   /** One command at a time; its failure is shown and nothing typed is lost. */
@@ -377,12 +367,13 @@ export class WebPanel {
     }
     const params: AskParams = this.current !== null ? { text, task_id: this.current } : {
       text, provider_id: this.provider.value, mode_id: this.mode.value, skill_id: this.skill.value,
+      session_id: this.session,
       ...(this.from === null ? {} : { continues: this.from }),
     };
     const place = this.from === null ? "" : `${this.from}>${this.provider.value}|`;
     // A lost answer is asked again with the same request: the daemon queues it once. The
     // text is the key: after a reconnect the list may already show the dialog it created.
-    const state = await this.asks.send(`web.ask|${place}${text}`, params,
+    const state = await this.asks.send(`web.ask|${this.session}|${place}${text}`, params,
       (sent) => this.send("web.ask", sent));
     if (state === null) return "Вопрос уже отправляется.";
     // Only the text that went is cleared: a person may have typed more meanwhile.
@@ -463,10 +454,21 @@ export class WebPanel {
     const received = this.companion?.received ?? 0;
     if (received === this.received) return;
     this.received = received;
-    void (this.current === null ? this.send("web.list", {})
+    void (this.current === null ? this.send("web.list", {}).then(() => this.join())
       : this.send("web.read", { task_id: this.current })).catch((error: unknown) => {
       this.say(messageOf(error), true);
     });
+  }
+
+  /** Another window has begun the conversation of this Web session. */
+  private async join(): Promise<void> {
+    const begun = this.own && this.from === null ? currentDialog(this.tasksHere()) : undefined;
+    if (begun !== undefined && this.current === null && !this.disposed) await this.choose(begun.task_id);
+  }
+
+  private tasksHere(): readonly WebTaskView[] {
+    return (this.state?.tasks ?? []).filter((item) => item.session_id === this.session ||
+      (!this.own && item.origin_session?.startsWith("concept:") === true));
   }
 
   private guide(state: WebState): void {
@@ -564,10 +566,12 @@ export class WebPanel {
   private drawHistory(): void {
     const state = this.state;
     if (state === null) return;
-    this.history.hidden = state.tasks.length === 0;
-    this.search.hidden = state.tasks.length < 6 && !this.search.value;
+    const tasks = this.tasksHere();
+    // A Web session shows its list when there is a choice: another site, or the way back from a move.
+    this.history.hidden = tasks.length < (this.own && this.from === null ? 2 : 1);
+    this.search.hidden = tasks.length < 6 && !this.search.value;
     const needle = this.search.value.trim().toLocaleLowerCase("ru");
-    const shown = !needle ? state.tasks : state.tasks.filter((item) => {
+    const shown = !needle ? tasks : tasks.filter((item) => {
       const site = this.site(item.provider_id)?.title ?? item.provider_id;
       return `${item.title} ${site}`.toLocaleLowerCase("ru").includes(needle);
     });
@@ -577,16 +581,14 @@ export class WebPanel {
       const row = this.el("li");
       const button = this.button("", () => { void this.run(() => this.choose(item.task_id)); });
       button.setAttribute("aria-pressed", String(item.task_id === this.current));
-      const progress = this.progress(item);
+      const progress = webProgress(item, this.companion);
       const status = progress || new Date(item.updated_at_ms).toLocaleString("ru",
         { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
       button.append(this.text("strong", item.title),
         this.text("small", `${this.site(item.provider_id)?.title ?? item.provider_id} · ${status}`));
       button.title = `${item.title} — ${status}`;
       if (progress) {
-        const needsAction = this.companion?.errors.has(item.task_id) ||
-          ["approval", "needs_user", "uncertain"].includes(item.head_state ?? "");
-        button.dataset.activity = needsAction ? "action" : "pending";
+        button.dataset.activity = webNeedsPerson(item, this.companion) ? "action" : "pending";
       }
       row.append(button);
       return row;
@@ -602,6 +604,8 @@ export class WebPanel {
     const source = state.tasks.find((item) => item.task_id === this.from);
     this.heading.textContent = task?.title ?? (source ? `Продолжение: ${source.title}` : "Новый вопрос");
     this.heading.title = this.heading.textContent;
+    // The row of the session names the conversation already.
+    this.heading.hidden = this.own && task !== undefined;
     this.heading.classList.toggle("is-new", task === undefined && source === undefined);
     this.sites.replaceChildren(...state.providers.map((item) => this.account(item, state)));
     this.guide(state);
@@ -630,7 +634,7 @@ export class WebPanel {
     }
     if (task !== undefined) this.move.value = "";
     this.conversation();
-    this.live.textContent = task === undefined ? "" : this.progress(task);
+    this.live.textContent = task === undefined ? "" : webProgress(task, this.companion);
     this.decisions(task);
     this.input.placeholder = task === undefined ? source ? "Следующий вопрос для другого сервиса" : "Что хотите узнать?" : "Продолжить диалог…";
     const usable = connected && this.companion?.outdated !== true;
@@ -688,24 +692,6 @@ export class WebPanel {
     const last = this.chat.querySelector<HTMLElement>(".web-message[data-role='question']:nth-last-child(-n+2)")
       ?? this.chat.lastElementChild as HTMLElement | null;
     if (last) this.chat.scrollTop = last.offsetTop - this.chat.offsetTop;
-  }
-
-  /** The head question decides what is shown: the daemon knows it, the tab adds what it sees. */
-  private progress(task: WebTaskView): string {
-    const live = this.companion?.states.get(task.task_id);
-    const error = this.companion?.errors.get(task.task_id);
-    const state = task.head_state ?? "";
-    const reason = REASONS[task.head_reason ?? ""] ?? "";
-    let text = state === "" ? "" : HEADS[state] ?? state;
-    const seen = live === undefined ? undefined : ON_SITE[live];
-    // What the tab sees is newer than the head state while the question is on its way.
-    const answering = live === "answering" || live === "ready" || live === "taken";
-    if (seen !== undefined && state !== "" && (["preparing", "submitting", "sent"].includes(state) || answering)) text = seen;
-    else if (reason) text = `${text}: ${reason}`;
-    if ((task.waiting ?? 0) > 0) text = `${text} · ещё ${task.waiting} в очереди`;
-    const who = task.origin_session?.startsWith("concept:") ? "концепция" : "агент";
-    const shown = task.origin_session ? `${who} · ${text || "ответ получен"}` : text;
-    return error ? `${shown}: ${error}` : shown;
   }
 
   /** Buttons for the head question; rebuilt only when it changes, so a click is never lost. */

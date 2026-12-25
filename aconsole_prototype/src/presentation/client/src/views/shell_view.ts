@@ -12,12 +12,12 @@ import { UsageView } from "./token_view";
 /** Every selectable area of the shell registry. */
 export const PANEL_IDS = [
   "terminal",
+  "web",
   "plan",
   "diff",
   "concepts",
   "tokens",
   "index",
-  "web",
 ] as const;
 
 export type PanelId = (typeof PANEL_IDS)[number];
@@ -46,8 +46,8 @@ export const PANEL_LABELS: Readonly<Record<PanelId, string>> = {
 
 /** Selector groups: what belongs to the session, and what to the whole project. */
 export const PANEL_GROUPS: readonly { readonly label: string; readonly ids: readonly PanelId[] }[] = [
-  { label: "Сессия", ids: ["terminal", "plan", "diff"] },
-  { label: "Проект", ids: ["concepts", "web", "index", "tokens"] },
+  { label: "Сессия", ids: ["terminal", "web", "plan", "diff"] },
+  { label: "Проект", ids: ["concepts", "index", "tokens"] },
 ];
 
 /**
@@ -96,6 +96,8 @@ export interface ShellViewOptions {
   };
   /** Where the panel selector lives; the shell itself when omitted. */
   readonly navHost?: HTMLElement;
+  /** A session that AConsole itself works in: its Web dialog stands where others have a terminal. */
+  readonly isWeb?: (workspace: WorkspaceKey) => boolean;
   readonly onPanelChange?: (panel: PanelId) => void;
   readonly onWorkspaceChange?: (workspace: WorkspaceKey) => void;
 }
@@ -140,14 +142,14 @@ export function isPanelId(value: unknown): value is PanelId {
  *
  * Selecting the already active work panel returns to the terminal. Selecting
  * the terminal again remains on the terminal; there is no second terminal.
+ * In a Web session the dialog takes the place of the terminal.
  */
 export function resolvePanelSelection(
   active: PanelId,
   requested: PanelId,
+  home: PanelId = "terminal",
 ): PanelId {
-  return active === requested && requested !== "terminal"
-    ? "terminal"
-    : requested;
+  return active === requested ? home : requested;
 }
 
 /** Build and validate a stable workspace key. */
@@ -292,7 +294,7 @@ export class ShellView {
     }
     this.requireWorkspace("selectPanel");
     this.showPanel(
-      resolvePanelSelection(this.activePanelValue, requested),
+      resolvePanelSelection(this.activePanelValue, requested, this.home()),
     );
   }
 
@@ -315,7 +317,12 @@ export class ShellView {
 
     if (changed) {
       this.resetWorkspaceViews();
-      this.showPanel("terminal");
+      const web = this.home() === "web";
+      const terminal = this.entries.get("terminal");
+      const dialog = this.entries.get("web");
+      if (terminal !== undefined) terminal.button.hidden = web;
+      if (dialog !== undefined) dialog.button.textContent = web ? "Диалог" : PANEL_LABELS.web;
+      this.showPanel(this.home());
       this.options.onWorkspaceChange?.(copyWorkspace(requested));
     } else {
       this.showPanel(this.activePanelValue);
@@ -389,6 +396,12 @@ export class ShellView {
     const block = this.createElement("pre");
     block.textContent = text;
     this.root.append(block);
+  }
+
+  /** The panel a workspace opens with and comes back to. */
+  private home(): PanelId {
+    const workspace = this.workspaceValue;
+    return workspace !== null && this.options.isWeb?.(workspace) === true ? "web" : "terminal";
   }
 
   private showPanel(panel: PanelId): void {

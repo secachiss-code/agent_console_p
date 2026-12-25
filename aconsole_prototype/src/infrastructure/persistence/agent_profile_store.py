@@ -11,6 +11,7 @@ import sqlite3
 from collections.abc import Sequence
 from typing import NoReturn, Protocol, TypeGuard
 
+from contracts.web_session import WEB_PROFILE
 from core.errors.aconsole_error import AconsoleError
 from core.errors.error_category import ErrorCategory
 from core.errors.error_code import ErrorCode
@@ -34,7 +35,9 @@ class AgentProfileStore:
         self._connection: _Query = connection
 
     def ensure_allowed(self, profile_id: str) -> None:
-        """Return normally when ``profile_id`` is registered, else raise."""
+        """Return normally when ``profile_id`` is registered or built in, else raise."""
+        if profile_id == WEB_PROFILE:
+            return
         safe_profile_id = _required_id(profile_id)
         cursor = self._connection.execute(_LOOKUP, (safe_profile_id,))
         try:

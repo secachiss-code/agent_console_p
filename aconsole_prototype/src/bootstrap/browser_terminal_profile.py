@@ -15,6 +15,7 @@ from bootstrap.context_economy import ContextEconomy
 from bootstrap.settings_lease import SettingsLease
 from bootstrap.usage_collector import UsageCollector
 from contracts.command_dto import PtyCreateParams
+from contracts.web_session import WEB_PROFILE
 from infrastructure.persistence.terminal_profile_store import profile_executable
 from infrastructure.pty.local_pty_launch import local_path
 
@@ -40,6 +41,8 @@ async def launch_profile(
     settings: SettingsLease, home: SessionHome, request: PtyCreateParams, *, local: bool,
 ) -> tuple[str, Path]:
     """Use the requested or last used profile, and remember it for the session."""
+    if home.profile == WEB_PROFILE:
+        raise invalid("This session belongs to Web: start the agent in a session of its own.")
     connection = settings.connection
     profile = request.profile_id or home.profile
     executable = profile_executable(connection, profile) if profile else None

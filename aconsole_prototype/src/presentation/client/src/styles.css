@@ -1556,6 +1556,7 @@ button.session-mark:hover { background: var(--panel-strong); }
 .client-session[data-waiting="true"] .client-session-button { padding-bottom: 1.4rem; }
 .client-session[data-waiting="true"] .client-session-button::before { border-color: var(--warn); background: var(--warn); animation: none; }
 .client-session[data-waiting="true"] .client-session-button::after { display: none; }
+.client-session[data-web="true"][data-waiting="true"] .client-session-meta { color: var(--warn); }
 .client-session-wait {
   position: absolute; left: 1.45rem; right: 0.55rem; bottom: 0.38rem; line-height: 1.2;
   padding: 0; border: 0; background: transparent; color: var(--warn);

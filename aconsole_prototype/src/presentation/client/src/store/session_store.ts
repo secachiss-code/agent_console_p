@@ -10,6 +10,8 @@ export interface SessionRow {
   readonly projectId?: string;
   readonly status?: string;
   readonly writerTabId?: string | null;
+  /** AConsole itself works here, through the sites of the browser. */
+  readonly web?: boolean;
 }
 
 /** A server row enriched with the project that owns it. */
@@ -474,6 +476,7 @@ export class SessionStore {
         writerTabId === undefined
           ? existing?.writerTabId ?? null
           : writerTabId,
+      ...((data["web"] ?? existing?.web) === true ? { web: true } : {}),
     });
   }
 
@@ -553,6 +556,7 @@ function sessionRow(session: SessionSnapshot): SessionRecord {
     status: textField(session, ["status"]) ?? "active",
     writerTabId:
       nullableTextField(session, ["writer_tab_id", "writerTabId"]) ?? null,
+    ...(session.web === true ? { web: true } : {}),
   };
 }
 

@@ -9,6 +9,8 @@ class SessionSnapshot(msgspec.Struct, frozen=True, kw_only=True):
     title: str
     status: str
     writer_tab_id: str | None = None
+    web: bool = False
+    """AConsole itself works here, through the sites of the person's browser."""
 
 
 class NodeSnapshot(msgspec.Struct, frozen=True, kw_only=True):

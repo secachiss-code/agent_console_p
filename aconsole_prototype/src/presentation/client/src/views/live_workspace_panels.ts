@@ -66,6 +66,7 @@ export function liveWorkspacePanels(
   client: () => WsClient, link = new DiagnosticsLink(), openExtensions: OpenExtensions = () => {},
   companion: () => CompanionLink | null = () => null,
   openPlan: () => boolean = () => false, profiles: () => readonly string[] = () => [],
+  isWeb: (sessionId: string) => boolean = () => false,
 ): NonNullable<ShellViewOptions["panels"]> {
   return {
     plan: (host, scope) => new LivePanel(host, client(), scope, "plan"),
@@ -74,7 +75,7 @@ export function liveWorkspacePanels(
     tokens: (host, scope) => new UsagePanel(host, client(), scope),
     index: (host, scope) => new IndexPanel(host, client(), scope.sessionId, link, openExtensions,
       (code, hooks) => new LivePanel(code, client(), scope, "index", hooks), profiles()),
-    web: (host, scope) => new WebPanel(host, client(), scope, companion()),
+    web: (host, scope) => new WebPanel(host, client(), scope, companion(), isWeb(scope.sessionId)),
   };
 }
 

@@ -83,7 +83,8 @@ class BrowserWorkspace:
         return self.projects.is_active(self.project_id)
 
     async def open(self) -> None:
-        _ = await self.projects.activate(self.project_id, Principal(self.project_id))
+        resources = await self.projects.activate(self.project_id, Principal(self.project_id))
+        await self.sessions.adopt_web(resources, self.root)
 
     def writer(self) -> SqliteWriterThread | None:
         """The thread that holds the database, until it has really ended."""

@@ -74,14 +74,15 @@ def list_profiles(settings: ProjectRegistryQuery) -> tuple[str, ...]:
 def list_sessions(pool: SqliteReadPool, project_id: str) -> tuple[SessionSnapshot, ...]:
     query = (
         "SELECT session_id, project_id, title, worktree_path, status, writer_tab_id, "
-        "workspace_removed, is_isolated_worker, base_ref_oid "
+        "workspace_removed, is_isolated_worker, base_ref_oid, profile_id "
         "FROM work_sessions WHERE project_id = ? ORDER BY created_at_epoch_ms"
     )
     with pool.connection() as connection, closing(connection.execute(
         query, (project_id,),
     )) as cursor:
         rows: object = cursor.fetchall()
-    return tuple(session_snapshot(WorkSession(**row_to_session_fields(row))) for row in _rows(rows))
+    return tuple(session_snapshot(WorkSession(**row_to_session_fields(row[:-1])),
+                                  str(row[-1] or "")) for row in _rows(rows))
 
 
 def _rows(value: object) -> tuple[tuple[object, ...], ...]:

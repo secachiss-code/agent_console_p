@@ -434,12 +434,11 @@ describe("W18 panel selector", () => {
 
     expect(PANEL_IDS).toEqual([
       "terminal",
-      "plan",
+      "web", "plan",
       "diff",
       "concepts",
       "tokens",
       "index",
-      "web",
     ]);
     expect(WORKSPACE_PANELS).toEqual([
       "plan",

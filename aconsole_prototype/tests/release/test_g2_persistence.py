@@ -47,7 +47,7 @@ if TYPE_CHECKING:
 
 _APP = Path(__file__).resolve().parents[2]
 _REPO = _APP.parent
-_HEAD_REVISION = "0025"
+_HEAD_REVISION = "0026"
 _OLD_REVISIONS = tuple(f"{number:04d}" for number in range(1, 18))
 _SETTINGS_KEY = "g2-settings-key"
 _SETTINGS_WRONG_KEY = "g2-settings-wrong-key"

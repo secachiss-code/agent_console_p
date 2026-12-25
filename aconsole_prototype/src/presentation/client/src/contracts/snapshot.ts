@@ -6,6 +6,7 @@ export interface SessionSnapshot {
   readonly title: string;
   readonly status: string;
   readonly writer_tab_id?: string | null;
+  readonly web?: boolean;
 }
 
 export interface NodeSnapshot {

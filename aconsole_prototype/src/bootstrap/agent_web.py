@@ -102,7 +102,7 @@ class AgentWeb:
                 raise invalid("Unknown site: read web_sites for the ids.")
             mode = query.mode or (provider.modes[0].id if provider.modes else "")
             task = new_task(self._catalog, provider.id, mode, query.skill, text, self._key[1],
-                            run)
+                            run, session=self._key[1])
         provider = self._catalog.providers[task.provider_id]
         settings = self._coordinator.settings()
         if not automatic(provider, settings):

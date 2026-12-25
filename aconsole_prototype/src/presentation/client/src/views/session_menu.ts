@@ -13,6 +13,8 @@ export interface SessionMenuTarget {
   readonly title: string;
   readonly archived: boolean;
   readonly running: boolean;
+  /** A Web session: no CLI can be started in it. */
+  readonly web?: boolean;
   /** The CLI profile of the running agent, if one runs. */
   readonly profile?: string;
   /** The row the menu belongs to; rename edits its title in place. */
@@ -117,7 +119,7 @@ export class SessionMenu {
       const stop = this.item("Остановить агента", () => this.run(() => this.actions.stop(target.sessionId)));
       if (target.profile !== undefined && this.frozen.has(target.profile)) this.lock(stop, target.profile);
       items.push(stop);
-    } else if (!target.archived) {
+    } else if (!target.archived && target.web !== true) {
       for (const profile of this.profiles) {
         const start = this.item(`Запустить ${profile}`, () => {
           this.leave();

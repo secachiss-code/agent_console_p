@@ -16,7 +16,6 @@ from contracts.web_queue_dto import WebSource as WebSource
 
 class WebMode(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):
     """``documented``: the provider's own help names this mode for this kind of account."""
-
     id: str
     title: str
     documented: bool
@@ -56,7 +55,6 @@ class WebSkill(msgspec.Struct, frozen=True, kw_only=True):
 
 class WebAskParams(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):
     """A question of a person: the first one starts a conversation, others continue it."""
-
     text: str
     task_id: str | None = None
     provider_id: str = ""
@@ -65,6 +63,8 @@ class WebAskParams(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fie
     """The site, the mode and the skill are chosen with the first question only."""
     continues: str = ""
     """Only for a new conversation: the dialog of another site that it takes over."""
+    session_id: str = ""
+    """Only for a new conversation: the work session it belongs to."""
     request_id: str = ""
     """Stable for one action of a person: a repeat returns the question created first."""
 
@@ -83,7 +83,6 @@ class WebOpenParams(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fi
     """Open the site of a task or of a provider; without both, AConsole itself.
 
     Opening never says that a question was sent."""
-
     task_id: str | None = None
     provider_id: str | None = None
 
@@ -131,7 +130,6 @@ class WebSkillView(msgspec.Struct, frozen=True, kw_only=True):
 
 class WebTaskView(msgspec.Struct, frozen=True, kw_only=True):
     """One conversation with one site."""
-
     task_id: str
     provider_id: str
     mode_id: str
@@ -161,6 +159,8 @@ class WebTaskView(msgspec.Struct, frozen=True, kw_only=True):
     """Results of tools sent in a row without a question of a person."""
     continues: str = ""
     """The dialog of another site that this one took over."""
+    session_id: str = ""
+    """The work session of the dialog; empty for a dialog of a concept."""
 
 
 class WebMessageView(msgspec.Struct, frozen=True, kw_only=True):

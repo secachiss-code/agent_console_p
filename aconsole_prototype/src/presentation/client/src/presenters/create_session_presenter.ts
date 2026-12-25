@@ -1167,6 +1167,7 @@ function rowFrom(
     status: firstText(record["status"], record["state"]) ?? "active",
     writerTabId:
       firstText(record["writer_tab_id"], record["writerTabId"]) ?? null,
+    ...(record["web"] === true ? { web: true } : {}),
   };
 }
 
@@ -1196,6 +1197,7 @@ function rowFromSnapshot(
     title: session.title,
     status: session.status,
     writerTabId: session.writer_tab_id ?? null,
+    ...(session.web === true ? { web: true } : {}),
   };
 }
 
@@ -1302,6 +1304,7 @@ function toSessionRow(row: SessionRow): SessionRow {
     title: row.title,
     status: row.status,
     writerTabId: row.writerTabId,
+    ...(row.web === true ? { web: true } : {}),
   };
 }
 

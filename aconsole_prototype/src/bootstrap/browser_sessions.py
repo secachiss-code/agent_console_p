@@ -16,6 +16,7 @@ from application.use_cases.read_app_snapshot import Principal, ProjectStream
 from bootstrap.browser_errors import invalid as _invalid
 from bootstrap.project_lifecycle import ProjectLifecycle
 from bootstrap.settings_lease import SettingsLease
+from bootstrap.web_delivery_coordinator import coordinator
 from contracts import browser_command_dto as dto
 from domain.entities.work_session import WorkSession
 from infrastructure.persistence.browser_session_store import (
@@ -23,9 +24,11 @@ from infrastructure.persistence.browser_session_store import (
     set_status,
     set_title,
 )
+from infrastructure.persistence.local_workspace import list_sessions
 from infrastructure.persistence.project_db_registry import ProjectResources
 from infrastructure.persistence.session_repository import load_session
 from infrastructure.persistence.terminal_profile_store import forget_profile
+from infrastructure.persistence.web_session_store import adopt, forget_dialogs
 from presentation.transport.event_ring import EventRing
 from presentation.transport.ws_gateway import WsGateway
 
@@ -64,16 +67,20 @@ class BrowserSessions:
         return await self._set_status(principal, raw, "active", "session.restored")
 
     async def delete(self, principal: Principal, raw: object) -> dict[str, object]:
-        """Remove the session row, its approvals and handovers, and its own directory."""
+        """Remove the session, its approvals, handovers, web dialogs and its own directory."""
         if not isinstance(raw, dto.SessionRefParams):
             raise _invalid("Invalid delete parameters")
         project, session_id = self._project_id, raw.session_id
         async with self._stream.sequencer:
             resources = await self._projects.activate(project, principal)
             session = require_session(resources, session_id)
-            await resources.writer.submit(
-                lambda connection: delete_session(connection, project, session_id),
-            )
+            async with coordinator(self._settings).lock():
+                if not await resources.writer.submit(
+                    lambda connection: forget_dialogs(connection, session_id)
+                    and delete_session(connection, project, session_id) is None,
+                ):
+                    raise _invalid("AConsole не знает, ушёл ли последний вопрос на сайт: сверьте "
+                                   + "его в диалоге Web, затем удалите сессию.")
             with self._settings.connection as settings:
                 forget_profile(settings, project, session_id)
             folder = Path(session.worktree_path)
@@ -81,6 +88,19 @@ class BrowserSessions:
                 await asyncio.to_thread(_remove_folder, folder)
             self.publish("session.deleted", {"session_id": session_id})
         return {"project_id": project, "session_id": session_id, "deleted": True}
+
+    async def adopt_web(self, resources: ProjectResources, root: Path) -> None:
+        """Dialogs from before Web sessions get them; the project opens even if this fails."""
+        project = self._project_id
+        try:
+            async with self._stream.sequencer:
+                made = await resources.writer.submit(
+                    lambda connection: adopt(connection, project, root))
+                for session in list_sessions(resources.reads, project) if made else ():
+                    if session.session_id in made:
+                        self.publish("session.created", {"session": session})
+        except sqlite3.Error:
+            _LOG.exception("web dialogs of project %s got no sessions", project)
 
     async def _set_status(
         self, principal: Principal, raw: object, status: str, event: str,

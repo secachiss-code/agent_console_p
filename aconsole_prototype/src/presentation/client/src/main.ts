@@ -1,5 +1,6 @@
 import { CreateSessionPresenter, isDeletedSession } from "./presenters/create_session_presenter";
 import { CompanionLink, shareLimits } from "./store/companion_link";
+import { WEB_PROFILE, WEB_TITLE, WebSessions, type WebActivity } from "./store/web_sessions";
 import { ApprovalQueue, type ApprovalCoverage } from "./store/approval_queue";
 import { DiagnosticsLink, type DiagnosticsFilter } from "./store/project_state_follower";
 import { SessionStore, type SessionRecord } from "./store/session_store";
@@ -38,6 +39,8 @@ export interface SessionActivity {
   readonly coverage: (sessionId: string) => ApprovalCoverage | undefined;
   /** CLI profiles busy with finding fixes. */
   readonly frozen?: ReadonlySet<string>;
+  /** The conversation of a Web session, once it has one. */
+  readonly web?: (sessionId: string) => WebActivity | undefined;
 }
 
 const COVERAGE_TEXT: Readonly<Record<string, string>> = {
@@ -186,6 +189,7 @@ export class ClientApplication {
   /** Opens the dialog that registers an agent profile; set once the view is ready. */
   private addProfile: (() => void) | null = null;
   private readonly companion: CompanionLink | null;
+  private readonly webSessions: WebSessions | null;
   private readonly fixSidebar: FixSidebar | null;
 
   /** Session id → CLI running in this project, and whether its model is mid-turn. */
@@ -210,9 +214,12 @@ export class ClientApplication {
     this.onPlace = bootstrap.onPlace ?? (() => {});
     this.view = new ClientView(root);
     const diagnostics = new DiagnosticsLink();
+    const isWeb = (sessionId: string): boolean => this.storeValue.list(this.projectId)
+      .some((row) => row.sessionId === sessionId && row.web === true);
     this.shellValue = new ShellView(this.view.shellHost, {
       store: this.storeValue,
       navHost: this.view.workspaceHost,
+      isWeb: (workspace) => isWeb(workspace.sessionId),
       onPanelChange: () => { this.reportPlace(); },
       onWorkspaceChange: () => { this.reportPlace(); },
       panels: bootstrap.setup === true ? liveWorkspacePanels(() => this.clientValue, diagnostics,
@@ -220,7 +227,7 @@ export class ClientApplication {
           void this.settingsMenu?.open("extensions",
             extension === undefined ? undefined : { extension, back: back ?? (() => {}) });
         }, () => this.companion,
-        () => this.openPlan(), () => bootstrap.profiles ?? []) : undefined,
+        () => this.openPlan(), () => bootstrap.profiles ?? [], isWeb) : undefined,
       createTerminal: bootstrap.setup === true
         ? (host, workspace) => new SessionTerminalView(
             host, this.clientValue, workspace.sessionId, bootstrap.profiles ?? [],
@@ -262,6 +269,8 @@ export class ClientApplication {
 
     const live = bootstrap.setup === true && Boolean(bootstrap.projectRoot);
     this.companion = live ? new CompanionLink(this.clientValue, this.projectId) : null;
+    this.webSessions = this.companion === null ? null
+      : new WebSessions(this.clientValue, this.companion, () => { this.renderSessions(); });
     this.fixSidebar = live ? new FixSidebar(root.ownerDocument, this.clientValue, (batch) => {
       this.openDiagnostics(diagnostics, `batch:${batch}`);
     }, (profiles) => { this.freeze(profiles); }) : null;
@@ -368,6 +377,7 @@ export class ClientApplication {
             throw new Error(messageOf(presenter.error ?? "Could not create session"));
           }
         },
+        live,
       );
     }
     if (bootstrap.setup === true) {
@@ -466,6 +476,7 @@ export class ClientApplication {
     this.approvalPanel?.dispose();
     this.approvals?.dispose();
     this.settingsMenu?.dispose();
+    this.webSessions?.dispose();
     this.companion?.dispose();
     this.fixSidebar?.dispose();
     this.clientValue.dispose();
@@ -494,6 +505,7 @@ export class ClientApplication {
       this.everReady = true;
       this.setConnection("ready", null);
       this.companion?.hello();
+      void this.webSessions?.refresh();
       this.restorePlace();
     } catch (error) {
       if (this.isStale(generation)) {
@@ -594,6 +606,7 @@ export class ClientApplication {
       waiting: (id) => this.approvals?.waiting(id) ?? 0,
       coverage: (id) => this.approvals?.coverage(id),
       frozen: this.frozen,
+      web: (id) => this.webSessions?.of(id),
     });
     const terminal = this.shellValue.terminal;
     const open = this.shellValue.activeWorkspace?.sessionId;
@@ -939,6 +952,7 @@ class ClientView {
   setCreateHandler(
     profiles: readonly string[],
     create: (title: string, profileId: string) => Promise<void>,
+    web = false,
   ): void {
     const form = this.createElement("form");
     form.method = "dialog";
@@ -963,7 +977,7 @@ class ClientView {
     const actions = this.createElement("div");
     actions.className = "session-dialog-actions";
 
-    if (profiles.length === 0) {
+    if (profiles.length === 0 && !web) {
       const note = this.createElement("p");
       note.textContent = "Чтобы создать сессию, добавьте профиль агента.";
       actions.append(cancel);
@@ -981,8 +995,10 @@ class ClientView {
     title.autocomplete = "off";
     titleLabel.append(title);
     const profileLabel = this.createElement("label");
-    profileLabel.textContent = "Профиль агента";
+    profileLabel.textContent = "Агент";
     const profile = this.createElement("select");
+    // Without it the options of the list become a part of its name.
+    profile.setAttribute("aria-label", "Агент");
     profileLabel.append(profile);
     for (const id of profiles) {
       const option = this.createElement("option");
@@ -990,6 +1006,24 @@ class ClientView {
       option.textContent = id;
       profile.append(option);
     }
+    if (web) {
+      const option = this.createElement("option");
+      option.value = WEB_PROFILE;
+      option.textContent = "Web — сайты в вашем браузере";
+      profile.append(option);
+    }
+    const about = this.createElement("p");
+    about.className = "session-dialog-where";
+    about.textContent = "Встроенный агент AConsole: ведёт диалог с Gemini, Perplexity, ChatGPT и другими " +
+      "сайтами в ваших аккаунтах. Сайт выбирается с первым вопросом.";
+    const adapt = (): void => {
+      const own = profile.value === WEB_PROFILE;
+      about.hidden = !own;
+      title.required = !own;
+      title.placeholder = own ? "Необязательно: возьмётся из первого вопроса" : "О чём эта сессия?";
+    };
+    profile.addEventListener("change", adapt);
+    adapt();
     const agentRow = this.createElement("div");
     agentRow.className = "session-dialog-agent";
     agentRow.append(profileLabel, addProfile);
@@ -1000,7 +1034,7 @@ class ClientView {
     const error = this.createElement("div");
     error.setAttribute("role", "alert");
     actions.append(cancel, submit);
-    form.append(heading, where, titleLabel, agentRow, error, actions);
+    form.append(heading, where, agentRow, about, titleLabel, error, actions);
     form.addEventListener("submit", (event) => {
       event.preventDefault();
       if (submit.disabled) return;
@@ -1010,7 +1044,8 @@ class ClientView {
       }
       error.textContent = "";
       submit.disabled = true;
-      void create(title.value.trim(), profile.value).then(
+      const name = title.value.trim() || (profile.value === WEB_PROFILE ? WEB_TITLE : "");
+      void create(name, profile.value).then(
         () => { title.value = ""; this.closeDialog(); },
         (cause: unknown) => { error.textContent = messageOf(cause); },
       ).finally(() => { submit.disabled = false; });
@@ -1156,6 +1191,7 @@ class ClientView {
   ): HTMLElement {
     const agent = activity.running.get(row.sessionId);
     const waiting = activity.waiting(row.sessionId);
+    const web = row.web === true ? activity.web?.(row.sessionId) : undefined;
     const item = this.sessionHolder(row.sessionId, row.sessionId === activeSessionId);
     const line = this.createElement("div");
     line.className = "client-session-row";
@@ -1166,6 +1202,13 @@ class ClientView {
     item.dataset.running = String(agent !== undefined);
     item.dataset.busy = String(agent?.busy === true);
     item.dataset.waiting = String(waiting > 0);
+    if (row.web === true) {
+      // The dialog is always at hand; it works while a question is on its way.
+      item.dataset.web = "true";
+      item.dataset.running = String(row.status !== "archived");
+      item.dataset.busy = String(web?.busy === true && !web.action);
+      item.dataset.waiting = String(web?.action === true);
+    }
     if (row.sessionId === activeSessionId) {
       item.dataset.active = "true";
     }
@@ -1178,7 +1221,11 @@ class ClientView {
     button.dataset.projectId = row.projectId;
     button.dataset.status = row.status;
     button.textContent = row.title;
-    button.title = agent === undefined
+    const dialog = web === undefined ? "Web · задайте первый вопрос"
+      : `Web · ${web.site}${web.text ? ` · ${web.text}` : ""}`;
+    button.title = row.web === true
+      ? `${row.title} · ${row.status === "archived" ? "в архиве" : dialog}`
+      : agent === undefined
       ? `${row.title} · ${row.status === "archived" ? "в архиве" : "агент остановлен"}`
       : `${row.title} · ${agent.profile} ${agent.busy ? "работает" : "ждёт ввода"}`;
     button.setAttribute(
@@ -1191,12 +1238,17 @@ class ClientView {
     button.addEventListener("dblclick", (): void => {
       this.sessionMenu?.rename({
         sessionId: row.sessionId, title: row.title, archived: row.status === "archived",
-        running: agent !== undefined, profile: agent?.profile, item, anchor: button,
+        running: agent !== undefined, profile: agent?.profile, web: row.web, item, anchor: button,
       });
     });
 
     line.append(button);
-    if (waiting > 0) {
+    if (row.web === true && row.status !== "archived") {
+      const meta = this.createElement("span");
+      meta.className = "client-session-meta";
+      meta.textContent = dialog;
+      line.append(meta);
+    } else if (waiting > 0) {
       const wait = this.createElement("button");
       wait.type = "button";
       wait.className = "client-session-wait";
@@ -1238,7 +1290,7 @@ class ClientView {
       more.title = "Запустить или остановить агента, переименовать, архивировать или удалить";
       const target = {
         sessionId: row.sessionId, title: row.title, archived: row.status === "archived",
-        running: agent !== undefined, profile: agent?.profile, item, anchor: more,
+        running: agent !== undefined, profile: agent?.profile, web: row.web, item, anchor: more,
       };
       more.addEventListener("click", (event) => {
         event.stopPropagation();

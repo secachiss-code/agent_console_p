@@ -43,10 +43,11 @@ def create(connection: sqlite3.Connection, task: WebTaskView, new: NewQuestion) 
     now = now_ms()
     _ = run(connection, """INSERT INTO web_tasks (task_id, provider_id, mode_id, skill_id,
         skill_version, title, goal, prompt, updated_at_epoch_ms, origin_session, run_owner,
-        continues)
-        VALUES (?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?) ON CONFLICT(task_id) DO NOTHING""",
+        continues, session_id)
+        VALUES (?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?) ON CONFLICT(task_id) DO NOTHING""",
             task.task_id, task.provider_id, task.mode_id, task.skill_id, task.skill_version,
-            task.title, new.text, now, task.origin_session, task.run_owner, task.continues)
+            task.title, new.text, now, task.origin_session, task.run_owner, task.continues,
+            task.session_id)
     if task.run_owner:
         # An approval lasts as long as the run of the agent that asked last.
         _ = run(connection, "UPDATE web_tasks SET run_owner = ? WHERE task_id = ?",

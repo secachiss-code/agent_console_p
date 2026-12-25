@@ -30,7 +30,7 @@ def question(text: str) -> str:
 
 def new_task(
     catalog: WebAccountCatalog, provider_id: str, mode_id: str, skill_id: str, text: str,
-    origin: str = "", run_owner: str = "", continues: str = "",
+    origin: str = "", run_owner: str = "", continues: str = "", session: str = "",
 ) -> dto.WebTaskView:
     if catalog.mode(provider_id, mode_id) is None:
         raise invalid("Такого сайта или режима нет в каталоге.")
@@ -42,7 +42,7 @@ def new_task(
         skill_id=skill_id, skill_version=skill.version if skill else "",
         title=" ".join(text.split())[:80], prompt=prompt(skill, text), state="draft",
         session_url="", updated_at_ms=0, origin_session=origin, run_owner=run_owner,
-        continues=continues)
+        continues=continues, session_id=session)
 
 
 def next_question(

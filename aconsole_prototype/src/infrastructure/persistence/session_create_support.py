@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import NoReturn
 
 from contracts.snapshot_dto import SessionSnapshot
+from contracts.web_session import WEB_PROFILE
 from core.errors.aconsole_error import AconsoleError
 from core.errors.error_category import ErrorCategory
 from core.errors.error_code import ErrorCode
@@ -61,7 +62,7 @@ def encode_outcome(outcome: SessionCreateOutcome) -> str:
     return JsonSerializer.dumps(payload)
 
 
-def session_snapshot(session: WorkSession) -> SessionSnapshot:
+def session_snapshot(session: WorkSession, profile: str = "") -> SessionSnapshot:
     """Map one stored aggregate to the public session snapshot."""
     return SessionSnapshot(
         session_id=session.session_id,
@@ -69,6 +70,7 @@ def session_snapshot(session: WorkSession) -> SessionSnapshot:
         title=session.title,
         status=session.status.value,
         writer_tab_id=session.writer_tab_id,
+        web=profile == WEB_PROFILE,
     )
 
 
