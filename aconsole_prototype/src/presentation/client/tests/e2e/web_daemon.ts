@@ -11,7 +11,9 @@ export async function startDaemon(
   if (client === undefined) {
     client = join(folder, "client");
     execFileSync("node_modules/.bin/vite", ["build", "--outDir", client, "--emptyOutDir"],
-      { cwd: resolve(import.meta.dirname, "../.."), stdio: "ignore" });
+      { cwd: resolve(import.meta.dirname, "../.."), stdio: "ignore",
+        // The random pause stays, but the tests do not wait twenty seconds for each question.
+        env: { ...process.env, ACONSOLE_E2E_SEND_PAUSE_MS: process.env["ACONSOLE_E2E_SEND_PAUSE_MS"] ?? "2000" } });
   }
   const daemon = spawn(resolve(APP, "../.venv/bin/python"),
     [join(APP, "tests/e2e/project_state_daemon.py"), client], {

@@ -13,7 +13,8 @@ function companion(): Plugin {
     async closeBundle() {
       await build({
         entryPoints: ["background", "bridge", "site", "overlay", "popup"].map((name) => resolve(import.meta.dirname, `companion/${name}.ts`)),
-        outdir: folder, bundle: true, format: "iife", target: "chrome120", charset: "utf8", logLevel: "warning",
+        outdir: folder, bundle: true, format: "iife", target: "chrome120",
+        define: { ACONSOLE_SEND_PAUSE_MS: String(Number(process.env["ACONSOLE_E2E_SEND_PAUSE_MS"] ?? 20_000)) }, charset: "utf8", logLevel: "warning",
       });
       const read = async (name: string) =>
         JSON.parse(await readFile(resolve(import.meta.dirname, name), "utf8")) as Record<string, unknown>;

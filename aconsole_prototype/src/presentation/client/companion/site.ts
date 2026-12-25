@@ -2,6 +2,7 @@ import { Card } from "./card";
 import { contentOf, holds, insert, press, sendButton, significant } from "./insert";
 import { markdownOf } from "./markdown";
 import type { Delivery, DeliveryReply, FromSite, Job, JobState, TabJob, ToSite } from "./messages";
+import { sendPause } from "./pause";
 import { echoes, matches, rulesOf, type SiteRules } from "./sites";
 
 /**
@@ -51,6 +52,8 @@ class SiteTask {
   private note = "";
   private working = false;
   private pulsing = false;
+  /** When the inserted question may be sent; 0 while nothing is planned. */
+  private sendAt = 0;
 
   constructor(found: TabJob) {
     this.rules = rulesOf(found.job.provider);
@@ -90,6 +93,7 @@ class SiteTask {
     this.waited = HISTORY_TICKS;
     this.ticks = 0;
     this.unproven = false;
+    this.sendAt = 0;
     this.note = "";
     this.draw();
     void this.tick();
@@ -113,7 +117,12 @@ class SiteTask {
   private async tick(): Promise<void> {
     if (this.working) return;
     this.ticks += 1;
-    if (PREPARING.includes(this.state) && this.ticks % RENEW_TICKS === 0 && !await this.renew()) return;
+    if (PREPARING.includes(this.state) && this.ticks % RENEW_TICKS === 0) {
+      // No click while the claim is being asked for.
+      this.working = true;
+      const kept = await this.renew().finally(() => { this.working = false; });
+      if (!kept) return;
+    }
     if (this.state === "waiting") {
       const field = this.field();
       if (field === undefined || !this.settled()) return;
@@ -122,6 +131,7 @@ class SiteTask {
       else await this.put(field);
       return;
     }
+    if (this.state === "inserted" && this.sendAt !== 0) await this.sendInTime();
     if (this.state === "blocked" || this.state === "inserted") return;
     if (this.state === "needs_user" || this.state === "submitting" || this.state === "uncertain") await this.confirm();
     if (this.state === "uncertain" && this.unproven) return;
@@ -163,12 +173,31 @@ class SiteTask {
         await this.hold("needs_user", this.job.send ? "person_inserted" : "manual_send");
         return;
       }
-      await this.click();
+      const pause = sendPause();
+      this.sendAt = performance.now() + pause;
+      this.card.say(`Текст вставлен. Отправлю через ${Math.ceil(pause / 1000)} с.`);
     } finally {
       this.working = false;
     }
   }
 
+  /** The planned click, unless the person has sent or changed the text meanwhile. */
+  private async sendInTime(): Promise<void> {
+    const field = this.field();
+    if (field === undefined || !holds(field, this.job.prompt)) {
+      this.sendAt = 0;
+      await this.hold("needs_user", "form_changed");
+      return;
+    }
+    if (performance.now() < this.sendAt) return;
+    this.sendAt = 0;
+    this.working = true;
+    try {
+      await this.click();
+    } finally {
+      this.working = false;
+    }
+  }
 
   /** One click, granted by the daemon for this question, within its window. */
   private async click(): Promise<void> {
