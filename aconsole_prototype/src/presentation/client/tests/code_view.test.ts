@@ -21,12 +21,12 @@ const FILE = {
   functions: [{ qualname: "parse", name: "parse", line_start: 1, line_end: 3, complexity: 2, test: 0, points: [["condition", 2]] }],
 };
 
-function fakeClient(calls: Record<string, unknown>[]): WsClient {
+function fakeClient(calls: Record<string, unknown>[], map = MAP): WsClient {
   return {
     request: async (_method: string, params: Record<string, unknown>) => {
       calls.push(params);
       const view = params.view;
-      if (view === "map") return { data: MAP };
+      if (view === "map") return { data: map };
       if (view === "file") return { data: FILE };
       if (view === "changes") return { data: { mode: "worktree", repository: true, files: [
         { path: "src/index/reader.py", status: "M", added: 12, removed: 5, role: "source", detected_at_ms: 2 },
@@ -60,6 +60,33 @@ test("overview shows the map, the most complex functions and opens a file with i
   bar.click();
   expect(view.element.querySelector(".code-breakdown")?.textContent).toContain("2 = 1 базовый путь + 1 условие");
   expect(view.element.querySelectorAll(".code-line")).toHaveLength(4);
+});
+
+test("overview expands the ranking and switches statistics without losing the selected report", async () => {
+  const complex = Array.from({ length: 12 }, (_, index) => ({
+    ...MAP.complex[0]!, qualname: `Reader.parse${index}`, line_start: 84 + index,
+  }));
+  const view = new CodeView(document, fakeClient([], { ...MAP, complex }), "s1");
+  document.body.replaceChildren(view.switcher, view.element);
+  await settle();
+  const visible = () => view.element.querySelectorAll(".code-complex-list li:not([hidden])").length;
+  const more = view.element.querySelector<HTMLButtonElement>(".code-more")!;
+  expect(visible()).toBe(5);
+  more.click();
+  expect(visible()).toBe(12);
+  expect(more.getAttribute("aria-expanded")).toBe("true");
+  const report = view.element.querySelector<HTMLSelectElement>(".code-tables select")!;
+  expect(report.options).toHaveLength(5);
+  report.value = "Самые большие файлы";
+  report.dispatchEvent(new Event("change"));
+  expect(view.element.querySelectorAll(".code-table")).toHaveLength(1);
+  expect(view.element.querySelector(".code-table")?.textContent).toContain("reader.py");
+  view.refresh();
+  await settle();
+  expect(report.value).toBe("Самые большие файлы");
+  expect(visible()).toBe(12);
+  view.element.querySelector<HTMLButtonElement>(".code-more")!.click();
+  expect(visible()).toBe(5);
 });
 
 test("DIFF groups files by role, shows the patch and Git opens a commit in DIFF", async () => {

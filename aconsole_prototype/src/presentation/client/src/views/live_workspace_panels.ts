@@ -142,8 +142,8 @@ class LivePanel {
       reindex.addEventListener("click", () => { void this.readStatus(true); });
       this.refreshButton = reindex;
       const scope = doc.createElement("label");
-      scope.textContent = "Искать в";
       this.searchScope = doc.createElement("select");
+      this.searchScope.setAttribute("aria-label", "Искать в");
       for (const [value, title] of [["project", "Проект"], ["all", "Все проекты"]]) {
         const option = doc.createElement("option");
         option.value = value ?? "";
