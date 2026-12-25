@@ -31,7 +31,9 @@ test("without the companion a conversation works through the clipboard", async (
     await panel.getByLabel("Perplexity: Deep Research").selectOption("no");
     await panel.getByLabel("Сайт", { exact: true }).selectOption("perplexity");
     await expect(panel.getByLabel("Режим", { exact: true })).toContainText("Deep Research — недоступен");
-    await panel.getByLabel("Скилл", { exact: true }).selectOption("tech-overview");
+    await panel.locator(".web-kit > summary").click();
+    await panel.getByLabel("Обзор технологии").check();
+    await expect(panel.locator(".web-kit > summary")).toContainText("Скиллы: Обзор технологии");
     const question = panel.getByLabel("Вопрос", { exact: true });
     await question.fill("Сравнить очереди");
 

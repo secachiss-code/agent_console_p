@@ -156,7 +156,10 @@ test("the companion puts the text into the site and brings the answer back", asy
 
     // One Enter in AConsole: the site opens, gets the text, answers, and the answer is here.
     await expect(auto()).toBeChecked();
-    await panel().getByLabel("Скилл", { exact: true }).selectOption("tech-overview");
+    const kit = () => panel().locator(".web-kit > summary");
+    await kit().click();
+    await panel().getByLabel("Обзор технологии").check();
+    await expect(kit()).toContainText("Скиллы: Обзор технологии");
     const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
     // Playwright's headless pages may both look visible. Ask the extension which tab is selected.
     const activeTab = () => worker.evaluate(async () => {
@@ -172,7 +175,7 @@ test("the companion puts the text into the site and brings the answer back", asy
     const site = await opened;
     expect(await activeTab()).toEqual(appTabs);
     await expect(messages()).toHaveCount(2, { timeout: 30_000 });
-    await expect(messages().nth(0)).toHaveText("Сравнить очереди и <b>выбрать</b>");
+    await expect(messages().nth(0).locator(".web-message-text")).toHaveText("Сравнить очереди и <b>выбрать</b>");
     expect(sites()).toHaveLength(1);
     expect(await activeTab()).toEqual(appTabs);
     await expect(messages().nth(1).getByRole("heading", { name: "Вывод 1" })).toBeVisible();
@@ -234,6 +237,12 @@ test("the companion puts the text into the site and brings the answer back", asy
 
     // Where the terms are against it a person sends and takes; their own text is not touched.
     await panel().getByRole("button", { name: "+ Новый диалог" }).click();
+    // Without skills and tools the site gets the question alone.
+    await kit().click();
+    await panel().getByLabel("Обзор технологии").uncheck();
+    await expect(kit()).toContainText("Скиллы: нет");
+    await panel().getByLabel("Модель может читать проект").uncheck();
+    await expect(kit()).toContainText("Инструменты: выключены");
     await panel().getByLabel("Сайт", { exact: true }).selectOption("deepseek");
     await expect(auto()).not.toBeChecked();
     await expect(panel()).toContainText("Условия DeepSeek запрещают");
@@ -257,7 +266,7 @@ test("the companion puts the text into the site and brings the answer back", asy
     await shot("companion-site", other);
     await other.locator("#second").selectText();
     await other.getByRole("button", { name: "Забрать ответ" }).click();
-    await expect(messages()).toHaveText(["Вопрос", /Вторая часть\. \(msk\.t2\+1\) b\+1/]);
+    await expect(messages().locator(".web-message-text")).toHaveText(["Вопрос", /Вторая часть\. \(msk\.t2\+1\) b\+1/]);
     await expect(messages().nth(1)).not.toContainText("Первая часть");
 
     await page.bringToFront();
@@ -419,6 +428,10 @@ test("hard sites: a late button, new markup, spoilt digits, a lost question and 
     await expect(panel.getByText("Расширение подключено", { exact: true })).toBeVisible();
     const live = panel.locator(".web-live");
     const fixes = panel.locator(".web-fixes");
+    // This is about delivery: the question goes without the rules of the tools.
+    await panel.locator(".web-kit > summary").click();
+    await panel.getByLabel("Модель может читать проект").uncheck();
+    await expect(panel.locator(".web-kit > summary")).toContainText("Инструменты: выключены");
     const ask = async (site: string, text: string, auto: boolean) => {
       await panel.getByRole("button", { name: "+ Новый диалог" }).click();
       await panel.getByLabel("Сайт", { exact: true }).selectOption(site);
@@ -432,16 +445,16 @@ test("hard sites: a late button, new markup, spoilt digits, a lost question and 
 
     // A late button is waited for; the question counts as sent when the site shows it.
     const late = await ask("perplexity", "Порт 8080?", true);
-    await expect(panel.locator(".web-message")).toHaveText(["Порт 8080?", /Поздняя кнопка сработала/], { timeout: 30_000 });
+    await expect(panel.locator(".web-message-text")).toHaveText(["Порт 8080?", /Поздняя кнопка сработала/], { timeout: 30_000 });
     await late.close();
 
     // A site whose question we no longer recognise by its marks gives the answer back all the same,
     // well before the minute after which a person would have to decide.
     const fresh = await ask("gemini", "Что такое интернет?", true);
     await expect(fresh.getByRole("status")).toContainText("Вопрос на сайте", { timeout: 20_000 });
-    await expect(panel.locator(".web-message")).toHaveText(["Что такое интернет?", /Ответ нового дизайна/], { timeout: 30_000 });
+    await expect(panel.locator(".web-message-text")).toHaveText(["Что такое интернет?", /Ответ нового дизайна/], { timeout: 30_000 });
     // The same conversation goes on with another model, which gets everything said before.
-    await panel.getByLabel("Продолжить в другом сервисе").selectOption("claude");
+    await panel.getByLabel("Сайт", { exact: true }).selectOption("claude");
     await expect(panel.locator(".web-message")).toHaveCount(2);
     await panel.getByLabel("Отправлять и забирать ответ автоматически").check();
     const next = context.waitForEvent("page");
@@ -458,10 +471,10 @@ test("hard sites: a late button, new markup, spoilt digits, a lost question and 
     await other.close();
     await fresh.close();
     const short = await ask("deepseek", "Длинный вопрос?", true);
-    await expect(panel.locator(".web-message")).toHaveText(["Длинный вопрос?", /Ответ без вопроса/], { timeout: 40_000 });
+    await expect(panel.locator(".web-message-text")).toHaveText(["Длинный вопрос?", /Ответ без вопроса/], { timeout: 40_000 });
     await short.close();
     const moved = await ask("chatgpt", "Новая страница?", true);
-    await expect(panel.locator(".web-message")).toHaveText(["Новая страница?", /Ответ на новой странице/], { timeout: 40_000 });
+    await expect(panel.locator(".web-message-text")).toHaveText(["Новая страница?", /Ответ на новой странице/], { timeout: 40_000 });
     await moved.close();
 
     // Spoilt digits are never sent; closed before any click, the question may be prepared again.

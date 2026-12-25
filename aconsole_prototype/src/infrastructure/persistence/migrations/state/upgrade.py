@@ -33,6 +33,7 @@ adds the ``review_diff`` kind used by K10 without rewriting ``0009`` rows.
 ``upgrade(path, "0024")`` adds the language, role and function metrics of indexed files.
 ``upgrade(path, "0025")`` links a web dialog to the one it continues on another site.
 ``upgrade(path, "0026")`` gives every web dialog the work session it belongs to.
+``upgrade(path, "0027")`` adds files, tools and estimated tokens of web dialogs.
 """
 
 from __future__ import annotations

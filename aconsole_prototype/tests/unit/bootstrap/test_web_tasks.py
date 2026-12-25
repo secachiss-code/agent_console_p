@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import final
 
 import pytest
-from tests.unit.bootstrap.web_rig import claim, event, web_rpc
+from tests.unit.bootstrap.web_rig import claim, event, head, web_rpc
 from tests.unit.bootstrap.workspace_rig import WorkspaceRig
 
 from application.use_cases.read_app_snapshot import Principal
@@ -173,19 +173,19 @@ def test_a_conversation_moves_to_other_sites_with_everything_said(tmp_path: Path
             assert [item.provider_id for item in state.earlier] == ["perplexity"] * 2
             _ = await web.queue.import_answer(who, dto.WebImportParams(
                 task_id=second, text="Нет хранения.", session_url="https://gemini.google.com/app/1"))
-            # Said on the old site after the move: not a part of the new conversation.
+            # Said on the first site meanwhile: the second one is told what it has missed.
             await asyncio.sleep(0.01)
             _ = await web.ask(who, _ask("Позже?", first))
             _ = await web.queue.import_answer(who, dto.WebImportParams(task_id=first, text="Да."))
             state = await web.ask(who, _ask("Точно?", second))
-            assert next(item for item in state.tasks if item.task_id == second).prompt == "Точно?"
+            prompt = head(state, second).prompt
+            assert "ты пропустил" in prompt and "Позже?" in prompt and prompt.endswith("Точно?")
+            assert "Нет хранения." not in prompt and "Что такое NATS?" not in prompt
             state = await web.ask(who, dto.WebAskParams(
                 text="Итог?", provider_id="kimi", mode_id="chat", continues=second))
-            assert [item.text for item in state.earlier][:4] == [
-                "Что такое NATS?", "Брокер, см. [сайт](https://nats.io/).", "А минусы?",
-                "Нет хранения."]
-            prompt = next(item for item in state.tasks if item.task_id == state.selected).prompt
-            assert "Ответ модели Gemini:\nНет хранения." in prompt and "Позже?" not in prompt
+            assert state.selected is not None and len(state.tasks) == 3
+            prompt = head(state, state.selected).prompt
+            assert "Ответ модели Gemini:\nНет хранения." in prompt and "Позже?" in prompt
             # The question without an answer is not told as something that was discussed.
             assert "Точно?" not in prompt
             with pytest.raises(AconsoleError, match="удалён"):
@@ -200,7 +200,9 @@ def test_a_long_conversation_keeps_its_end_and_the_question() -> None:
              for number in range(20) for role in ("question", "answer")]
     text = handoff(turns, "Дальше?")
     assert len(text) < HISTORY_CHARS + 1000 and text.endswith("Дальше?")
-    assert "answer 19 " in text and "answer 0 " not in text and "не вошли" in text
+    assert "answer 19 " in text and "не вошли" in text
+    # The goal is told in any case, the rest of the beginning is left out.
+    assert "question 0 " in text and "answer 0 " not in text and "КОРОТКО О БОЛЕЕ РАННЕМ" in text
     huge = handoff([Turn("question", "q", "Kimi", "Начало"),
                     Turn("answer", "q", "Kimi", "а" * 90_000 + "конец")], "Дальше?")
     assert "Начало" in huge and "сокращена" in huge and "конец" in huge

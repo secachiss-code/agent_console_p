@@ -1,5 +1,5 @@
 import {
-  PROTOCOL, pageMessage, siteMessage, type Answer, type Delivery, type DeliveryReply, type FromPage,
+  PROTOCOL, pageMessage, siteMessage, type Answer, type Delivery, type DeliveryReply, type FilePart, type FromPage,
   type FromSite, type Job, type JobState, type TabJob, type ToPage, type ToSite,
 } from "./messages";
 import { LIMITS_KEY, SHOWN_KEY, keptRows, merge, severity, tightest, type LimitRow } from "./limits";
@@ -54,12 +54,15 @@ async function tell(message: ToPage): Promise<void> {
 
 /** Ask an AConsole page of the project to tell the daemon; the page that claimed the job first. */
 async function deliver(job: Job, event: Delivery, reason: string): Promise<DeliveryReply | null> {
-  const message: ToPage = { kind: "deliver", project: job.project, task: job.task, question: job.question,
-    attempt: job.attempt, event, reason };
+  return throughPage<DeliveryReply>(job, { kind: "deliver", project: job.project, task: job.task,
+    question: job.question, attempt: job.attempt, event, reason });
+}
+
+async function throughPage<T extends object>(job: Job, message: ToPage): Promise<T | null> {
   const pages = (await chrome.tabs.query({ url: [...PAGES] })).map((tab) => tab.id)
     .filter((id): id is number => id !== undefined).sort((a, b) => Number(b === job.page) - Number(a === job.page));
   for (const page of pages) {
-    const reply = await chrome.tabs.sendMessage(page, message).catch(() => null) as DeliveryReply | null;
+    const reply = await chrome.tabs.sendMessage(page, message).catch(() => null) as T | null;
     if (reply !== null && typeof reply === "object") return reply;
   }
   return null;
@@ -204,6 +207,10 @@ async function fromSite(message: FromSite, tab: number, sender: ChromeSender): P
     const reply = await deliver(found.job, message.event, message.reason);
     if (message.event === "begin_send" && reply?.granted === true) await mark(tab, message.attempt, { granted: true });
     return reply;
+  }
+  if (message.kind === "file") {
+    return throughPage<FilePart>(found.job, { kind: "file", project: found.job.project, task: found.job.task,
+      question: found.job.question, attempt: found.job.attempt, file: message.file, offset: message.offset });
   }
   const answer: Answer = {
     id: crypto.randomUUID(), reply: message.reply, project: found.job.project, task: found.job.task,

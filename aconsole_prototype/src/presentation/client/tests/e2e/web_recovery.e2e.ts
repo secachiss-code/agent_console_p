@@ -132,7 +132,7 @@ test("a stopped browser: before the click the question goes again, after it a pe
     const panel = page.locator(".web-panel");
     await panel.locator(".web-list li", { hasText: "Дойдёт ли?" }).locator("button").first().click();
     // The claim of the stopped browser runs out (30 s); the new one takes the question.
-    await expect(panel.locator(".web-message")).toHaveText(["Дойдёт ли?", /Доставлено после перезапуска/],
+    await expect(panel.locator(".web-message-text")).toHaveText(["Дойдёт ли?", /Доставлено после перезапуска/],
       { timeout: 90_000 });
     expect(clicks.perplexity).toBe(1);
 

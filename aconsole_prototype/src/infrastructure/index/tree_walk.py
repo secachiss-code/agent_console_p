@@ -22,7 +22,7 @@ from infrastructure.index.file_scanner import (
 )
 from infrastructure.index.language_detect import known_name
 
-_EXCLUDED = EXCLUDED_DIRECTORIES | {
+EXCLUDED = EXCLUDED_DIRECTORIES | {
     ".aconsole", "__pycache__", "venv", "env", "dist", "build", "target", "bin", "obj", "vendor",
     ".next", ".nuxt", ".idea", ".vs", ".ruff_cache", ".pytest_cache", ".mypy_cache", ".hypothesis",
     ".import_linter_cache", ".vite", ".cache", "coverage", "test-results"}
@@ -60,7 +60,7 @@ def walk_tree(root: Path, skip: frozenset[str] = NO_SKIP) -> dict[str, TreeEntry
     for directory, folders, names in os.walk(base, onerror=unlisted, followlinks=False):
         here = Path(directory)
         folders[:] = sorted(name for name in folders
-                            if name not in _EXCLUDED and not (here / name).is_symlink()
+                            if name not in EXCLUDED and not (here / name).is_symlink()
                             and not (skip and (here / name).relative_to(base).as_posix() in skip))
         for name in names:
             suffix = Path(name).suffix

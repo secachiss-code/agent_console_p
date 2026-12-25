@@ -15,6 +15,7 @@ import {
 } from "./usage_report_model";
 import { UsageReportView, type UsageEventsState } from "./usage_report_view";
 import type { WorkspaceKey } from "./shell_view";
+import { WebUsageView } from "./web_usage";
 
 const POLL_MS = 15_000;
 const SCOPES: readonly (readonly [UsageScope, string])[] = [
@@ -53,6 +54,7 @@ export class UsagePanel {
   private disposed = false;
   private readonly status: HTMLElement;
   private readonly view: UsageReportView;
+  private readonly web: WebUsageView;
   private readonly scopeSelect: HTMLSelectElement;
   private readonly from: HTMLInputElement;
   private readonly to: HTMLInputElement;
@@ -128,6 +130,7 @@ export class UsagePanel {
     this.status.setAttribute("role", "status");
     const content = doc.createElement("div");
     host.append(toolbar, this.status, content);
+    this.web = new WebUsageView(host, client, content);
     this.view = new UsageReportView(content, {
       select: (key) => { this.selected = key; this.events = null; void this.load(); },
       filter: (kind, id) => { this.addFilter(kind, id); },
@@ -220,6 +223,7 @@ export class UsagePanel {
       button.setAttribute("aria-pressed", String(button.dataset.step === this.step));
     }
     if (this.base === null) this.status.textContent = "Загрузка…";
+    void this.web.load(this.scope, this.key.sessionId, this.period);
     try {
       const narrowed = this.selected === null ? null
         : intervalPeriod(this.selected, this.step, this.period);

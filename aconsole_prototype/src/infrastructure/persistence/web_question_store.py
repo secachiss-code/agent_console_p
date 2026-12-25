@@ -108,7 +108,9 @@ def views(connection: sqlite3.Connection, task_id: str) -> tuple[WebQuestionView
     found = rows(connection, """SELECT json_object('question_id', q.question_id, 'seq', q.seq,
         'turn', q.turn, 'state', q.state, 'reason', q.reason,
         'granted', json(CASE q.granted WHEN 1 THEN 'true' ELSE 'false' END),
-        'answer_id', q.answer_id, 'title', substr(COALESCE(m.text, ''), 1, 120))
+        'answer_id', q.answer_id, 'title', substr(COALESCE(m.text, ''), 1, 120),
+        'sent', json(CASE q.parts_json WHEN '' THEN 'null' ELSE q.parts_json END),
+        'answer_tokens', q.answer_tokens)
         FROM web_questions q LEFT JOIN web_messages m ON m.task_id = q.task_id
         AND m.message_id = q.question_id AND m.role = 'question'
         WHERE q.task_id = ? ORDER BY q.seq DESC LIMIT 200""", (task_id,))

@@ -32,6 +32,8 @@ _SELECT = f"""SELECT json_object('task_id', t.task_id, 'provider_id', t.provider
     'head_question', COALESCE(h.question_id, ''), 'head_state', COALESCE(h.state, ''),
     'head_reason', COALESCE(h.reason, ''), 'auto_steps', t.auto_steps,
     'continues', t.continues, 'session_id', t.session_id,
+    'asked_at_ms', (SELECT COALESCE(MAX(a.created_at_epoch_ms), 0) FROM web_questions a
+        WHERE a.task_id = t.task_id AND a.turn <> 'tool_results'),
     'waiting', (SELECT COUNT(*) FROM web_questions w WHERE w.task_id = t.task_id
         AND w.state NOT IN ('answered', 'cancelled')) - (h.question_id IS NOT NULL))
     FROM web_tasks t LEFT JOIN web_questions h ON h.task_id = t.task_id

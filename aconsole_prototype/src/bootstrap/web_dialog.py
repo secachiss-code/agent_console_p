@@ -2,20 +2,17 @@
 
 from __future__ import annotations
 
-import sqlite3
-
 from msgspec import structs
 
 from application.use_cases.web_delivery_rules import LEASE_MS
-from application.use_cases.web_handoff import Turn, handoff
 from application.use_cases.web_question_dto import WebQuestion
 from application.use_cases.web_report import prompt
 from bootstrap.browser_errors import invalid
 from contracts import web_dto as dto
 from contracts import web_queue_dto as queue_dto
+from contracts.web_work_dto import WebFileView
 from core.tools.id_generator import IdGenerator
 from infrastructure.persistence.web_settings_store import AGENT_POLICIES, WebSettings
-from infrastructure.persistence.web_thread_store import thread
 from infrastructure.web.web_catalog import WebAccountCatalog
 
 MAX_QUESTION = 50_000
@@ -53,22 +50,6 @@ def next_question(
     return structs.replace(found, prompt=prompt(skill, text))
 
 
-def continued(
-    catalog: WebAccountCatalog, connection: sqlite3.Connection, task: dto.WebTaskView, text: str,
-) -> dto.WebTaskView:
-    """``task`` with what was said on other sites, until its own site has the conversation."""
-    if not task.continues or task.session_url:
-        return task
-
-    def title(ident: str) -> str:
-        found = catalog.providers.get(ident)
-        return found.title if found else ident
-
-    past = [Turn(item.role, item.question_id, title(item.provider_id), item.text)
-            for item in thread(connection, task.continues)]
-    return next_question(catalog, task, handoff(past, text))
-
-
 def automatic(provider: dto.WebProvider, settings: WebSettings) -> bool:
     """A site whose terms speak against automation waits for a person to allow it."""
     return settings.auto.get(provider.id, provider.terms == "")
@@ -93,7 +74,7 @@ def providers(
 
 def job(
     catalog: WebAccountCatalog, task: dto.WebTaskView, question: WebQuestion, attempt: str,
-    prompt: str, auto: bool,
+    prompt: str, auto: bool, files: tuple[WebFileView, ...] = (),
 ) -> queue_dto.WebJob | None:
     """A claimed question for the companion; it sends only on a site allowed to."""
     provider = catalog.providers.get(task.provider_id)
@@ -105,7 +86,8 @@ def job(
         task_id=task.task_id, question_id=question.question_id, attempt_id=attempt,
         provider_id=provider.id, url=task.session_url or provider.url,
         resumed=task.session_url != "", mode=mode, prompt=prompt,
-        send=auto and (task.session_url != "" or first_mode), lease_ms=LEASE_MS)
+        send=auto and (task.session_url != "" or first_mode), lease_ms=LEASE_MS,
+        files=files)
 
 
 def configured(

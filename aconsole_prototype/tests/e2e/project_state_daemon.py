@@ -43,6 +43,7 @@ def _prepare(base: Path) -> tuple[Path, Path]:
     root.mkdir()
     settings_path.parent.mkdir()
     _ = (root / "app.py").write_text("x = 1  # FIXME before\n", encoding="utf-8")
+    _ = (root / "photo.png").write_bytes(b"\x89PNG\r\n\x1a\n" + bytes(range(256)) * 1000)
     executable = base / "agent"
     _ = executable.write_text(f"#!{sys.executable} -I\n{_AGENT}", encoding="utf-8")
     executable.chmod(0o755)

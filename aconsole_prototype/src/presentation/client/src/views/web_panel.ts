@@ -9,6 +9,10 @@ import { messageOf } from "../store/project_state_follower";
 import { currentDialog, webNeedsPerson, webProgress } from "../store/web_sessions";
 import type { JsonValue, WsClient } from "../transport/ws_client";
 import { renderSafeMarkdown } from "./concept_view";
+import type { WebCallView } from "../contracts/web_work";
+import { WebFileShelf } from "./web_file_shelf";
+import { WebKit } from "./web_kit";
+import { callList, estimated, fileChips, RESULTS, sentLine, withoutCalls } from "./web_message_parts";
 import type { WorkspaceKey } from "./shell_view";
 
 /** Decisions of a person about the head question, by its state. */
@@ -32,10 +36,7 @@ interface Draft {
   readonly task: string | null;
   readonly provider: string;
   readonly mode: string;
-  readonly skill: string;
   readonly text: string;
-  /** The dialog a new one goes on with, on another site. */
-  readonly from?: string | null;
 }
 
 /** Links of copied HTML: the plain text of a page has their captions without addresses. */
@@ -79,7 +80,6 @@ export class WebPanel {
   private readonly choices: HTMLElement;
   private readonly provider: HTMLSelectElement;
   private readonly mode: HTMLSelectElement;
-  private readonly skill: HTMLSelectElement;
   private readonly hint: HTMLElement;
   private readonly chat: HTMLElement;
   private readonly live: HTMLElement;
@@ -94,7 +94,8 @@ export class WebPanel {
   private readonly answerFor: HTMLElement;
   private readonly link: HTMLInputElement;
   private readonly remove: HTMLButtonElement;
-  private readonly move: HTMLSelectElement;
+  private readonly shelf: WebFileShelf;
+  private readonly kit: WebKit;
   private readonly actions: HTMLButtonElement[];
   private readonly unsubscribe: () => void;
   private readonly key: string;
@@ -102,10 +103,9 @@ export class WebPanel {
   private links: WebSource[] = [];
   private state: WebState | null = null;
   private messages: readonly WebMessageView[] = [];
-  /** What this dialog took over from other sites. */
+  /** What was said on the other sites of this conversation. */
   private earlier: readonly WebMessageView[] = [];
-  /** The dialog that the new question goes on with on another site. */
-  private from: string | null = null;
+  private calls: readonly WebCallView[] = [];
   /** A choice of automatic work the daemon has not confirmed yet. */
   private wanted: { readonly site: string; readonly auto: boolean } | null = null;
   private questions: readonly WebQuestionView[] = [];
@@ -167,19 +167,14 @@ export class WebPanel {
     this.head = this.el("div", "web-head");
     this.provider = this.el("select");
     this.mode = this.el("select");
-    this.skill = this.el("select");
     this.hint = this.el("p", "settings-hint");
     this.choices = this.el("div", "web-choices");
-    this.choices.append(this.field("Сайт", this.provider), this.field("Режим", this.mode),
-      this.field("Скилл", this.skill));
+    this.choices.append(this.field("Сайт", this.provider), this.field("Режим", this.mode));
     this.provider.addEventListener("change", () => { this.modes(); this.render(); });
     this.mode.addEventListener("change", () => { this.render(); });
     this.remove = this.button("Удалить диалог", () => { this.askRemove(); });
     // A Web session is deleted as any other: from its row.
     this.remove.hidden = own;
-    this.move = this.el("select", "web-move");
-    this.move.setAttribute("aria-label", "Продолжить в другом сервисе");
-    this.move.addEventListener("change", () => { this.moveTo(this.move.value); });
 
     this.chat = this.el("div", "web-chat");
     this.chat.hidden = true;
@@ -216,11 +211,14 @@ export class WebPanel {
     this.submit = this.text("button", "Отправить", "web-primary");
     this.submit.type = "submit";
     const buttons = this.el("div", "web-actions");
-    buttons.append(this.autoRow, this.submit);
+    this.shelf = new WebFileShelf(this.doc, client, this.session, (text, failed) => { this.say(text, failed); });
+    this.shelf.listen(this.input);
+    this.kit = new WebKit(this.doc, client, this.session, () => this.send("web.list", {}));
+    buttons.append(this.shelf.button, this.shelf.picker, this.autoRow, this.submit);
     const composer = this.el("div", "web-composer");
-    composer.append(this.input, buttons);
+    composer.append(this.shelf.root, this.input, buttons);
     this.deliveryHint = this.el("p", "settings-hint");
-    form.append(this.choices, this.hint, composer, this.deliveryHint, this.terms);
+    form.append(this.choices, this.hint, composer, this.deliveryHint, this.terms, this.kit.root);
     form.addEventListener("input", () => { this.keepDraft(); });
     form.addEventListener("change", () => { this.keepDraft(); });
 
@@ -269,26 +267,25 @@ export class WebPanel {
       }
     }
     this.options(this.provider, this.state.providers.map((item) => [item.id, item.title]));
-    this.options(this.skill, [["", "Без скилла"],
-      ...this.state.skills.map((item): [string, string] => [item.id, item.title])]);
     const draft = this.draft();
     if (draft !== null) this.provider.value = draft.provider;
     if (this.provider.selectedIndex < 0) this.provider.selectedIndex = 0;
     this.modes(draft?.mode);
-    this.skill.value = draft?.skill ?? "";
-    if (this.skill.selectedIndex < 0) this.skill.selectedIndex = 0;
     this.input.value = draft?.text ?? "";
     this.companion?.hello(this.state.companion?.version);
     const latest = this.own ? currentDialog(this.tasksHere())?.task_id : this.tasksHere()[0]?.task_id;
     const wanted = draft === null ? latest : draft.task;
     const exists = (id: string | null | undefined): boolean => this.tasksHere().some((item) => item.task_id === id);
-    if (draft?.task === null && draft.from != null && exists(draft.from)) {
-      await this.choose(draft.from);
-      this.moveTo(draft.provider, draft.mode);
-      return;
-    }
     // A Web session has one conversation: a new one is another session.
-    await this.choose(exists(wanted) ? wanted ?? null : this.own ? latest ?? null : null);
+    const chosen = exists(wanted) ? wanted ?? null : this.own ? latest ?? null : null;
+    await this.choose(chosen);
+    // The site chosen for the next question survives a rebuild too.
+    if (draft !== null && chosen !== null && chosen === draft.task && this.site(draft.provider) !== undefined) {
+      this.provider.value = draft.provider;
+      this.modes(draft.mode);
+      this.keepDraft();
+      this.render();
+    }
   }
 
   /** One command at a time; its failure is shown and nothing typed is lost. */
@@ -316,46 +313,34 @@ export class WebPanel {
       this.messages = state.messages ?? [];
       this.earlier = state.earlier ?? [];
       this.questions = state.questions ?? [];
+      this.calls = state.calls ?? [];
     }
+    this.kit.update(state.skills, state.skills_folder ?? "");
     this.render();
     return state;
   }
 
   private async choose(id: string | null): Promise<void> {
-    if (this.current !== id || this.from !== null) {
+    if (this.current !== id) {
       this.earlier = [];
-      this.from = null;
+      this.calls = [];
       this.answer.value = this.link.value = "";
       this.links = [];
       this.messages = [];
       this.questions = [];
     }
     this.current = id;
+    const task = this.task();
+    if (task !== undefined) {
+      this.provider.value = task.provider_id;
+      this.modes(task.mode_id);
+    }
     if (id === null) this.search.value = "";
     this.remove.dataset.sure = "false";
     this.remove.textContent = "Удалить диалог";
     this.keepDraft();
     this.render();
     if (id !== null) await this.send("web.read", { task_id: id });
-  }
-
-  /** The next question goes to another site together with this conversation. */
-  private moveTo(provider: string, mode?: string): void {
-    const task = this.task();
-    if (task === undefined || this.site(provider) === undefined) return;
-    this.earlier = [...this.earlier,
-      ...this.messages.map((item) => ({ ...item, provider_id: task.provider_id }))];
-    this.messages = [];
-    this.questions = [];
-    this.answer.value = this.link.value = "";
-    this.links = [];
-    this.from = task.task_id;
-    this.current = null;
-    this.provider.value = provider;
-    this.modes(mode);
-    this.keepDraft();
-    this.render();
-    this.input.focus();
   }
 
   /** The question joins the queue of the conversation; the page with the companion sends it. */
@@ -365,12 +350,16 @@ export class WebPanel {
       this.input.focus();
       return "";
     }
-    const params: AskParams = this.current !== null ? { text, task_id: this.current } : {
-      text, provider_id: this.provider.value, mode_id: this.mode.value, skill_id: this.skill.value,
+    if (this.shelf.busy) throw new Error("Файл ещё добавляется: отправьте вопрос чуть позже.");
+    const files = this.shelf.files;
+    const more: AskParams = files.length === 0 ? {} : { files: files.map((file) => file.file_id) };
+    const from = this.moving() ? this.current : null;
+    const params: AskParams = this.current !== null && from === null ? { text, task_id: this.current, ...more } : {
+      text, provider_id: this.provider.value, mode_id: this.mode.value,
       session_id: this.session,
-      ...(this.from === null ? {} : { continues: this.from }),
+      ...(from === null ? {} : { continues: from }), ...more,
     };
-    const place = this.from === null ? "" : `${this.from}>${this.provider.value}|`;
+    const place = `${from === null ? "" : `${from}>${this.provider.value}|`}${files.map((file) => `${file.file_id}|`).join("")}`;
     // A lost answer is asked again with the same request: the daemon queues it once. The
     // text is the key: after a reconnect the list may already show the dialog it created.
     const state = await this.asks.send(`web.ask|${this.session}|${place}${text}`, params,
@@ -378,8 +367,9 @@ export class WebPanel {
     if (state === null) return "Вопрос уже отправляется.";
     // Only the text that went is cleared: a person may have typed more meanwhile.
     if (this.input.value === text) this.input.value = "";
+    this.shelf.sent(files);
     this.current = state.selected ?? null;
-    this.from = null;
+    this.calls = state.calls ?? [];
     this.earlier = state.earlier ?? [];
     this.messages = state.messages ?? [];
     this.questions = state.questions ?? [];
@@ -389,7 +379,8 @@ export class WebPanel {
       void this.companion.deliver();
       return "";
     }
-    return this.byHand();
+    const done = await this.byHand();
+    return files.length === 0 || done === "" ? done : `${done} Файлы приложите на сайте сами.`;
   }
 
   /** Without the companion a person sends: the text goes to the clipboard and the site opens. */
@@ -444,8 +435,26 @@ export class WebPanel {
 
   /** Other modes are switched on at the site, so the first question waits for a person. */
   private usual(task: WebTaskView | undefined): boolean {
-    if (task !== undefined && task.session_url !== "") return true;
-    return this.site(this.siteId())?.modes[0]?.id === (task?.mode_id ?? this.mode.value);
+    const known = this.moving() ? this.taken() : task;
+    if (known !== undefined && known.session_url !== "") return true;
+    return this.site(this.siteId())?.modes[0]?.id === this.mode.value;
+  }
+
+  /** The next question goes to another site, or to another mode, with this conversation. */
+  private moving(): boolean {
+    const task = this.task();
+    return task !== undefined && !this.ofConcept(task) &&
+      (task.provider_id !== this.provider.value || task.mode_id !== this.mode.value);
+  }
+
+  /** The dialog of a Web session that the chosen site already has. */
+  private taken(): WebTaskView | undefined {
+    return !this.own ? undefined : this.tasksHere().find((item) => !item.closed && item.session_url !== ""
+      && item.provider_id === this.provider.value && item.mode_id === this.mode.value);
+  }
+
+  private ofConcept(task: WebTaskView): boolean {
+    return task.origin_session?.startsWith("concept:") === true;
   }
 
   /** The companion has news; a saved answer is read from the project. */
@@ -462,7 +471,7 @@ export class WebPanel {
 
   /** Another window has begun the conversation of this Web session. */
   private async join(): Promise<void> {
-    const begun = this.own && this.from === null ? currentDialog(this.tasksHere()) : undefined;
+    const begun = this.own ? currentDialog(this.tasksHere()) : undefined;
     if (begun !== undefined && this.current === null && !this.disposed) await this.choose(begun.task_id);
   }
 
@@ -567,8 +576,8 @@ export class WebPanel {
     const state = this.state;
     if (state === null) return;
     const tasks = this.tasksHere();
-    // A Web session shows its list when there is a choice: another site, or the way back from a move.
-    this.history.hidden = tasks.length < (this.own && this.from === null ? 2 : 1);
+    // A Web session shows its list when there is a choice of a site.
+    this.history.hidden = tasks.length < (this.own ? 2 : 1);
     this.search.hidden = tasks.length < 6 && !this.search.value;
     const needle = this.search.value.trim().toLocaleLowerCase("ru");
     const shown = !needle ? tasks : tasks.filter((item) => {
@@ -601,42 +610,44 @@ export class WebPanel {
     const task = this.task();
     const site = this.site(this.siteId());
     this.drawHistory();
-    const source = state.tasks.find((item) => item.task_id === this.from);
-    this.heading.textContent = task?.title ?? (source ? `Продолжение: ${source.title}` : "Новый вопрос");
+    const moving = this.moving();
+    const concept = task !== undefined && this.ofConcept(task);
+    const agent = task !== undefined && Boolean(task.origin_session);
+    this.heading.textContent = task?.title ?? "Новый вопрос";
     this.heading.title = this.heading.textContent;
     // The row of the session names the conversation already.
     this.heading.hidden = this.own && task !== undefined;
-    this.heading.classList.toggle("is-new", task === undefined && source === undefined);
+    this.heading.classList.toggle("is-new", task === undefined);
     this.sites.replaceChildren(...state.providers.map((item) => this.account(item, state)));
     this.guide(state);
 
     const connected = this.companion?.version != null;
-    this.choices.hidden = task !== undefined;
-    this.hint.hidden = task !== undefined;
-    this.hint.textContent = [source ? `${site?.title ?? "Сервис"} получит эту переписку вместе с вашим вопросом.` : "",
+    // The dialog of a concept stays with its concept and its tools.
+    this.choices.hidden = concept;
+    this.kit.root.hidden = this.shelf.button.hidden = concept || (agent && !moving);
+    this.hint.hidden = task !== undefined && !moving;
+    this.hint.textContent = [!moving ? "" : this.taken() !== undefined
+      ? `${site?.title ?? "Сервис"} продолжит свой диалог и получит то, что пропустил.`
+      : `${site?.title ?? "Сервис"} получит эту переписку вместе с вашим вопросом.`,
       site?.modes.find((item) => item.id === this.mode.value)?.hint ?? ""].filter(Boolean).join(" ");
     this.head.hidden = task === undefined;
     if (task !== undefined && this.head.dataset.task !== `${task.task_id}${task.session_url}`) {
       this.head.dataset.task = `${task.task_id}${task.session_url}`;
-      const mode = site?.modes.find((item) => item.id === task.mode_id)?.title ?? task.mode_id;
+      const place = this.site(task.provider_id);
+      const mode = place?.modes.find((item) => item.id === task.mode_id)?.title ?? task.mode_id;
       const open = this.el("a");
       open.href = task.session_url;
       open.target = "_blank";
       open.rel = "noopener noreferrer";
       open.textContent = "Открыть на сайте";
       open.hidden = task.session_url === "";
-      this.head.replaceChildren(this.text("strong", `${site?.title ?? task.provider_id} · ${mode}`),
-        open, this.move, this.remove);
-      this.options(this.move, [["", "Продолжить в…"], ...state.providers
-        .filter((item) => item.id !== task.provider_id).map((item): [string, string] => [item.id, item.title])]);
-      // The dialog of a concept stays with its concept and its tools.
-      this.move.hidden = task.origin_session?.startsWith("concept:") === true;
+      this.head.replaceChildren(this.text("strong", `${place?.title ?? task.provider_id} · ${mode}`),
+        open, this.remove);
     }
-    if (task !== undefined) this.move.value = "";
     this.conversation();
-    this.live.textContent = task === undefined ? "" : webProgress(task, this.companion);
+    this.live.textContent = task === undefined ? "" : webProgress(task, this.companion) || this.paused(task);
     this.decisions(task);
-    this.input.placeholder = task === undefined ? source ? "Следующий вопрос для другого сервиса" : "Что хотите узнать?" : "Продолжить диалог…";
+    this.input.placeholder = task === undefined ? "Что хотите узнать?" : moving ? `Следующий вопрос для ${site?.title ?? "другого сервиса"}` : "Продолжить диалог…";
     const usable = connected && this.companion?.outdated !== true;
     const automatic = usable && site?.auto && this.usual(task);
     this.submit.textContent = !usable ? "Скопировать и открыть сайт"
@@ -656,10 +667,21 @@ export class WebPanel {
     if (state.obstacle && !connected && this.note.textContent === "") this.say(`${state.obstacle}.`, true);
   }
 
+  /** After several turns of tools in a row the results wait for a person. */
+  private paused(task: WebTaskView): string {
+    const last = this.messages.at(-1);
+    return (task.auto_steps ?? 0) >= 6 && this.calls.some((call) => call.answer_id === last?.message_id)
+      ? "Модель шесть раз подряд запросила данные. Напишите «продолжай» или уточните вопрос: результаты уйдут вместе с ним." : "";
+  }
+
   /** Redrawn only when it has changed: a person may be reading or copying it. */
   private conversation(): void {
-    const all = [...this.earlier, ...this.messages];
-    const key = [this.current, this.from, ...all.map((item) => `${item.message_id}:${item.text.length}`)].join();
+    // One conversation, whatever sites it went through.
+    const all = [...this.earlier, ...this.messages].sort((a, b) => a.created_at_ms - b.created_at_ms);
+    const own = this.task()?.provider_id ?? this.siteId();
+    const asked = new Map(this.questions.map((item) => [item.question_id, item]));
+    const key = [this.current, this.calls.length, ...this.questions.map((item) => `${sentLine(item.sent ?? {})}${item.answer_tokens ?? 0}`),
+      ...all.map((item) => `${item.message_id}:${item.text.length}`)].join();
     if (key === this.drawn) return;
     this.drawn = key;
     this.chat.hidden = all.length === 0;
@@ -667,17 +689,25 @@ export class WebPanel {
       const box = this.el("article", "web-message");
       box.dataset.role = item.role;
       // Who answers is said where the conversation begins and where it moves to another site.
-      const place = item.provider_id || this.siteId();
-      if (this.earlier.length > 0 && (index === 0 || place !== (all[index - 1]?.provider_id || this.siteId()))) {
+      const place = item.provider_id || own;
+      if (this.earlier.length > 0 && (index === 0 || place !== (all[index - 1]?.provider_id || own))) {
         box.append(this.text("small", this.site(place)?.title ?? place, "web-place"));
       }
       const text = this.el("div", "web-message-text");
+      const about = item.provider_id ? undefined : asked.get(item.role === "question" ? item.message_id : item.question_id ?? "");
       if (item.role === "question") {
-        text.textContent = item.text;
+        const service = item.text === RESULTS;
+        box.dataset.service = String(service);
+        text.textContent = service ? "Результаты переданы модели" : item.text;
         box.append(text);
+        if ((item.files ?? []).length > 0) box.append(fileChips(this.doc, item.files ?? []));
+        const sent = sentLine(about?.sent ?? {});
+        if (sent) box.append(this.text("small", sent, "web-tokens"));
         return box;
       }
-      renderSafeMarkdown(item.text, text);
+      const calls = this.calls.filter((call) => call.answer_id === item.message_id);
+      renderSafeMarkdown(calls.length > 0 ? withoutCalls(item.text) : item.text, text);
+      if (calls.length > 0) text.append(callList(this.doc, calls));
       const tools = this.el("div", "web-message-tools");
       tools.append(this.button("Скопировать", () => {
         void this.run(async () => { await navigator.clipboard.writeText(item.text); return "Ответ скопирован."; });
@@ -685,6 +715,7 @@ export class WebPanel {
       if (!item.provider_id) {
         tools.append(this.button("Сохранить как концепт", () => { void this.run(() => this.keep(item)); }));
       }
+      if (about?.answer_tokens) tools.append(this.text("small", estimated(about.answer_tokens), "web-tokens"));
       box.append(text, tools);
       return box;
     }));
@@ -757,7 +788,7 @@ export class WebPanel {
   private keepDraft(): void {
     const draft: Draft = {
       task: this.current, provider: this.provider.value, mode: this.mode.value,
-      skill: this.skill.value, text: this.input.value, from: this.from,
+      text: this.input.value,
     };
     sessionStorage.setItem(this.key, JSON.stringify(draft));
   }
@@ -774,9 +805,10 @@ export class WebPanel {
     return this.state?.tasks.find((item) => item.task_id === this.current);
   }
 
-  /** The site of the conversation on screen, or the one chosen for a new one. */
+  /** The site that gets the next question. */
   private siteId(): string {
-    return this.task()?.provider_id ?? this.provider.value;
+    const task = this.task();
+    return task !== undefined && this.ofConcept(task) ? task.provider_id : this.provider.value;
   }
 
   private site(id: string): WebProviderView | undefined {

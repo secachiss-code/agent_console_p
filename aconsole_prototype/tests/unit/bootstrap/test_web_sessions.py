@@ -21,7 +21,7 @@ pytestmark = pytest.mark.thread_unsafe
 
 
 def _ask(text: str, **other: str) -> dto.WebAskParams:
-    return dto.WebAskParams(text=text, provider_id="gemini", mode_id="chat",
+    return dto.WebAskParams(text=text, provider_id=other.get("site", "gemini"), mode_id="chat",
                             session_id=other.get("session", ""), task_id=other.get("task"),
                             continues=other.get("continues", ""))
 
@@ -85,7 +85,7 @@ def test_dialogs_without_a_session_get_one_once(tmp_path: Path) -> None:
             assert first is not None
             _ = await web.queue.import_answer(who, dto.WebImportParams(task_id=first, text="Да"))
             moved = (await web.ask(who, _ask("Дальше", continues=first))).selected
-            branch = (await web.ask(who, _ask("В сторону", continues=first))).selected
+            branch = (await web.ask(who, _ask("В сторону", continues=first, site="kimi"))).selected
             old = (await web.ask(who, _ask("Старый"))).selected
             assert moved is not None and branch is not None and old is not None
             _ = await web.queue.import_answer(who, dto.WebImportParams(task_id=old, text="Да"))
@@ -100,6 +100,11 @@ def test_dialogs_without_a_session_get_one_once(tmp_path: Path) -> None:
             place = {item.task_id: item.session_id for item in (await web.list(who, None)).tasks}
             assert place["web_c"] == ""
             assert place[first] == place[moved] != place[branch]
+            # The branch keeps what was said before it, and nothing goes on in both.
+            said = (await web.read(who, dto.WebTaskParams(task_id=branch))).earlier
+            assert [item.text for item in said] == ["Первый", "Да"]
+            said = (await web.read(who, dto.WebTaskParams(task_id=first))).earlier
+            assert [item.text for item in said] == ["Дальше"]
             found = await _sessions(rig)
             assert set(found) == {place[first], place[branch], place[old]}
             assert all(item.web for item in found.values())

@@ -1,7 +1,8 @@
+import { attach, bytesOf, uploading } from "./attach";
 import { Card } from "./card";
 import { contentOf, holds, insert, press, sendButton, significant } from "./insert";
 import { markdownOf } from "./markdown";
-import type { Delivery, DeliveryReply, FromSite, Job, JobState, TabJob, ToSite } from "./messages";
+import type { Delivery, DeliveryReply, FilePart, FromSite, Job, JobState, TabJob, ToSite } from "./messages";
 import { sendPause } from "./pause";
 import { echoes, matches, rulesOf, type SiteRules } from "./sites";
 
@@ -20,6 +21,8 @@ const ANSWER_PROOF_TICKS = 3;
 /** How long an opened conversation may take to show its earlier messages. */
 const HISTORY_TICKS = 15;
 const RENEW_TICKS = 10;
+/** How long a site may take to upload the files of a question. */
+const UPLOAD_TICKS = 60;
 /** After the click the site has this long to show the question, then a person decides. */
 const CONFIRM_TICKS = 60;
 /** Work that goes on without a person, so also in a hidden tab. */
@@ -54,6 +57,8 @@ class SiteTask {
   private pulsing = false;
   /** When the inserted question may be sent; 0 while nothing is planned. */
   private sendAt = 0;
+  /** The attempt whose files were given to the site: they are never given twice. */
+  private filed = "";
 
   constructor(found: TabJob) {
     this.rules = rulesOf(found.job.provider);
@@ -163,10 +168,17 @@ class SiteTask {
     this.working = true;
     try {
       if (byPerson) this.count();
+      const failure = await this.giveFiles(field);
+      if (failure === "lost") return;
+      if (failure !== "") {
+        await this.hold("blocked", failure);
+        return;
+      }
       if (!await insert(field, this.job.prompt, this.rules.filesLongPaste)) {
         await this.hold("blocked", "insert_failed");
         return;
       }
+      if (this.files.length > 0 && !byPerson && !await this.uploaded()) return;
       // Noted before any click: a tab that reloads must not send twice.
       await this.move("inserted");
       if (!this.job.send || byPerson) {
@@ -179,6 +191,71 @@ class SiteTask {
     } finally {
       this.working = false;
     }
+  }
+
+  private get files(): Job["files"] {
+    return this.job.files ?? [];
+  }
+
+  /** Attach the files before the text; the reason why a person has to do it, or nothing. */
+  private async giveFiles(field: HTMLElement): Promise<string> {
+    if (this.files.length === 0 || this.filed === this.job.attempt) return "";
+    this.filed = this.job.attempt;
+    this.card.say("Прикладываю файлы…");
+    const files = await this.load();
+    // Loading may take longer than the claim lasts.
+    if (!await this.renew()) return "lost";
+    if (files === null) return "files_lost";
+    return await attach(field, files, () => ask({ kind: "pulse" })) ? "" : "files_failed";
+  }
+
+  private async load(): Promise<File[] | null> {
+    const files: File[] = [];
+    for (const { id, name, mime } of this.files) {
+      const parts: Uint8Array<ArrayBuffer>[] = [];
+      let offset = 0;
+      for (let last = false; !last;) {
+        const part = await ask({ kind: "file", attempt: this.job.attempt, file: id, offset }).catch(() => null) as FilePart | null;
+        if (part === null || part.error !== "" || part.data === "") return null;
+        const bytes = bytesOf(part.data);
+        parts.push(bytes);
+        offset += bytes.length;
+        last = part.last;
+        if (parts.length % 20 === 0 && !await this.renew()) return null;
+      }
+      files.push(new File(parts, name, { type: mime }));
+    }
+    return files;
+  }
+
+  /** Sites keep the send button asleep while they upload; ``false`` when a person has to look. */
+  private async uploaded(): Promise<boolean> {
+    for (let tick = 1; tick <= UPLOAD_TICKS; tick += 1) {
+      await ask({ kind: "pulse" });
+      if (tick % RENEW_TICKS === 0 && !await this.renew()) return false;
+      const button = matches(this.rules.send).at(-1);
+      const asleep = button !== undefined && (button.matches(":disabled") || button.getAttribute("aria-disabled") === "true");
+      if (tick >= 3 && !asleep && !uploading()) return true;
+    }
+    await this.hold("needs_user", "files_slow");
+    return false;
+  }
+
+  /** For a site that takes files from a person only. */
+  private async saveFiles(): Promise<void> {
+    const files = await this.load();
+    if (files === null) {
+      this.card.say("AConsole не передала файлы. Подготовьте вопрос заново в панели «Web».");
+      return;
+    }
+    for (const file of files) {
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(file);
+      link.download = file.name;
+      link.click();
+      setTimeout(() => { URL.revokeObjectURL(link.href); }, 60_000);
+    }
+    this.card.say("Файлы сохранены в загрузки: приложите их к вопросу.");
   }
 
   /** The planned click, unless the person has sent or changed the text meanwhile. */
@@ -251,7 +328,9 @@ class SiteTask {
     // A reloaded page does not know how many there were: only the last one counts then.
     const fresh = this.asked === Number.POSITIVE_INFINITY ? outgoing.slice(-1) : outgoing.slice(this.asked);
     const seen = clicked ? "observed" : "observed_manual";
-    if (fresh.some((item) => significant(item.innerText) === wanted)) return seen;
+    // A sent question with files shows their names next to its text.
+    const same = (text: string): boolean => this.files.length > 0 ? text.includes(wanted) : text === wanted;
+    if (fresh.some((item) => same(significant(item.innerText)))) return seen;
     // The rest holds only once the question has left the field.
     const field = this.field();
     if (field !== undefined && holds(field, this.job.prompt)) return "";
@@ -340,7 +419,9 @@ class SiteTask {
     const { mode } = this.job;
     const texts: Record<JobState, string> = {
       waiting: "Жду поле ввода. Если сайт просит войти, войдите: текст вставится сам.",
-      blocked: "Не получилось вставить текст, или в поле уже что-то есть. «Вставить» заменит его содержимое.",
+      blocked: this.files.length > 0 && this.filed === this.job.attempt
+        ? "Сайт не принял файлы или текст. Приложите файлы сами («Сохранить файлы») и нажмите «Вставить»."
+        : "Не получилось вставить текст, или в поле уже что-то есть. «Вставить» заменит его содержимое.",
       inserted: "Текст вставлен.",
       needs_user: error || `Текст вставлен. Проверьте режим «${mode}» и отправьте сами: ответ я дождусь.`,
       submitting: "Отправляю…",
@@ -362,8 +443,10 @@ class SiteTask {
     const seen = ["Вопрос виден", () => { void this.deliver("sent", "person").then((reply) => {
       if (reply?.state === "sent") void this.move("sent");
     }); }] as const;
+    const save = this.files.length === 0 ? []
+      : [["Сохранить файлы", () => { void this.saveFiles(); }] as const];
     if (this.state === "waiting") this.card.actions([copy, check]);
-    else if (this.state === "blocked" || this.state === "needs_user") this.card.actions([put, copy, take, check]);
+    else if (this.state === "blocked" || this.state === "needs_user") this.card.actions([put, copy, ...save, take, check]);
     else if (this.state === "uncertain") this.card.actions([seen, take, check]);
     else if (this.state === "lost") this.card.actions([check]);
     else this.card.actions([take, check]);

@@ -9,6 +9,8 @@ export * from "./cli_limits";
 export * from "./project_state";
 export * from "./finding_group";
 export * from "./analysis_command";
+export * from "./web_catalog";
+export * from "./web_work";
 export * from "./web_queue";
 export * from "./web";
 export * from "./concept";

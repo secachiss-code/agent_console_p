@@ -37,8 +37,10 @@ it("names the built-in agent as the daemon does", () => {
   expect(source).toContain(`"${WEB_TITLE}"`);
 });
 
-it("goes on in the dialog that no other one has taken over", () => {
-  expect(currentDialog([task("old", { updated_at_ms: 9 }), task("new", { continues: "old" })])?.task_id).toBe("new");
+it("goes on in the dialog that was asked last, also after a return to an earlier site", () => {
+  const [old, next] = [task("old", { updated_at_ms: 9, asked_at_ms: 1 }), task("new", { continues: "old", asked_at_ms: 2 })];
+  expect(currentDialog([old, next])?.task_id).toBe("new");
+  expect(currentDialog([next, { ...old, asked_at_ms: 3 }])?.task_id).toBe("old");
   expect(currentDialog([])).toBeUndefined();
 });
 

@@ -16,6 +16,8 @@ const HEADS: Readonly<Record<string, string>> = {
 };
 const REASONS: Readonly<Record<string, string>> = {
   field_busy: "в поле сайта уже есть текст", insert_failed: "текст не вставился", form_changed: "поле изменилось",
+  files_failed: "сайт не принял файл: приложите его на сайте сами", files_lost: "файл не передался на сайт",
+  files_slow: "файл всё ещё загружается на сайт",
   manual_send: "отправьте вопрос на сайте сами", person_inserted: "отправьте вопрос на сайте сами",
   auto_off: "автоотправка выключена: отправьте сами", tab_closed: "вкладка сайта закрыта",
   no_confirmation: "сайт не показал вопрос после отправки", document_changed: "страница сайта перезагрузилась после отправки",
@@ -59,9 +61,10 @@ export function webNeedsPerson(task: WebTaskView, companion: Seen): boolean {
     ["approval", "needs_user", "uncertain"].includes(task.head_state ?? "");
 }
 
-/** Where the conversation of a session goes on: the dialog no other one has taken over. */
+/** Where the conversation of a session goes on: the dialog that a person asked last. */
 export function currentDialog(tasks: readonly WebTaskView[]): WebTaskView | undefined {
-  return tasks.find((task) => !tasks.some((other) => other.continues === task.task_id)) ?? tasks[0];
+  return tasks.reduce<WebTaskView | undefined>((best, task) =>
+    best === undefined || (task.asked_at_ms ?? 0) > (best.asked_at_ms ?? 0) ? task : best, undefined);
 }
 
 /** What the row of a Web session says. */

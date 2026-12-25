@@ -49,7 +49,8 @@ def forget_dialogs(connection: sqlite3.Connection, session_id: str) -> bool:
             WHERE t.session_id = ? AND q.state IN ('submitting', 'uncertain') LIMIT 1""",
             (session_id,)) is not None:
         return False
-    _ = run(connection, "DELETE FROM web_tasks WHERE session_id = ?", session_id)
+    for table in ("web_tasks", "web_files", "web_options"):
+        _ = run(connection, f"DELETE FROM {table} WHERE session_id = ?", session_id)
     return True
 
 

@@ -26,7 +26,7 @@ PASSIVE = frozenset({
     "analysis.groups", "analysis.snippet", "fix.queue", "fix.detail", "fix.batch", "fix.events",
     "fix.profiles", "fix.models", "fix.preview",
     "extension.list", "workspace.readPanel", "web.list", "web.read", "web.pending", "concept.read",
-    "usage.read", "usage.events",
+    "usage.read", "usage.events", "web.usage",
 })
 """Sent by an open page on its own. Everything else is an action of a person."""
 

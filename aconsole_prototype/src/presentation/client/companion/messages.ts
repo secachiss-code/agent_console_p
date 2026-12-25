@@ -3,7 +3,21 @@
 import { limitRows, type LimitRow } from "./limits";
 
 /** The protocol of the daemon, the page and the companion; an older part gets no work. */
-export const PROTOCOL = 2;
+export const PROTOCOL = 3;
+
+/** A file that goes to the site before the text; its contents come part by part. */
+export interface JobFile {
+  readonly id: string;
+  readonly name: string;
+  readonly mime: string;
+}
+
+/** ``data`` is base64; ``error`` says why there is none. */
+export interface FilePart {
+  readonly data: string;
+  readonly last: boolean;
+  readonly error: string;
+}
 
 /** One question claimed by the page for one attempt. ``task`` is the conversation. */
 export interface Job {
@@ -17,6 +31,7 @@ export interface Job {
   readonly resumed: boolean;
   readonly mode: string;
   readonly prompt: string;
+  readonly files: readonly JobFile[];
   /** The companion may ask AConsole for the one click on the send button. */
   readonly send: boolean;
   /** The AConsole tab that claimed it: rights and news go there first. */
@@ -68,6 +83,10 @@ export type ToPage =
   | {
     readonly kind: "deliver"; readonly project: string; readonly task: string; readonly question: string;
     readonly attempt: string; readonly event: Delivery; readonly reason: string;
+  }
+  | {
+    readonly kind: "file"; readonly project: string; readonly task: string; readonly question: string;
+    readonly attempt: string; readonly file: string; readonly offset: number;
   };
 
 export type FromSite =
@@ -76,6 +95,7 @@ export type FromSite =
   | { readonly kind: "pulse" }
   | { readonly kind: "state"; readonly attempt: string; readonly state: JobState; readonly base: string; readonly note: string }
   | { readonly kind: "deliver"; readonly attempt: string; readonly event: Delivery; readonly reason: string }
+  | { readonly kind: "file"; readonly attempt: string; readonly file: string; readonly offset: number }
   | { readonly kind: "answer"; readonly attempt: string; readonly reply: string; readonly text: string; readonly sessionUrl: string };
 
 /**
@@ -113,6 +133,7 @@ export function siteMessage(raw: unknown): FromSite | null {
     return raw as FromSite;
   }
   if (item["kind"] === "deliver" && EVENTS.includes(String(item["event"])) && text(item["reason"], 80)) return raw as FromSite;
+  if (item["kind"] === "file" && text(item["file"], 80) && Number.isSafeInteger(item["offset"])) return raw as FromSite;
   if (item["kind"] === "answer" && text(item["reply"], 80) && text(item["text"], 8_000_000) && text(item["sessionUrl"], 4000)) {
     return raw as FromSite;
   }

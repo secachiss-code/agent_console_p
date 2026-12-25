@@ -1,8 +1,9 @@
 import {
-  COMPANION, PAGE, PROTOCOL, type Answer, type DeliveryReply, type FromPage, type Job, type JobState, type ToPage,
+  COMPANION, PAGE, PROTOCOL, type Answer, type DeliveryReply, type FilePart, type FromPage, type Job, type JobState, type ToPage,
 } from "../../companion/messages";
 import type { LimitRow } from "../../companion/limits";
 import type { WebClaim, WebDelivery } from "../contracts/web_queue";
+import type { WebFilePart } from "../contracts/web_work";
 import type { WsClient } from "../transport/ws_client";
 import { detailsOf, messageOf } from "./project_state_follower";
 
@@ -89,7 +90,8 @@ export class CompanionLink {
         try {
           await this.send({ project: this.project, task: job.task_id, question: job.question_id, attempt: job.attempt_id,
             provider: job.provider_id, url: job.url, resumed: job.resumed, mode: job.mode, prompt: job.prompt,
-            send: job.send });
+            send: job.send,
+            files: (job.files ?? []).map((file) => ({ id: file.file_id, name: file.name, mime: file.mime })) });
         } catch (reason) {
           this.errors.set(job.task_id, messageOf(reason));
           this.changed();
@@ -177,6 +179,9 @@ export class CompanionLink {
       if (message.project !== this.project || call === undefined) return;
       void this.relay(message, call);
       return;
+    } else if (message.kind === "file") {
+      if (message.project === this.project && call !== undefined) void this.fetch(message, call);
+      return;
     } else {
       if (message.answer.project === this.project && this.ready) void this.save(message.answer);
       return;
@@ -195,6 +200,19 @@ export class CompanionLink {
         reason: result.reason ?? "" };
     } catch (reason) {
       reply = { state: "", granted: false, windowMs: 0, reason: messageOf(reason) };
+    }
+    window.postMessage({ from: PAGE, call, reply }, window.location.origin);
+  }
+
+  /** One part of a file for the tab that holds its question. */
+  private async fetch(message: Extract<ToPage, { kind: "file" }>, call: string): Promise<void> {
+    let reply: FilePart;
+    try {
+      const part = await this.client.request("web.file", { task_id: message.task, question_id: message.question,
+        attempt_id: message.attempt, file_id: message.file, offset: message.offset }) as WebFilePart;
+      reply = { data: part.data, last: part.last, error: "" };
+    } catch (reason) {
+      reply = { data: "", last: true, error: messageOf(reason) };
     }
     window.postMessage({ from: PAGE, call, reply }, window.location.origin);
   }

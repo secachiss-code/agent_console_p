@@ -8,41 +8,15 @@ from __future__ import annotations
 
 import msgspec
 
+from contracts.web_catalog_dto import WebCatalog as WebCatalog
+from contracts.web_catalog_dto import WebMode as WebMode
+from contracts.web_catalog_dto import WebModeCheck as WebModeCheck
+from contracts.web_catalog_dto import WebProvider as WebProvider
 from contracts.web_queue_dto import WEB_PROTOCOL as WEB_PROTOCOL
 from contracts.web_queue_dto import WebImportParams as WebImportParams
 from contracts.web_queue_dto import WebQuestionView
 from contracts.web_queue_dto import WebSource as WebSource
-
-
-class WebMode(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):
-    """``documented``: the provider's own help names this mode for this kind of account."""
-    id: str
-    title: str
-    documented: bool
-    hint: str = ""
-
-
-class WebProvider(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):
-    id: str
-    title: str
-    url: str
-    hosts: tuple[str, ...]
-    """Where a saved link to a conversation may lead, subdomains included."""
-    terms: str = ""
-    """Why sending and taking the answer by itself needs a decision of a person here."""
-    modes: tuple[WebMode, ...]
-
-
-class WebCatalog(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):
-    providers: tuple[WebProvider, ...]
-
-
-class WebModeCheck(msgspec.Struct, frozen=True, kw_only=True):
-    """What a person saw in the account."""
-    provider_id: str
-    mode_id: str
-    available: bool
-    checked_at_ms: int
+from contracts.web_work_dto import WebCallView, WebFileView, WebOptions
 
 
 class WebSkill(msgspec.Struct, frozen=True, kw_only=True):
@@ -51,6 +25,8 @@ class WebSkill(msgspec.Struct, frozen=True, kw_only=True):
     description: str
     version: str
     body: str
+    origin: str = ""
+    """Empty for a skill of AConsole, ``personal`` or ``project``."""
 
 
 class WebAskParams(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):
@@ -65,6 +41,8 @@ class WebAskParams(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fie
     """Only for a new conversation: the dialog of another site that it takes over."""
     session_id: str = ""
     """Only for a new conversation: the work session it belongs to."""
+    files: tuple[str, ...] = ()
+    """Files added with ``web.attach``; they go to the site as they are."""
     request_id: str = ""
     """Stable for one action of a person: a repeat returns the question created first."""
 
@@ -126,6 +104,7 @@ class WebSkillView(msgspec.Struct, frozen=True, kw_only=True):
     title: str
     description: str
     version: str
+    origin: str = ""
 
 
 class WebTaskView(msgspec.Struct, frozen=True, kw_only=True):
@@ -161,6 +140,8 @@ class WebTaskView(msgspec.Struct, frozen=True, kw_only=True):
     """The dialog of another site that this one took over."""
     session_id: str = ""
     """The work session of the dialog; empty for a dialog of a concept."""
+    asked_at_ms: int = 0
+    """The latest question of the dialog: the conversation goes on where it is greatest."""
 
 
 class WebMessageView(msgspec.Struct, frozen=True, kw_only=True):
@@ -172,7 +153,8 @@ class WebMessageView(msgspec.Struct, frozen=True, kw_only=True):
     question_id: str = ""
     """The question an answer belongs to; empty when it is not known."""
     provider_id: str = ""
-    """The site of a message taken over from another dialog."""
+    """The site of a message from another dialog of the conversation."""
+    files: tuple[WebFileView, ...] = ()
 
 
 class WebCompanion(msgspec.Struct, frozen=True, kw_only=True):
@@ -191,10 +173,16 @@ class WebState(msgspec.Struct, frozen=True, kw_only=True):
     messages: tuple[WebMessageView, ...] = ()
     """The conversation ``selected``, oldest first."""
     earlier: tuple[WebMessageView, ...] = ()
-    """What it took over from other sites, oldest first."""
+    """What was said on the other sites of this conversation, oldest first."""
     companion: WebCompanion | None = None
     agents: str = "session"
     questions: tuple[WebQuestionView, ...] = ()
     """The questions of ``selected`` in their order."""
+    calls: tuple[WebCallView, ...] = ()
+    """Tools that the models of this conversation asked for."""
+    options: WebOptions | None = None
+    """Of the session of ``selected``."""
+    skills_folder: str = ""
+    """Where a person keeps skills of their own."""
     receipt: str = ""
     """The question created or the answer saved by this command."""

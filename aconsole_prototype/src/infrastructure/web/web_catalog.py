@@ -19,7 +19,7 @@ class WebAccountCatalog:
         catalog = msgspec.toml.decode((folder / "providers.toml").read_bytes(), type=WebCatalog)
         self.providers: dict[str, WebProvider] = {item.id: item for item in catalog.providers}
         self.skills: dict[str, WebSkill] = {
-            path.parent.name: read_skill(path)
+            path.parent.name: read_skill(path.read_bytes(), path.parent.name)
             for path in sorted((folder / "skills").glob("*/SKILL.md"))}
 
     def mode(self, provider_id: str, mode_id: str) -> WebMode | None:
@@ -28,14 +28,13 @@ class WebAccountCatalog:
         return next((mode for mode in modes if mode.id == mode_id), None)
 
 
-def read_skill(path: Path) -> WebSkill:
+def read_skill(raw: bytes, name: str) -> WebSkill:
     """Split ``SKILL.md`` into its header and text; the version is the hash of the file."""
-    raw = path.read_bytes()
     _, head, body = raw.decode().split("---\n", 2)
     fields = dict(line.split(": ", 1) for line in head.splitlines() if ": " in line)
     body = body.strip()
-    if fields.get("name") != path.parent.name or not body.startswith("# "):
-        raise ValueError(f"The skill {path} needs its folder name and a heading")
+    if fields.get("name") != name or not body.startswith("# "):
+        raise ValueError(f"The skill {name} needs its folder name and a heading")
     return WebSkill(
-        id=path.parent.name, title=body.splitlines()[0][2:].strip(),
+        id=name, title=body.splitlines()[0][2:].strip(),
         description=fields["description"], version=hashlib.sha256(raw).hexdigest()[:12], body=body)

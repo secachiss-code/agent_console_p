@@ -8,30 +8,30 @@ from __future__ import annotations
 
 import asyncio
 import sqlite3
-from collections.abc import Callable
 
 from application.use_cases.web_delivery_rules import SEND_WINDOW_MS
 from application.use_cases.web_question_dto import WebQuestion
+from bootstrap.web_compose import Compose, ours
 from bootstrap.web_delivery_coordinator import WebCoordinator
 from bootstrap.web_dialog import job
 from contracts import web_dto as dto
 from contracts import web_queue_dto as queue_dto
 from infrastructure.persistence import web_attempt_store as attempts
+from infrastructure.persistence import web_file_store as files
 from infrastructure.persistence import web_question_store as questions
 from infrastructure.persistence import web_resolve_store as decisions
 from infrastructure.persistence import web_task_store as store
 from infrastructure.persistence.project_db_registry import ProjectResources
 from infrastructure.persistence.web_settings_store import WebSettings
 
-type Compose = Callable[[sqlite3.Connection, dto.WebTaskView, WebQuestion], tuple[str, str]]
-"""The text for the site, or ``("", "wait")`` while the dialog is not ready, or a reason to hold."""
-
 
 async def claim(
     resources: ProjectResources, coordinator: WebCoordinator, instance: str,
-    compose: Compose | None = None,
+    compose: Compose | None = None, own: Compose | None = None,
 ) -> queue_dto.WebJob | None:
-    """At most one question for one attempt; ``None`` when there is no work."""
+    """At most one question for one attempt; ``None`` when there is no work.
+
+    ``compose`` makes the text of dialogs of concepts, ``own`` of dialogs of a person."""
     async with coordinator.lock():
         settings = coordinator.settings()
         auto, live = coordinator.auto_sites(settings), coordinator.live_runs()
@@ -44,9 +44,9 @@ async def claim(
                     continue
                 if _withheld(connection, task, head, settings, auto, live):
                     continue
-                prompt, reason = (compose(connection, task, head) if compose is not None
-                                  and task.origin_session.startswith("concept:")
-                                  else (head.prompt, ""))
+                maker = compose if task.origin_session.startswith("concept:") else (
+                    own if ours(task) else None)
+                prompt, reason = maker(connection, task, head) if maker else (head.prompt, "")
                 if reason == "wait":
                     continue
                 if reason:
@@ -55,7 +55,8 @@ async def claim(
                 attempt = attempts.start(connection, head, instance, prompt)
                 if attempt is not None:
                     return job(coordinator.catalog, task, head, attempt, prompt,
-                               task.provider_id in auto)
+                               task.provider_id in auto,
+                               files.attached(connection, task.task_id, head.question_id))
             return None
 
         return await resources.writer.submit(work)

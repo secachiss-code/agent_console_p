@@ -41,6 +41,7 @@ from infrastructure.persistence.local_workspace import list_profiles
 from infrastructure.runtime.execution_services import ExecutionServices
 from infrastructure.web.chrome_profile import ChromeProfile
 from infrastructure.web.companion_folder import CompanionFolder
+from infrastructure.web.web_skills import skills_folder
 from presentation.transport.event_ring import EventRing
 from presentation.transport.rpc_router import Handler, RpcRouter
 
@@ -100,7 +101,7 @@ class BrowserHome:
         concepts = ConceptRpc(self._projects, settings)
         concepts.register(router)
         web = WebRpc(self._projects, settings, ChromeProfile(), self._address,
-                     CompanionFolder(config.client_dir))
+                     CompanionFolder(config.client_dir), skills=skills_folder())
         concepts.attach(web.queue)
         web.register(router)
         router.register("workspace.readPanel", browser_dto.WorkspacePanelParams,

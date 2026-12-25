@@ -1,4 +1,4 @@
-import { COMPANION, PAGE, type DeliveryReply, type FromPage, type ToPage } from "./messages";
+import { COMPANION, PAGE, type FromPage, type ToPage } from "./messages";
 
 /**
  * Runs in the AConsole page and passes messages between it and the companion.
@@ -14,16 +14,16 @@ try {
 }
 
 const REPLY_MS = 20_000;
-const waiting = new Map<string, (reply: DeliveryReply | null) => void>();
+const waiting = new Map<string, (reply: unknown) => void>();
 
 const post = (message: ToPage, call?: string): void => {
   window.postMessage({ from: COMPANION, message, call }, window.location.origin);
 };
 
-/** Events of attempts wait for the daemon's answer: the companion clicks only on a grant. */
+/** Events of attempts and files wait for the daemon's answer: the companion clicks only on a grant. */
 const fromCompanion = (message: unknown, _sender: unknown, reply: (value: unknown) => void): boolean | void => {
   const item = message as ToPage;
-  if (item.kind !== "deliver") {
+  if (item.kind !== "deliver" && item.kind !== "file") {
     post(item);
     return;
   }
@@ -41,7 +41,7 @@ const heard = (event: MessageEvent<unknown>): void => {
     return;
   }
   const data = event.data as {
-    readonly from?: unknown; readonly message?: FromPage; readonly call?: string; readonly reply?: DeliveryReply;
+    readonly from?: unknown; readonly message?: FromPage; readonly call?: string; readonly reply?: unknown;
   } | null;
   if (data?.from !== PAGE) return;
   if (data.call !== undefined) waiting.get(data.call)?.(data.reply ?? null);
