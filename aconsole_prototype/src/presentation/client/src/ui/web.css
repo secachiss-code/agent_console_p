@@ -208,6 +208,8 @@
 .web-panel :is(.web-files, .web-calls)[hidden] { display: none; }
 .web-files li { display: flex; align-items: center; gap: var(--s-1); padding: 2px var(--s-2); border: 1px solid var(--line); border-radius: var(--r-ctl); overflow-wrap: anywhere; }
 .web-panel .web-files button { border: none; background: none; padding: 0 var(--s-1); color: var(--c-text-2); }
+.web-files form { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1); }
+.web-files form input { width: 22ch; max-width: 100%; font-size: inherit; }
 .web-panel .web-calls { flex-direction: column; padding-inline: 0; color: var(--c-text-2); overflow-wrap: anywhere; }
 .web-calls li[data-state="failed"] { color: var(--c-error); }
 .web-chat .web-message[data-service="true"] { background: none; padding-block: 0; color: var(--c-text-2); font-size: 0.82rem; }

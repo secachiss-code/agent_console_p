@@ -1,5 +1,6 @@
 import { UsagePanel } from "./usage_panel";
 import type { UsageSlice } from "./usage_report_model";
+import { icon } from "../ui/icons";
 import { attachSegmentThumb } from "../ui/glass";
 import { SessionStore } from "../store/session_store";
 import { ConceptView } from "./concept_view";
@@ -321,7 +322,7 @@ export class ShellView {
       const terminal = this.entries.get("terminal");
       const dialog = this.entries.get("web");
       if (terminal !== undefined) terminal.button.hidden = web;
-      if (dialog !== undefined) dialog.button.textContent = web ? "Диалог" : PANEL_LABELS.web;
+      if (dialog !== undefined) this.labelTab(dialog.button, "web", web ? "Диалог" : PANEL_LABELS.web);
       this.showPanel(this.home());
       this.options.onWorkspaceChange?.(copyWorkspace(requested));
     } else {
@@ -404,6 +405,13 @@ export class ShellView {
     return workspace !== null && this.options.isWeb?.(workspace) === true ? "web" : "terminal";
   }
 
+  private labelTab(button: HTMLButtonElement, id: PanelId, label: string): void {
+    button.textContent = label;
+    button.title = label;
+    const doc = this.ownerDocument();
+    if (typeof doc.createElementNS === "function") button.prepend(icon(doc, id));
+  }
+
   private showPanel(panel: PanelId): void {
     const structure = this.ensureStructure();
     const workspace = this.requireWorkspace("showPanel");
@@ -450,6 +458,7 @@ export class ShellView {
 
     const nav = this.createElement("nav");
     nav.className = "shell-nav";
+    nav.setAttribute("aria-label", "Разделы");
     nav.dataset.role = "panel-selector";
 
     const panels = this.createElement("main");
@@ -490,7 +499,7 @@ export class ShellView {
       const button = this.createElement("button");
       button.className = "shell-tab";
       button.dataset.panel = id;
-      button.textContent = PANEL_LABELS[id];
+      this.labelTab(button, id, PANEL_LABELS[id]);
       button.disabled = true;
       button.addEventListener("click", () => {
         if (this.workspaceValue !== null) {

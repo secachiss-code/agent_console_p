@@ -59,6 +59,9 @@ export class ProjectCard {
       this.menu.element.scrollIntoView({ block: "nearest" });
     });
     this.side = this.icon("side", "Рядом", "project-side", "side", () => { actions.toggleSide(); });
+    const caption = this.el("span", "project-open-label");
+    caption.textContent = "Открыть проект";
+    add.append(caption);
     this.foot.append(add, this.side);
     slots.section.after(this.foot);
   }

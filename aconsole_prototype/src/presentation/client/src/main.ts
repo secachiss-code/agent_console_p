@@ -1,3 +1,4 @@
+import { icon as glyph } from "./ui/icons";
 import { CreateSessionPresenter, isDeletedSession } from "./presenters/create_session_presenter";
 import { CompanionLink, shareLimits } from "./store/companion_link";
 import { WEB_PROFILE, WEB_TITLE, WebSessions, type WebActivity } from "./store/web_sessions";
@@ -836,7 +837,12 @@ class ClientView {
     this.addButton.setAttribute("aria-label", "Новая сессия");
     this.addButton.hidden = true;
     this.addButton.addEventListener("click", () => { this.openDialogHandler?.(); });
-    row.append(this.projectSwitch, this.projectCount, this.addButton);
+    row.append(this.projectSwitch);
+    const sessions = this.createElement("div");
+    sessions.className = "sidebar-sessions-head";
+    const label = this.createElement("span");
+    label.textContent = "Сессии";
+    sessions.append(label, this.projectCount, this.addButton);
 
     this.list = this.createElement("ul");
     this.list.className = "client-session-list";
@@ -858,7 +864,7 @@ class ClientView {
     this.archivedList.className = "client-session-list";
     this.archivedList.dataset.role = "archived-list";
     this.archivedBox.append(archivedHead, this.archivedList);
-    project.append(row, this.list, this.archivedBox);
+    project.append(row, sessions, this.list, this.archivedBox);
     this.projectSlots = { section: project, row, pick: this.projectSwitch };
 
     this.workspaceHost = this.createElement("section");
@@ -867,7 +873,10 @@ class ClientView {
 
     this.limitsHost = this.createElement("section");
     this.limitsHost.className = "client-sidebar-limits";
-    content.append(head, project);
+    const projects = this.createElement("div");
+    projects.className = "sidebar-projects";
+    projects.append(project);
+    content.append(head, projects);
     sidebar.append(content, this.workspaceHost, this.limitsHost);
 
     this.shellHost = this.createElement("div");
@@ -909,6 +918,7 @@ class ClientView {
     this.projectName.textContent = projectNameOf(projectRoot);
     // The path is clipped from the left (rtl); the LRM keeps its slashes in place.
     this.projectPath.textContent = `\u200e${cut <= 0 ? "/" : trimmed.slice(0, cut)}\u200e`;
+    this.projectPath.title = projectRoot;
     this.projectPath.hidden = false;
     this.projectSwitch.title = `${projectRoot} — список проектов`;
   }
@@ -1260,8 +1270,11 @@ class ClientView {
       const meta = this.createElement("span");
       meta.className = "client-session-meta";
       const frozen = activity.frozen?.has(agent.profile) === true;
-      meta.textContent = frozen ? `🔒 ${agent.profile} · занят исправлениями`
+      const state = this.createElement("span");
+      state.className = "client-session-state";
+      state.textContent = frozen ? `🔒 ${agent.profile} · занят исправлениями`
         : `${agent.profile} · ${agent.busy ? "работает…" : "ожидает"}`;
+      meta.append(state);
       if (frozen) {
         item.dataset.frozen = "true";
         meta.title = `${agent.profile} сейчас исправляет замечания проекта: ввод, запуск и остановка заблокированы`;
@@ -1270,6 +1283,7 @@ class ClientView {
       if (cover !== undefined) {
         const mark = this.createElement("span");
         mark.className = "client-session-cover";
+        if (typeof this.documentValue.createElementNS === "function") mark.append(glyph(this.documentValue, "shield"));
         mark.dataset.state = cover.state;
         const text = COVERAGE_TEXT[cover.state] ?? cover.state;
         mark.title = cover.detail ? `${text}: ${cover.detail}` : text;

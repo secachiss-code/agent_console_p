@@ -75,6 +75,7 @@ export class TerminalView {
   constructor(parent: HTMLElement) {
     this.terminal = new Terminal({
       cursorBlink: true,
+      minimumContrastRatio: 4.5,
       fontFamily: "IBM Plex Mono, ui-monospace, monospace",
       theme: terminalTheme(uiPrefs().theme, resolveMode(uiPrefs().mode)),
     });

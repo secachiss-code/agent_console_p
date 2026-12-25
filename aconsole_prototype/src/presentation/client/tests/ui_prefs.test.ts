@@ -41,13 +41,41 @@ describe("interface preferences", () => {
   });
 });
 
+function luminance(hex: string): number {
+  const linear = (offset: number) => {
+    const channel = Number.parseInt(hex.slice(offset, offset + 2), 16) / 255;
+    return channel <= .04045 ? channel / 12.92 : ((channel + .055) / 1.055) ** 2.4;
+  };
+  return .2126 * linear(1) + .7152 * linear(3) + .0722 * linear(5);
+}
+
 describe("skins", () => {
+  for (const skin of SKINS) {
+    for (const mode of ["dark", "light"] as const) {
+      it(`keeps ${skin.id} readable in ${mode} mode and matches the terminal`, () => {
+        const palette = skin[mode];
+        expect(parseUiPrefs({ theme: skin.id }).theme).toBe(skin.id);
+        expect(terminalTheme(skin.id, mode)).toMatchObject({
+          background: palette.background, foreground: palette.text, cursor: palette.accent,
+        });
+        for (const ink of [palette.text, palette.muted, palette.accent, palette.secondary]) {
+          for (const surface of [palette.base, palette.surface, palette.raised, palette.sidebar, palette.background]) {
+            const a = luminance(ink);
+            const b = luminance(surface);
+            const ratio = (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
+            expect(ratio, `${ink} on ${surface}`).toBeGreaterThanOrEqual(4.5);
+          }
+        }
+      });
+    }
+  }
+
   it("offer every theme once and give the console its background and accent", () => {
-    expect(SKINS.map((skin) => skin.id)).toEqual(UI_THEMES);
+    expect(new Set(UI_THEMES).size).toBe(SKINS.length);
     const graphite = terminalTheme("graphite", "dark");
     expect(graphite.background).toBe("#000000");
     expect(graphite.cursor).toBe("#ffa94d");
     expect(terminalTheme("emerald", "light").background).toBe("#fbfbfc");
-    expect(terminalTheme("steel", "light").selectionBackground).toBe("rgba(10, 132, 193, 0.22)");
+    expect(terminalTheme("steel", "light").selectionBackground).toBe("rgba(0, 87, 131, 0.22)");
   });
 });

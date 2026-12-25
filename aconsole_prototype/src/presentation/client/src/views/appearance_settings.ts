@@ -1,60 +1,49 @@
 import { setUiPrefs, uiPrefs, type UiPrefs } from "../store/ui_prefs";
 import { segmented } from "../ui/glass";
-import { SKINS } from "../ui/skins";
+import { applySkin, SKINS } from "../ui/skins";
 
-const ROWS: readonly {
-  readonly key: keyof UiPrefs;
-  readonly label: string;
-  readonly hint: string;
-  readonly options: readonly (readonly [string, string])[];
-}[] = [
-  { key: "cliInterface", label: "Интерфейс CLI", hint: "Единый диалог AConsole или штатный терминал. Применяется при следующем запуске агента.",
-    options: [["unified", "Единый"], ["native", "Штатный"]] },
-  { key: "mode", label: "Тема", hint: "Тёмная или светлая; «как в системе» следует настройке системы.",
-    options: [["dark", "Тёмная"], ["light", "Светлая"], ["system", "Как в системе"]] },
-  { key: "layout", label: "Компоновка", hint: "Карточки — каждая область на своей стеклянной карточке; панели — области встык.",
-    options: [["cards", "Карточки"], ["panels", "Панели"]] },
-  { key: "density", label: "Плотность", hint: "Компактная уменьшает отступы в списках и карточках.",
-    options: [["normal", "Обычная"], ["compact", "Компактная"]] },
-  { key: "glass", label: "Стекло", hint: "Уменьшенное — плотные поверхности без размытия фона.",
-    options: [["full", "Полное"], ["reduced", "Уменьшенное"]] },
-  { key: "motion", label: "Анимации", hint: "Системные — как в настройках системы; уменьшенные — без перемещений.",
-    options: [["system", "Системные"], ["reduced", "Уменьшенные"]] },
-];
-
-/** Settings → Appearance: one choice for every project of this browser. */
+/** Appearance applies to every project in this browser. */
 export function appearanceView(doc: Document): HTMLElement[] {
   const prefs = uiPrefs();
-  const intro = doc.createElement("p");
-  intro.className = "settings-hint";
-  intro.textContent = "Внешний вид действует во всех проектах этого браузера и сохраняется между перезапусками.";
-  return [intro, skinRow(doc, prefs.theme), ...ROWS.map((row) => {
-    const box = doc.createElement("div");
-    box.className = "settings-field settings-appearance";
+  const field = <K extends keyof UiPrefs>(
+    key: K, title: string, choices: readonly (readonly [UiPrefs[K], string])[], hint?: string,
+  ): HTMLElement => {
+    const row = doc.createElement("div");
+    row.className = "settings-field settings-appearance";
     const text = doc.createElement("span");
     text.className = "settings-field-text";
-    const name = doc.createElement("strong");
-    name.textContent = row.label;
-    const hint = doc.createElement("small");
-    hint.textContent = row.hint;
-    text.append(name, hint);
-    box.append(text, segmented(doc, row.label, row.options, prefs[row.key],
-      (value) => { setUiPrefs({ [row.key]: value }); }));
-    return box;
-  })];
+    const label = doc.createElement("strong");
+    label.textContent = title;
+    text.append(label);
+    if (hint) {
+      const description = doc.createElement("small");
+      description.textContent = hint;
+      text.append(description);
+    }
+    row.append(text, segmented(doc, title, choices, prefs[key],
+      (value) => { setUiPrefs({ [key]: value }); }));
+    return row;
+  };
+  return [
+    field("mode", "Тема", [["dark", "Тёмная"], ["light", "Светлая"], ["system", "Как в системе"]]),
+    skinRow(doc, prefs.theme),
+    field("layout", "Компоновка", [["cards", "Карточки"], ["panels", "Панели"]]),
+    field("density", "Плотность", [["normal", "Обычная"], ["compact", "Компактная"]]),
+    field("glass", "Стекло", [["full", "Полное"], ["reduced", "Уменьшенное"]],
+      "В уменьшенном режиме фон панелей становится непрозрачным."),
+    field("motion", "Анимации", [["system", "Системные"], ["reduced", "Уменьшенные"]]),
+    field("cliInterface", "Интерфейс CLI", [["unified", "Единый"], ["native", "Штатный"]],
+      "Выбор диалога или терминала действует со следующего запуска агента."),
+  ];
 }
 
-/** «Скин»: a radio group of swatches, each in the skin's two accents. */
 function skinRow(doc: Document, chosen: UiPrefs["theme"]): HTMLElement {
-  const box = doc.createElement("div");
-  box.className = "settings-field settings-appearance";
-  const text = doc.createElement("span");
-  text.className = "settings-field-text";
-  const name = doc.createElement("strong");
-  name.textContent = "Скин";
-  const hint = doc.createElement("small");
-  hint.textContent = "Палитра интерфейса и консоли; у каждого скина есть тёмный и светлый вариант.";
-  text.append(name, hint);
+  const box = doc.createElement("section");
+  box.className = "skin-picker";
+  const heading = doc.createElement("strong");
+  heading.textContent = "Скин";
+  const hint = doc.createElement("p");
+  hint.textContent = "Выбор сохраняется для всех проектов в этом браузере.";
   const group = doc.createElement("div");
   group.className = "skin-swatches";
   group.setAttribute("role", "radiogroup");
@@ -65,13 +54,24 @@ function skinRow(doc: Document, chosen: UiPrefs["theme"]): HTMLElement {
     button.className = "skin-swatch";
     button.setAttribute("role", "radio");
     button.dataset.value = skin.id;
-    const dot = doc.createElement("span");
-    dot.className = "skin-swatch-dot";
-    dot.setAttribute("aria-hidden", "true");
-    dot.style.background = `linear-gradient(135deg, ${skin.swatch[0]} 45%, ${skin.swatch[1]} 55%)`;
+    const preview = doc.createElement("span");
+    preview.className = "skin-preview";
+    preview.setAttribute("aria-hidden", "true");
+    applySkin(preview, skin);
+    const sidebar = doc.createElement("span");
+    sidebar.className = "skin-preview-sidebar";
+    const console = doc.createElement("span");
+    console.className = "skin-preview-console";
+    preview.append(sidebar, console);
     const label = doc.createElement("span");
+    label.className = "skin-label";
     label.textContent = skin.label;
-    button.append(dot, label);
+    const check = doc.createElement("span");
+    check.className = "skin-check";
+    check.setAttribute("aria-hidden", "true");
+    check.textContent = "✓";
+    label.append(check);
+    button.append(preview, label);
     button.addEventListener("click", () => { choose(skin.id); setUiPrefs({ theme: skin.id }); });
     return button;
   });
@@ -84,9 +84,14 @@ function skinRow(doc: Document, chosen: UiPrefs["theme"]): HTMLElement {
   };
   group.addEventListener("keydown", (event) => {
     const at = buttons.findIndex((button) => button === doc.activeElement);
-    const step = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1
-      : event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 0;
-    if (at === -1 || step === 0) return;
+    if (at < 0) return;
+    const columns = getComputedStyle(group).gridTemplateColumns.split(" ").length;
+    const steps: Record<string, number> = {
+      ArrowRight: 1, ArrowLeft: -1, ArrowDown: columns, ArrowUp: -columns,
+      Home: -at, End: buttons.length - 1 - at,
+    };
+    const step = steps[event.key];
+    if (step === undefined) return;
     event.preventDefault();
     const next = buttons[(at + step + buttons.length) % buttons.length];
     next?.focus();
@@ -94,6 +99,6 @@ function skinRow(doc: Document, chosen: UiPrefs["theme"]): HTMLElement {
   });
   group.append(...buttons);
   choose(chosen);
-  box.append(text, group);
+  box.append(heading, hint, group);
   return box;
 }

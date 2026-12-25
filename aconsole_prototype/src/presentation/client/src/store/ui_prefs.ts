@@ -1,15 +1,14 @@
+import { applySkin, skinOf, UI_THEMES, type UiMode, type UiTheme } from "../ui/skins";
+
+export { UI_THEMES, type UiMode, type UiTheme } from "../ui/skins";
+
 /** Interface preferences of this browser: one source for every project of the window. */
 export type UiLayout = "cards" | "panels";
 export type UiDensity = "normal" | "compact";
 export type UiGlass = "full" | "reduced";
 export type UiMotion = "system" | "reduced";
-/** The colour skin: «Графит» (black console, graphite column) or the blue glass of 0.2.29. */
-export type UiTheme = "graphite" | "glass" | "emerald" | "amethyst" | "steel";
 /** Light or dark; «system» follows prefers-color-scheme. */
 export type UiModeChoice = "dark" | "light" | "system";
-export type UiMode = "dark" | "light";
-
-export const UI_THEMES: readonly UiTheme[] = ["graphite", "glass", "emerald", "amethyst", "steel"];
 
 export interface UiPrefs {
   readonly cliInterface: "unified" | "native";
@@ -116,7 +115,7 @@ export function applyUiPrefs(root: HTMLElement, prefs: UiPrefs): void {
   root.dataset.density = prefs.density;
   root.dataset.glass = prefs.glass;
   root.dataset.motion = prefs.motion;
-  root.dataset.theme = prefs.theme;
+  if (root.dataset.theme !== prefs.theme) applySkin(root, skinOf(prefs.theme));
   root.dataset.mode = resolveMode(prefs.mode);
 }
 

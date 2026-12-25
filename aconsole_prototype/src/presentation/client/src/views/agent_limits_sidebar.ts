@@ -3,9 +3,9 @@ import type { CliQuotaWindow, RunningCliLimits } from "../contracts/cli_limits";
 import type { WsClient } from "../transport/ws_client";
 
 const statusText = {
-  waiting: "Waiting for limits…",
-  unavailable: "Limits unavailable for this account",
-  unsupported: "This CLI has no limits feed in AConsole",
+  waiting: "Ожидаем данные о лимитах…",
+  unavailable: "Лимиты аккаунта недоступны",
+  unsupported: "Этот CLI не передаёт лимиты",
 };
 
 export type LimitCounter = "remaining" | "used";
@@ -58,10 +58,11 @@ function shown(window: CliQuotaWindow, counter: LimitCounter): number {
 
 function duration(seconds: number): string {
   const minutes = Math.max(1, Math.round(seconds / 60));
-  if (minutes < 60) return `${minutes}m`;
+  if (minutes < 60) return `${minutes} мин`;
   const hours = Math.floor(minutes / 60);
-  if (hours < 48) return `${hours}h ${minutes % 60}m`;
-  return `${Math.floor(hours / 24)}d ${hours % 24}h`;
+  if (hours < 48) return minutes % 60 ? `${hours} ч ${minutes % 60} мин` : `${hours} ч`;
+  const days = Math.floor(hours / 24);
+  return hours % 24 ? `${days} д ${hours % 24} ч` : `${days} д`;
 }
 
 function storage(): Storage | null {
@@ -138,7 +139,7 @@ export function groupByAgent(rows: readonly RunningCliLimits[]): AgentLimits[] {
 
 export class AgentLimitsSidebar {
   private readonly content: HTMLElement;
-  private readonly summary: HTMLElement;
+  private readonly summary: HTMLButtonElement;
   private readonly toggle: HTMLButtonElement;
   private readonly gear: HTMLButtonElement;
   private readonly settings: HTMLFormElement;
@@ -160,7 +161,7 @@ export class AgentLimitsSidebar {
     private readonly onRows: (rows: readonly RunningCliLimits[]) => void = () => {},
   ) {
     this.doc = host.ownerDocument;
-    host.setAttribute("aria-label", "CLI limits");
+    host.setAttribute("aria-label", "Лимиты CLI");
 
     const head = this.el("header", "agent-limits-head");
     this.toggle = this.el("button", "agent-limits-toggle");
@@ -168,8 +169,12 @@ export class AgentLimitsSidebar {
     const body = `agent-limits-body-${++sidebars}`;
     this.toggle.setAttribute("aria-controls", body);
     const title = this.el("h2");
-    title.textContent = "Limits";
-    this.summary = this.el("span", "agent-limits-summary");
+    title.textContent = "Лимиты";
+    this.summary = this.el("button", "agent-limits-summary");
+    this.summary.type = "button";
+    this.summary.title = "Развернуть лимиты";
+    this.summary.setAttribute("aria-label", this.summary.title);
+    this.summary.setAttribute("aria-controls", body);
     this.toggle.append(this.el("span", "agent-limits-chevron"), title);
     const flip = (): void => {
       this.fold.all = !this.fold.all;
@@ -177,7 +182,10 @@ export class AgentLimitsSidebar {
       this.redraw();
     };
     this.toggle.addEventListener("click", flip);
-    this.summary.addEventListener("click", flip);
+    this.summary.addEventListener("click", () => {
+      flip();
+      this.toggle.focus({ preventScroll: true });
+    });
 
     // The display form lives in Settings → Limits; the gear here only opens that section.
     this.gear = iconButton(this.doc, "gear", "Настройки лимитов", "agent-limits-gear");
@@ -201,11 +209,12 @@ export class AgentLimitsSidebar {
     };
     window.addEventListener(DISPLAY_EVENT, this.follow);
     this.applyColors();
-    this.message("Connecting…");
+    this.syncFold();
+    this.message("Подключение…");
 
     this.unsubscribe = client.onState((state) => {
       if (state === "open") void this.refresh();
-      else this.message("Connecting…");
+      else this.message("Подключение…");
     });
     this.timer = setInterval(() => { void this.refresh(); }, 2500);
     void this.refresh();
@@ -241,7 +250,7 @@ export class AgentLimitsSidebar {
       this.onRows(rows);
       this.redraw();
     } catch {
-      if (!this.disposed && this.client.state === "open") this.message("Could not load CLI limits");
+      if (!this.disposed && this.client.state === "open") this.message("Не удалось загрузить лимиты CLI");
     } finally {
       this.pending = false;
     }
@@ -250,12 +259,9 @@ export class AgentLimitsSidebar {
   /** Re-render only when data, settings, fold state or the minute changes. */
   private redraw(): void {
     const rows = groupByAgent(this.rows);
-    this.host.dataset.collapsed = String(this.fold.all);
-    this.toggle.setAttribute("aria-expanded", String(!this.fold.all));
-    this.content.hidden = this.fold.all;
-    this.renderSummary(rows);
+    this.syncFold();
     if (rows.length === 0) {
-      this.message("No running CLI agents");
+      this.message("Нет запущенных агентов CLI");
       return;
     }
     const titles = rows.map((row) => this.sessionsText(row));
@@ -263,11 +269,29 @@ export class AgentLimitsSidebar {
     const key = JSON.stringify([rows, titles, this.display, this.fold, minute]);
     if (key === this.rendered) return;
     this.rendered = key;
+    this.renderSummary(rows);
+    const focused = this.doc.activeElement;
+    const focus = focused && this.content.contains(focused) ? focused.getAttribute("data-profile") : null;
+    const scroll = this.content.scrollTop;
     this.content.replaceChildren(...rows.map((row, i) => this.renderAgent(row, titles[i])));
+    if (focus) {
+      this.content.querySelector<HTMLElement>(`[data-profile="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
+    }
+    this.content.scrollTop = scroll;
+  }
+
+  private syncFold(): void {
+    this.host.dataset.collapsed = String(this.fold.all);
+    this.toggle.setAttribute("aria-expanded", String(!this.fold.all));
+    this.content.hidden = this.fold.all;
+    this.summary.setAttribute("aria-expanded", String(!this.fold.all));
   }
 
   private message(text: string): void {
     if (this.rendered === text) return;
+    this.summary.replaceChildren();
+    this.summary.setAttribute("aria-label", this.summary.title);
+    this.host.dataset.severity = "normal";
     this.rendered = text;
     const state = this.el("p", "agent-limit-note");
     state.textContent = text;
@@ -276,7 +300,7 @@ export class AgentLimitsSidebar {
 
   /** Header line shown when the whole card is folded: the tightest window per agent. */
   private sessionsText(row: AgentLimits): string | undefined {
-    if (row.session_ids.length > 1) return `${row.session_ids.length} sessions`;
+    if (row.session_ids.length > 1) return `Сессий · ${row.session_ids.length}`;
     const id = row.session_ids[0];
     return id === undefined ? undefined : this.sessionTitle(id);
   }
@@ -289,19 +313,23 @@ export class AgentLimitsSidebar {
       if (tight === undefined) continue;
       const severity = severityOf(tight.used_percent, this.display);
       if (RANK[severity] > RANK[top]) top = severity;
+      if (!this.fold.all) continue;
       const chip = this.el("span", "agent-limit-chip");
       chip.dataset.severity = severity;
-      chip.textContent = `${row.profile_id} ${shown(tight, this.display.counter)}%`;
+      const profile = this.el("span");
+      profile.textContent = row.profile_id;
+      chip.append(profile, ` · ${this.valueText(tight)}`);
       chip.title = `${row.profile_id}: ${tight.label} ${this.valueText(tight)}`;
       chips.push(chip);
     }
     this.summary.replaceChildren(...chips);
+    this.summary.setAttribute("aria-label", [this.summary.title, ...chips.map((chip) => chip.title)].join(". "));
     this.host.dataset.severity = top;
   }
 
   private valueText(window: CliQuotaWindow): string {
-    const value = shown(window, this.display.counter);
-    return this.display.counter === "used" ? `${value}% used` : `${value}% left`;
+    const value = shown(window, this.display.counter).toLocaleString("ru");
+    return this.display.counter === "used" ? `Потрачено ${value}%` : `Осталось ${value}%`;
   }
 
   private renderAgent(row: AgentLimits, title: string | undefined): HTMLElement {
@@ -316,7 +344,9 @@ export class AgentLimitsSidebar {
     head.type = "button";
     head.setAttribute("aria-expanded", String(!folded));
     const name = this.el("strong");
+    head.dataset.profile = row.profile_id;
     name.textContent = row.profile_id;
+    name.title = row.profile_id;
     head.append(this.el("span", "agent-limit-dot"), name);
     if (title) {
       const session = this.el("span", "agent-limit-session");
@@ -337,7 +367,7 @@ export class AgentLimitsSidebar {
       }
       const value = this.el("span", "agent-limit-chip");
       value.dataset.severity = severityOf(tight.used_percent, this.display);
-      value.textContent = `${shown(tight, this.display.counter)}%`;
+      value.textContent = this.valueText(tight);
       minis.append(value);
       head.append(minis);
     }
@@ -361,7 +391,7 @@ export class AgentLimitsSidebar {
     for (const window of row.windows) body.append(this.renderWindow(row, window));
     if (row.updated_at !== null && Date.now() / 1000 - row.updated_at > STALE_S) {
       const stale = this.el("p", "agent-limit-note agent-limit-stale");
-      stale.textContent = `Updated ${duration(Date.now() / 1000 - row.updated_at)} ago`;
+      stale.textContent = `Обновлено ${duration(Date.now() / 1000 - row.updated_at)} назад`;
       body.append(stale);
     }
     agent.append(body);
@@ -374,6 +404,7 @@ export class AgentLimitsSidebar {
     item.dataset.severity = severity;
     const label = this.el("span", "agent-limit-label");
     label.textContent = window.label;
+    label.title = window.label;
     const value = this.el("span", "agent-limit-value");
     value.textContent = this.valueText(window);
     const bar = this.el("div", "agent-limit-bar");
@@ -384,19 +415,21 @@ export class AgentLimitsSidebar {
     bar.setAttribute("aria-valuemin", "0");
     bar.setAttribute("aria-valuemax", "100");
     bar.setAttribute("aria-valuenow", String(shown(window, this.display.counter)));
-    bar.setAttribute("aria-label", `${row.profile_id} ${window.label} ${this.display.counter}`);
+    bar.setAttribute("aria-label", `${row.profile_id} ${window.label}`);
+    bar.setAttribute("aria-valuetext", this.valueText(window));
     const reset = this.el("time");
     if (window.resets_at !== null) {
       const date = new Date(window.resets_at * 1000);
       if (Number.isFinite(date.getTime())) {
         reset.dateTime = date.toISOString();
-        reset.textContent = `resets in ${duration(window.resets_at - Date.now() / 1000)}`;
-        reset.title = date.toLocaleString(undefined, {
+        const seconds = window.resets_at - Date.now() / 1000;
+        reset.textContent = seconds > 0 ? `Сброс через ${duration(seconds)}` : "Ожидаем сброс";
+        reset.title = date.toLocaleString("ru", {
           weekday: "short", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit",
         });
       }
     }
-    item.append(label, reset, value, bar);
+    item.append(label, value, bar, reset);
     return item;
   }
 
@@ -430,7 +463,7 @@ export class AgentLimitsSidebar {
     form.addEventListener("submit", (event) => { event.preventDefault(); });
 
     const counter = this.el("select");
-    for (const [value, text] of [["remaining", "Remaining (left)"], ["used", "Used (spent)"]] as const) {
+    for (const [value, text] of [["remaining", "Остаток"], ["used", "Расход"]] as const) {
       const option = this.el("option");
       option.value = value;
       option.textContent = text;
@@ -472,17 +505,18 @@ export class AgentLimitsSidebar {
     };
 
     const colors = this.el("div", "agent-limits-colors");
+    const labels = { normal: "Норма", warning: "Предупреждение", critical: "Критический" };
     for (const severity of ["normal", "warning", "critical"] as const) {
       const input = this.el("input");
       input.type = "color";
-      input.title = `${severity} color`;
-      input.setAttribute("aria-label", `${severity} color`);
+      input.title = labels[severity];
+      input.setAttribute("aria-label", labels[severity]);
       input.addEventListener("input", () => {
         this.display.colors[severity] = input.value;
         this.saveDisplay();
       });
       this.inputs.colors[severity] = input;
-      colors.append(field(severity.charAt(0).toUpperCase() + severity.slice(1), input));
+      colors.append(field(labels[severity], input));
     }
 
     const pulse = this.el("input");
@@ -493,12 +527,12 @@ export class AgentLimitsSidebar {
     });
     const pulseLabel = this.el("label", "agent-limits-check");
     const pulseText = this.el("span");
-    pulseText.textContent = "Pulse on critical";
+    pulseText.textContent = "Пульсация при критическом уровне";
     pulseLabel.append(pulse, pulseText);
 
     const reset = this.el("button");
     reset.type = "button";
-    reset.textContent = "Reset to defaults";
+    reset.textContent = "Вернуть исходные настройки";
     reset.addEventListener("click", () => {
       this.display = structuredClone(DEFAULT_LIMIT_DISPLAY);
       this.saveDisplay();
@@ -509,7 +543,7 @@ export class AgentLimitsSidebar {
     const criticalLabel = this.el("span");
     Object.assign(this.inputs, { counter, warn, critical, warnLabel, criticalLabel, pulse });
     form.append(
-      field("Counter", counter),
+      field("На шкале", counter),
       field(warnLabel, warn),
       field(criticalLabel, critical),
       colors,
@@ -522,8 +556,8 @@ export class AgentLimitsSidebar {
     const { counter, warn, critical, warnLabel, criticalLabel, pulse, colors } = this.inputs;
     const used = this.display.counter === "used";
     if (counter) counter.value = this.display.counter;
-    if (warnLabel) warnLabel.textContent = used ? "Warning at ≥ % used" : "Warning at ≤ % left";
-    if (criticalLabel) criticalLabel.textContent = used ? "Critical at ≥ % used" : "Critical at ≤ % left";
+    if (warnLabel) warnLabel.textContent = used ? "Предупреждение при расходе от, %" : "Предупреждение при остатке до, %";
+    if (criticalLabel) criticalLabel.textContent = used ? "Критический расход от, %" : "Критический остаток до, %";
     if (warn) warn.value = String(used ? this.display.warnAt : 100 - this.display.warnAt);
     if (critical) critical.value = String(used ? this.display.criticalAt : 100 - this.display.criticalAt);
     if (pulse) pulse.checked = this.display.pulse;

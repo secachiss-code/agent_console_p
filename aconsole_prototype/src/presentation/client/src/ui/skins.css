@@ -1,221 +1,243 @@
-/* ==== skins and light/dark mode ==========================================
- * Loaded after glass.css. A skin sets the palette (data-theme), the mode
- * (data-mode, resolved from «Тема» by ui_prefs.ts) sets light or dark.
- * Only tokens change here, plus a few accent marks shared by every skin.
- * Order matters: dark skins, then the shared light base, then each skin's
- * light accents (a higher specificity).
- */
-
-/* Before the client has applied the choice: show nothing rather than the wrong colours. */
+/* The document and miniature workspaces receive the same palette from skins.ts. */
 :root:not([data-mode]) { color-scheme: light dark; background: Canvas; }
 :root:not([data-mode]) body { visibility: hidden; }
-
 :root[data-mode="dark"] { color-scheme: dark; }
+:root[data-mode="light"] { color-scheme: light; }
 
-/* ---- dark skins ---------------------------------------------------------- */
-
-/* «Графит»: black console, dark graphite column, amber and rose. */
-:root[data-theme="graphite"] {
-  --c-base: #08080a;
-  --c-surface: #141416;
-  --c-raised: #1f1f23;
-  --c-text: #ececef;
-  --c-text-2: #9b9ba3;
-  --c-accent: #ffa94d;
-  --c-accent-2: #ff5f87;
-  --c-on-accent: #1a0f02;
-  --c-ok: #3ddc97;
-  --c-warn: #ffd43b;
-  --c-error: #ff5c5c;
-  --c-glass-border: rgb(255 255 255 / 8%);
-  --line: rgb(255 255 255 / 8%);
-  --glass-1: rgb(20 20 22 / 94%);
-  --glass-2: rgb(31 31 35 / 72%);
-  --glass-3: rgb(28 28 32 / 94%);
-  --glass-4: rgb(20 20 22 / 96%);
-  --solid: #000;
-  --sidebar-bg: #121214;
-  --console-bg: #000;
+:root[data-theme] {
+  --c-base: var(--skin-base);
+  --c-surface: var(--skin-surface);
+  --c-raised: var(--skin-raised);
+  --c-text: var(--skin-text);
+  --c-text-2: var(--skin-muted);
+  --c-accent: var(--skin-accent);
+  --c-accent-2: var(--skin-secondary);
+  --c-on-accent: light-dark(#fff, #090e14);
+  --c-ink: light-dark(#11151b, #fff);
+  --c-ok: light-dark(#006039, #59dc99);
+  --c-warn: light-dark(#834804, #ffca55);
+  --c-error: light-dark(#aa2035, #ff8a8a);
+  --c-glass-border: color-mix(in srgb, var(--c-ink) 14%, transparent);
+  --line: color-mix(in srgb, var(--c-ink) 12%, transparent);
+  --solid: var(--skin-background);
+  --console-bg: var(--solid);
+  --sidebar-bg: color-mix(in srgb, var(--skin-sidebar) var(--opaque, var(--sidebar-opacity, 90%)), transparent);
+  --glass-1: color-mix(in srgb, var(--c-surface) var(--opaque, var(--nav-opacity, 86%)), transparent);
+  --glass-2: color-mix(in srgb, var(--c-raised) var(--opaque, var(--card-opacity, 72%)), transparent);
+  --glass-3: color-mix(in srgb, var(--c-raised) var(--opaque, var(--menu-opacity, 97%)), transparent);
+  --glass-4: color-mix(in srgb, var(--c-surface) var(--opaque, var(--dialog-opacity, 96%)), transparent);
+  --button-highlight: color-mix(in srgb, var(--c-accent) 94%, white);
 }
-
-/* «Синее стекло»: the theme of 0.2.29 (the tokens of glass.css). */
-:root[data-theme="glass"] {
-  --c-on-accent: #08101c;
-}
-
-/* «Изумруд»: deep green-black, emerald and cyan. */
-:root[data-theme="emerald"] {
-  --c-base: #060d0b;
-  --c-surface: #0f1916;
-  --c-raised: #18241f;
-  --c-text: #e8f2ee;
-  --c-text-2: #8fa89e;
-  --c-accent: #34d399;
-  --c-accent-2: #22c7e6;
-  --c-on-accent: #03140d;
-  --c-ok: #4ade80;
-  --c-warn: #facc15;
-  --c-error: #f87171;
-  --c-glass-border: rgb(255 255 255 / 8%);
-  --line: rgb(255 255 255 / 8%);
-  --glass-1: rgb(15 25 22 / 94%);
-  --glass-2: rgb(24 36 31 / 72%);
-  --glass-3: rgb(21 32 28 / 94%);
-  --glass-4: rgb(15 25 22 / 96%);
-  --solid: #030806;
-  --sidebar-bg: #0d1613;
-  --console-bg: #030806;
-}
-
-/* «Аметист»: violet night, lavender and pink. */
-:root[data-theme="amethyst"] {
-  --c-base: #0b0911;
-  --c-surface: #16121f;
-  --c-raised: #211b2e;
-  --c-text: #eeeaf6;
-  --c-text-2: #a39cb5;
-  --c-accent: #b794ff;
-  --c-accent-2: #ff6ad5;
-  --c-on-accent: #13072b;
-  --c-ok: #4fd1a5;
-  --c-warn: #fbbf24;
-  --c-error: #ff6b81;
-  --c-glass-border: rgb(255 255 255 / 9%);
-  --line: rgb(255 255 255 / 9%);
-  --glass-1: rgb(22 18 31 / 94%);
-  --glass-2: rgb(33 27 46 / 72%);
-  --glass-3: rgb(30 24 42 / 94%);
-  --glass-4: rgb(22 18 31 / 96%);
-  --solid: #07050b;
-  --sidebar-bg: #141019;
-  --console-bg: #07050b;
-}
-
-/* «Сталь»: cool neutral grey, sky blue and lime. */
-:root[data-theme="steel"] {
-  --c-base: #0c0f12;
-  --c-surface: #171b20;
-  --c-raised: #21262d;
-  --c-text: #e6eaef;
-  --c-text-2: #95a0ad;
-  --c-accent: #5ec8f2;
-  --c-accent-2: #b5e655;
-  --c-on-accent: #031722;
-  --c-ok: #5ad48a;
-  --c-warn: #f5c451;
-  --c-error: #ff6b6b;
-  --c-glass-border: rgb(255 255 255 / 9%);
-  --line: rgb(255 255 255 / 9%);
-  --glass-1: rgb(23 27 32 / 94%);
-  --glass-2: rgb(33 38 45 / 72%);
-  --glass-3: rgb(30 35 41 / 94%);
-  --glass-4: rgb(23 27 32 / 96%);
-  --solid: #0a0c0f;
-  --sidebar-bg: #15191d;
-  --console-bg: #0a0c0f;
-}
-
-:root[data-glass="reduced"]:not([data-theme="glass"]) {
-  --glass-1: var(--c-surface); --glass-2: var(--c-raised); --glass-3: var(--c-raised); --glass-4: var(--c-surface);
-}
-
-/* ---- light: a shared paper base, the skin keeps its accent hues ---------- */
-
 :root[data-mode="light"] {
-  color-scheme: light;
-  --c-base: #eef0f3;
-  --c-surface: #ffffff;
-  --c-raised: #f3f4f6;
-  --c-text: #17181c;
-  --c-text-2: #5c606b;
-  --c-ink: #000000;
-  --c-ok: #0f9d63;
-  --c-warn: #b7791f;
-  --c-error: #d63b3b;
-  --c-glass-border: rgb(0 0 0 / 10%);
-  --line: rgb(0 0 0 / 9%);
-  --glass-1: rgb(255 255 255 / 82%);
-  --glass-2: rgb(255 255 255 / 70%);
-  --glass-3: rgb(255 255 255 / 94%);
-  --glass-4: rgb(255 255 255 / 96%);
-  --solid: #ffffff;
-  --sidebar-bg: color-mix(in srgb, var(--c-accent) 5%, #e9ebef);
-  --console-bg: #fbfbfc;
-  --c-on-accent: #ffffff;
   --glass-shine: inset 0 1px 0 rgb(255 255 255 / 70%), inset 0 0 0 1px rgb(0 0 0 / 3%);
   --glass-shine-hover: inset 0 1px 0 rgb(255 255 255 / 90%), inset 0 0 0 1px rgb(0 0 0 / 6%);
-  --shadow-1: 0 4px 14px rgb(15 20 30 / 8%);
-  --shadow-2: 0 8px 24px rgb(15 20 30 / 10%);
-  --shadow-3: 0 20px 50px rgb(15 20 30 / 18%);
+  --shadow-1: 0 4px 14px rgb(15 20 30 / 7%);
+  --shadow-2: 0 8px 24px rgb(15 20 30 / 9%);
+  --shadow-3: 0 20px 50px rgb(15 20 30 / 17%);
 }
-:root[data-mode="light"][data-glass="reduced"] {
-  --glass-1: #ffffff; --glass-2: #f6f7f9; --glass-3: #ffffff; --glass-4: #ffffff;
+:root[data-theme="glass"] {
+  --sidebar-opacity: 72%;
+  --nav-opacity: 72%;
+  --card-opacity: 58%;
+  --glass-sat: 165%;
 }
-:root[data-mode="light"] body { background: var(--c-base); }
-
-/* Accents darker than on dark: they must read on white. */
-:root[data-mode="light"][data-theme="graphite"] { --c-accent: #d9720f; --c-accent-2: #d92e62; }
-:root[data-mode="light"][data-theme="glass"] { --c-accent: #2f6fd6; --c-accent-2: #1d4fa3; }
-:root[data-mode="light"][data-theme="emerald"] { --c-accent: #0e9f6e; --c-accent-2: #0891b2; }
-:root[data-mode="light"][data-theme="amethyst"] { --c-accent: #7c4ddb; --c-accent-2: #d1359f; }
-:root[data-mode="light"][data-theme="steel"] { --c-accent: #0a84c1; --c-accent-2: #5f9a0f; }
-
-/* ---- canvas and accent marks of every skin ------------------------------- */
-
-:root[data-mode="dark"]:not([data-theme="glass"]) body {
+:root[data-theme="steel"] {
+  --r-big: 12px;
+  --r-card: 9px;
+  --r-ctl: 7px;
+  --glass-sat: 110%;
+}
+:root[data-theme="graphite"] {
+  --sidebar-opacity: 96%;
+  --glass-sat: 100%;
+}
+:root[data-theme="emerald"] { --sidebar-opacity: 94%; }
+:root[data-theme="amethyst"] { --glass-sat: 135%; }
+:root[data-theme="lagoon"] { --sidebar-opacity: 82%; }
+:root[data-theme="cherry"] { --glass-sat: 125%; }
+:root[data-theme="paper"] {
+  --sidebar-opacity: 98%;
+  --card-opacity: 92%;
+  --glass-sat: 100%;
+  --glass-shine: inset 0 0 transparent;
+  --r-big: 14px;
+}
+:root[data-theme] body {
   background:
-    radial-gradient(900px 500px at 0% -10%, color-mix(in srgb, var(--c-accent) 6%, transparent), transparent 60%),
-    radial-gradient(800px 500px at 100% 110%, color-mix(in srgb, var(--c-accent-2) 4%, transparent), transparent 60%),
+    radial-gradient(68rem 38rem at 0% 0%, color-mix(in srgb, var(--c-accent) 7%, transparent), transparent 64%),
+    radial-gradient(60rem 34rem at 100% 100%, color-mix(in srgb, var(--c-accent-2) 5%, transparent), transparent 65%),
     var(--c-base);
 }
+:root[data-theme="paper"] body { background: var(--c-base); }
 
-/* A thin accent line on the console edge. */
 :root[data-theme] .client[data-skin="panels"] .shell-panels {
   border-top: 2px solid transparent;
   border-image: linear-gradient(90deg, var(--c-accent), var(--c-accent-2) 60%, transparent) 1;
 }
 :root[data-theme] .client[data-skin="cards"] .shell-panels {
-  border-top-color: color-mix(in srgb, var(--c-accent) 45%, transparent);
+  border-top-color: color-mix(in srgb, var(--c-accent) 40%, transparent);
 }
 :root[data-theme] .client-session[data-active="true"] {
   background: color-mix(in srgb, var(--c-accent) 12%, transparent);
   box-shadow: inset 3px 0 0 var(--c-accent);
 }
 :root[data-theme] .project-pane[data-active="true"] .project-pane-head {
-  box-shadow: inset 0 -2px 0 var(--c-accent), inset 0 -3px 8px color-mix(in srgb, var(--c-accent) 12%, transparent);
+  box-shadow: inset 0 -2px 0 var(--c-accent);
 }
-:root[data-theme]:not([data-theme="glass"]) .project-pane-head { background: var(--sidebar-bg); }
-:root[data-theme] .sidebar-brand::before {
-  box-shadow: 0 0 10px color-mix(in srgb, var(--c-accent) 45%, transparent);
-}
+:root[data-theme] .project-pane-head { background: var(--sidebar-bg); }
+:root[data-theme] .sidebar-brand::before { box-shadow: 0 0 9px color-mix(in srgb, var(--c-accent) 30%, transparent); }
 :root[data-theme] :focus-visible { outline-color: var(--c-accent); }
-:root[data-mode="light"] ::selection { background: color-mix(in srgb, var(--c-accent) 24%, transparent); }
+:root[data-mode="light"] ::selection { background: color-mix(in srgb, var(--c-accent) 22%, transparent); }
+:root[data-mode="light"] .segmented-thumb {
+  background: color-mix(in srgb, var(--c-accent) 13%, var(--c-surface));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c-accent) 32%, transparent), var(--shadow-1);
+}
+:root[data-mode="light"] .segmented-control { box-shadow: inset 0 1px 2px rgb(0 0 0 / 7%); }
+:root[data-mode="light"] .shell-panel[data-panel="tokens"] {
+  --usage-fresh: #2463bb;
+  --usage-write: #b75309;
+  --usage-output: #00785f;
+  --usage-read: #7651be;
+}
 
-/* ---- the skin picker in the settings ------------------------------------- */
-
-.skin-swatches { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+/* Appearance */
+.settings-body:has(> .skin-picker) {
+  container: appearance / inline-size;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  padding-block: var(--s-3);
+}
+.settings-body:has(> .skin-picker)::before { display: none; }
+.settings-body .settings-appearance {
+  min-width: 0;
+  flex-wrap: wrap;
+  gap: .5rem 1rem;
+  padding-block: .6rem;
+}
+.settings-appearance .settings-field-text { flex: 1 1 13rem; }
+.settings-appearance .settings-field-text small, .skin-picker p { font-size: .8rem; color: var(--muted); line-height: 1.45; }
+.settings-appearance .segmented-control { flex: 0 0 auto; max-width: 100%; }
+.skin-picker { padding-block: var(--s-4); border-bottom: 1px solid var(--line); }
+.skin-picker > strong { font-size: .95rem; margin: 0; }
+.skin-picker p { margin: 2px 0 var(--s-3); }
+.skin-swatches {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--s-3);
+}
 .skin-swatch {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s-2);
-  min-height: var(--hit);
-  padding: 0 var(--s-3) 0 var(--s-2);
-  border: 1px solid var(--c-glass-border);
-  border-radius: var(--r-pill);
-  background: transparent;
-  color: var(--c-text-2);
-  cursor: pointer;
-  transition: border-color var(--t-hover) var(--ease), background-color var(--t-hover) var(--ease);
-}
-.skin-swatch:hover { background: color-mix(in srgb, var(--c-ink) 5%, transparent); color: var(--c-text); }
-.skin-swatch[aria-checked="true"] {
-  border-color: var(--c-accent);
-  background: color-mix(in srgb, var(--c-accent) 12%, transparent);
+  min-width: 0;
+  display: grid;
+  gap: .35rem;
+  padding: 4px;
+  background: var(--c-raised);
   color: var(--c-text);
+  border: 1px solid var(--c-glass-border);
+  border-radius: var(--r-card);
+  font: inherit;
+  cursor: pointer;
+  transition: box-shadow var(--t-hover), border-color var(--t-hover);
 }
-.skin-swatch-dot {
-  width: 18px;
-  height: 18px;
+.skin-swatch:hover { border-color: var(--muted); }
+.skin-swatch[aria-checked="true"] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--c-surface));
+}
+.skin-label {
+  display: flex;
+  align-items: center;
+  gap: .2rem;
+  padding: 0 .35rem .2rem;
+  font-size: .82rem;
+  line-height: 1.3;
+  text-align: left;
+  font-weight: 550;
+}
+.skin-check {
+  margin-left: auto;
+  width: 1.15rem;
+  height: 1.15rem;
+  flex: none;
   border-radius: 50%;
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 15%);
+  background: var(--accent);
+  color: var(--c-on-accent);
+  font-weight: 750;
+  text-align: center;
+}
+.skin-swatch[aria-checked="false"] .skin-check { visibility: hidden; }
+.skin-preview {
+  display: grid;
+  grid-template-columns: 30% 1fr;
+  height: 4rem;
+  overflow: hidden;
+  background: var(--skin-background);
+  border-radius: calc(var(--r-card) - 4px);
+  box-shadow: inset 0 0 0 1px var(--c-glass-border);
+}
+.skin-preview-sidebar {
+  padding: .55rem .3rem;
+  background: var(--skin-sidebar);
+  border-right: 1px solid var(--c-glass-border);
+}
+.skin-preview-sidebar::before, .skin-preview-sidebar::after {
+  content: "";
+  display: block;
+  border-radius: 3px;
+}
+.skin-preview-sidebar::before {
+  width: 65%;
+  height: 4px;
+  background: var(--skin-text);
+  opacity: .7;
+  box-shadow: 0 26px var(--skin-muted), 0 36px var(--skin-muted);
+}
+.skin-preview-sidebar::after {
+  margin-top: 6px;
+  height: 11px;
+  background: color-mix(in srgb, var(--skin-accent) 28%, transparent);
+  box-shadow: inset 2px 0 var(--skin-accent);
+}
+.skin-preview-console {
+  padding: .7rem .6rem;
+  border-top: 2px solid var(--skin-accent);
+  background: linear-gradient(var(--skin-surface) 0 27%, transparent 27%);
+}
+.skin-preview-console::before, .skin-preview-console::after {
+  content: "";
+  display: block;
+  height: 4px;
+  border-radius: 3px;
+}
+.skin-preview-console::before { width: 50%; background: var(--skin-accent); }
+.skin-preview-console::after {
+  margin-top: 14px;
+  background: linear-gradient(to right, var(--skin-secondary) 22%, transparent 22% 28%, var(--skin-text) 28% 79%, transparent 79%);
+  box-shadow: 0 10px var(--skin-muted);
+}
+@container appearance (max-width: 39rem) {
+  .skin-swatches { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .settings-appearance .segmented-control { flex: 1 0 100%; }
+  .settings-appearance .segmented-item { flex: 1; padding-inline: .45rem; }
+}
+@container appearance (max-width: 20rem) {
+  .skin-swatches { gap: .55rem; }
+  .skin-swatch { gap: .25rem; }
+  .skin-preview-console::after { margin-top: 10px; }
+  .skin-preview-sidebar { padding-block: .35rem; }
+  .skin-label { padding-inline: .12rem; font-size: .76rem; }
+  .skin-preview { height: 3.25rem; }
+  .settings-appearance .segmented-item { font-size: .75rem; padding-inline: .15rem; white-space: normal; }
+}
+@media (min-width: 801px) and (min-height: 780px) {
+  .settings-dialog:has(.skin-picker) { max-height: 94dvh; }
+  .settings-dialog:has(.skin-picker) .settings-frame { max-height: calc(94dvh - 6rem); }
+}
+@media (max-width: 800px) {
+  .settings-dialog:has(.skin-picker) .settings-frame { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); min-height: 0; }
+  .settings-dialog:has(.skin-picker) .settings-nav { display: flex; overflow-x: auto; scrollbar-width: thin; scroll-padding-inline: var(--s-3); border: 0; border-bottom: 1px solid var(--line); }
+  .settings-dialog:has(.skin-picker) .settings-nav-item { flex: none; }
+  .settings-dialog:has(.skin-picker) .settings-head { padding: var(--s-3); flex-wrap: wrap; }
+  .settings-dialog:has(.skin-picker) .settings-head h2 { min-width: 0; overflow-wrap: anywhere; }
+  .settings-dialog:has(.skin-picker) .settings-project { min-width: 0; max-width: 38%; }
 }

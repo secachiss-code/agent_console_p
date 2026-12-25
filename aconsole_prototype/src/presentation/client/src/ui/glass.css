@@ -89,17 +89,17 @@
 /* No backdrop-filter, a person who asked for less transparency, or «Стекло: уменьшенное». */
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   :root {
-    --glass-1: #141b26; --glass-2: #1c2735; --glass-3: #1f2b3a; --glass-4: #18212d;
+    --opaque: 100%;
   }
 }
 @media (prefers-reduced-transparency: reduce) {
   :root {
-    --glass-1: #141b26; --glass-2: #1c2735; --glass-3: #1f2b3a; --glass-4: #18212d;
+    --opaque: 100%;
     --blur-1: 0px; --blur-2: 0px; --blur-3: 0px; --blur-4: 0px;
   }
 }
 :root[data-glass="reduced"] {
-  --glass-1: #141b26; --glass-2: #1c2735; --glass-3: #1f2b3a; --glass-4: #18212d;
+  --opaque: 100%;
   --blur-1: 0px; --blur-2: 0px; --blur-3: 0px; --blur-4: 0px;
 }
 
@@ -610,7 +610,7 @@ dialog[open]:is(.glass-dialog, .settings-dialog, .session-dialog, .workbench-con
   padding: 0 var(--s-4);
   border: 0;
   border-radius: var(--r-pill);
-  background: linear-gradient(180deg, color-mix(in srgb, var(--c-accent) 78%, white), var(--c-accent));
+  background: linear-gradient(180deg, var(--button-highlight, var(--c-accent)), var(--c-accent));
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 45%), 0 4px 14px color-mix(in srgb, var(--c-accent) 25%, transparent);
   color: var(--c-on-accent);
   font-weight: 650;
@@ -721,7 +721,7 @@ dialog[open]:is(.glass-dialog, .settings-dialog, .session-dialog, .workbench-con
 }
 :is(.web-panel, .concept-work) .web-primary {
   border: 0;
-  background: linear-gradient(180deg, color-mix(in srgb, var(--c-accent) 78%, white), var(--c-accent));
+  background: linear-gradient(180deg, var(--button-highlight, var(--c-accent)), var(--c-accent));
   color: var(--c-on-accent);
   font-weight: 650;
 }

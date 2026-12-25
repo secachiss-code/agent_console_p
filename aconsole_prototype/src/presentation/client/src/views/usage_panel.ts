@@ -130,7 +130,7 @@ export class UsagePanel {
     this.status.setAttribute("role", "status");
     const content = doc.createElement("div");
     host.append(toolbar, this.status, content);
-    this.web = new WebUsageView(host, client, content);
+    this.web = new WebUsageView(host, client);
     this.view = new UsageReportView(content, {
       select: (key) => { this.selected = key; this.events = null; void this.load(); },
       filter: (kind, id) => { this.addFilter(kind, id); },

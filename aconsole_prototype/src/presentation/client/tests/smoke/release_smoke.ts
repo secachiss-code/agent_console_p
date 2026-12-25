@@ -87,8 +87,8 @@ async function main(): Promise<void> {
   // 0.2.29: the agent of a session is a glass switch; checked means the server confirmed a running PTY.
   const start = page.getByRole("switch", { name: "Агент сессии", exact: true, checked: false });
   const stop = page.getByRole("switch", { name: "Агент сессии", exact: true, checked: true });
-  const limits = page.getByRole("region", { name: "CLI limits" });
-  await limits.getByText("No running CLI agents").waitFor();
+  const limits = page.getByRole("region", { name: "Лимиты CLI" });
+  await limits.getByText("Нет запущенных агентов CLI").waitFor();
   const output = (text: string) => page.locator(".xterm-rows").getByText(text, { exact: false });
   await start.click();
   await output("PTY ready in").waitFor();
@@ -97,8 +97,8 @@ async function main(): Promise<void> {
   await page.keyboard.type("hello agent");
   await page.keyboard.press("Enter");
   await output("PTY reply: hello agent").waitFor();
-  await limits.getByText("76.5% left").waitFor();
-  await limits.getByText("60% left").waitFor();
+  await limits.getByText("Осталось 76,5%").waitFor();
+  await limits.getByText("Осталось 60%").waitFor();
   const sidebar = page.getByRole("complementary", { name: "Сессии" });
   const card = await sidebar.boundingBox();
   const footer = await limits.boundingBox();
@@ -119,7 +119,7 @@ async function main(): Promise<void> {
   await output("PTY reply: hello agent").waitFor();
   await stop.click();
   await page.getByRole("status").filter({ hasText: "Agent exited" }).waitFor();
-  await limits.getByText("No running CLI agents").waitFor();
+  await limits.getByText("Нет запущенных агентов CLI").waitFor();
   const panels: string[] = [];
   for (const id of ["terminal", "plan", "diff", "concepts", "tokens", "index", "web"]) {
     const button = page.locator(`button.shell-tab[data-panel="${id}"]`);

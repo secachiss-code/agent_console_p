@@ -94,6 +94,18 @@ test("day, model, events, sorting, refresh and reset", async ({ page }) => {
   await expect(plan).toContainText("Без привязки к плану");
   await expect(page.locator(".usage-quota summary")).toHaveText("Квоты подписок");
 
+  const groups = page.locator(".usage-group-by");
+  await groups.getByRole("button", { name: "Агенты" }).click();
+  await expect(page.locator('.usage-breakdown[data-kind="agent"]')).toBeVisible();
+  await groups.getByRole("button", { name: "Модели" }).click();
+  await expect(page.locator(".usage-breakdown")).toHaveCount(1);
+
+  const panel = page.locator('.shell-panel[data-panel="tokens"]');
+  await panel.evaluate((node) => { node.style.width = "320px"; });
+  await expect(plan.locator("tr").last()).toHaveCSS("display", "grid");
+  expect(await panel.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+  await panel.evaluate((node) => { node.style.removeProperty("width"); });
+
   // The keyboard reaches the bars: two days ago is the third bar from the end.
   const bars = page.locator(".usage-chart").first().locator(".usage-hit");
   await expect(bars).toHaveCount(30);
@@ -140,4 +152,41 @@ test("day, model, events, sorting, refresh and reset", async ({ page }) => {
   await page.getByRole("button", { name: "Сбросить" }).click();
   await expect(page.locator(".usage-chip")).toHaveCount(0);
   await expect(tile(page, "Новые токены")).toHaveText("1,3 тыс");
+});
+
+test("appearance previews follow the mode and the chosen skin survives reload", async ({ page }) => {
+  await page.goto(url);
+  await expect(page.getByText("Готово", { exact: true })).toBeVisible();
+  await createSession(page, "Palette");
+  await page.getByRole("button", { name: "Настройки", exact: true }).click();
+  const picker = page.getByRole("radiogroup", { name: "Скин" });
+  const options = picker.getByRole("radio");
+  await expect(options).toHaveCount(8);
+  for (const mode of ["Светлая", "Тёмная"]) {
+    await page.getByRole("radio", { name: mode, exact: true }).click();
+    for (const option of await options.all()) {
+      await option.click();
+      await expect(option).toHaveAttribute("aria-checked", "true");
+      const selected = await option.getAttribute("data-value");
+      await expect(page.locator("html")).toHaveAttribute("data-theme", selected ?? "");
+      const preview = await option.locator(".skin-preview").evaluate((node) => getComputedStyle(node).backgroundColor);
+      await expect(page.locator(".shell-panels").first()).toHaveCSS("background-color", preview);
+    }
+  }
+  await page.getByRole("radio", { name: "Как в системе" }).click();
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect(page.locator("html")).toHaveAttribute("data-mode", "light");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(page.locator("html")).toHaveAttribute("data-mode", "dark");
+  await page.getByRole("radio", { name: "Уменьшенное", exact: true }).click();
+  await expect(page.locator(".settings-dialog")).toHaveCSS("backdrop-filter", /blur\(0px\)|none/);
+
+  await page.setViewportSize({ width: 320, height: 760 });
+  const body = page.locator(".settings-body");
+  expect(await body.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+  await options.last().press("Home");
+  await options.first().press("ArrowRight");
+  await expect(options.nth(1)).toHaveAttribute("aria-checked", "true");
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "glass");
 });

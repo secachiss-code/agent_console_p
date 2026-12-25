@@ -1,5 +1,5 @@
 import {
-  COMPANION, PAGE, PROTOCOL, type Answer, type DeliveryReply, type FilePart, type FromPage, type Job, type JobState, type ToPage,
+  COMPANION, PAGE, PROTOCOL, type Answer, type DeliveryReply, type Download, type FilePart, type FromPage, type Job, type JobState, type ToPage,
 } from "../../companion/messages";
 import type { LimitRow } from "../../companion/limits";
 import type { WebClaim, WebDelivery } from "../contracts/web_queue";
@@ -182,6 +182,9 @@ export class CompanionLink {
     } else if (message.kind === "file") {
       if (message.project === this.project && call !== undefined) void this.fetch(message, call);
       return;
+    } else if (message.kind === "download") {
+      if (message.download.project === this.project && this.ready) void this.receive(message.download);
+      return;
     } else {
       if (message.answer.project === this.project && this.ready) void this.save(message.answer);
       return;
@@ -237,6 +240,22 @@ export class CompanionLink {
     }
     this.post({ kind: "done", id: answer.id, attempt: answer.attempt, error });
     this.changed();
+  }
+
+  /** A file downloaded from the site; the daemon reads it from the disk. */
+  private async receive(download: Download): Promise<void> {
+    if (this.saving.has(download.id)) return;
+    this.saving.add(download.id);
+    let error = "";
+    try {
+      await this.client.request("web.receive", { file_id: download.id, task_id: download.task,
+        question_id: download.question, path: download.path });
+    } catch (reason) {
+      error = messageOf(reason);
+    } finally {
+      this.saving.delete(download.id);
+    }
+    this.post({ kind: "filed", id: download.id, error });
   }
 
   private post(message: FromPage): void {
