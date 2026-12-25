@@ -719,12 +719,7 @@ class VaultWatcher:
     async def __aenter__(self) -> VaultWatcher:
         return self
 
-    async def __aexit__(
-        self,
-        exc_type: object,
-        exc: object,
-        traceback: object,
-    ) -> None:
+    async def __aexit__(self, *_exc_info: object) -> None:
         await self.close()
 
     def _remember_seen_locked(self, key: str, seen: _Seen) -> None:

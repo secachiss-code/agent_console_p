@@ -188,8 +188,10 @@ def render(cards, graph, order, states, records):
         "Снимок генерируется из vertices.tsv и журнала progress.jsonl.",
         "Базовый CI ядра уже прошёл. В дашборде учитываются работы по релизному плану.",
         "",
-        f"Готово **{sum(states[key] == 'done' for key in cards)} / {len(cards)}** карточек, "
-        f"**{sum(states[key] == 'done' for key in graph if key not in cards)} / 11** ворот.",
+        (
+            f"Готово **{sum(states[key] == 'done' for key in cards)} / {len(cards)}** карточек, "
+            f"**{sum(states[key] == 'done' for key in graph if key not in cards)} / 11** ворот."
+        ),
         "",
         f"Сумма оценок правок **{sum(int(row['minutes']) for row in cards.values())} мин**. "
         f"Нижняя оценка критического пути **{finish['G10']} мин** без ожидания, тестов и внешних прогонов.",

@@ -4,7 +4,8 @@ from typing import Protocol
 
 
 class IViewChannel(Protocol):
-    def publish(self, seq: int, event_json: str) -> None: ...
+    def publish(self, seq: int, event_json: str) -> None:
+        del event_json  # Protocol stub: the name is part of the contract.
 
 
 class IPresenter(Protocol):
@@ -15,7 +16,9 @@ class IMcpTool(Protocol):
     @property
     def name(self) -> str: ...
 
-    def call(self, arguments_json: str) -> str: ...
+    def call(self, arguments_json: str) -> str:
+        del arguments_json  # Protocol stub: the name is part of the contract.
+        raise NotImplementedError
 
 
 class IEventRing(Protocol):
