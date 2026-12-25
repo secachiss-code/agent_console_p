@@ -1775,7 +1775,6 @@ button.usage-part:focus-visible { outline: 2px solid var(--accent); }
 /* ---- web accounts ------------------------------------------------------ */
 
 :is(.web-panel, .concept-work) { display: grid; align-content: start; gap: 0.7rem; font-size: 0.88rem; }
-.shell-panel[data-panel="web"] > .web-panel { padding: 0.85rem; }
 :is(.web-panel, .concept-work) :is(button, input, select, textarea) {
   min-width: 0; max-width: 100%; padding: 0.35rem 0.6rem; border: 1px solid var(--line);
   border-radius: 0.35rem; background: var(--panel-strong); color: var(--text); font: inherit;
@@ -1791,41 +1790,16 @@ button.usage-part:focus-visible { outline: 2px solid var(--accent); }
 .web-note { position: sticky; top: 0; z-index: 1; margin: 0; padding: 0.4rem 0; background: var(--panel); color: var(--muted); }
 :is(.web-panel, .concept-work) :is(.web-note, .settings-hint):empty { display: none; }
 .web-note[data-failed="true"] { color: var(--error); }
-.web-sites { padding: 0.6rem 0.8rem; border: 1px solid var(--line); border-radius: 0.55rem; }
-.web-sites[open] > :not(summary) { margin-top: 0.6rem; }
-.web-sites li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.9rem; padding-top: 0.35rem; border-top: 1px solid var(--line); }
-.web-sites li strong { flex: 0 0 7rem; }
-.web-sites .web-field { display: flex; align-items: center; gap: 0.4rem; }
-.web-install ol { display: grid; gap: 0.3rem; margin: 0; padding-left: 1.4rem; }
-.web-install li { display: list-item; padding: 0; border: 0; }
-.web-install input { flex: 1; min-width: 0; }
-.web-auto { display: flex; align-items: center; gap: 0.5rem; }
-.web-auto input { order: -1; }
-.web-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 1rem; }
-.web-head button { margin-left: auto; }
 .web-head a, .web-message a { color: var(--accent); }
-.web-chat { display: grid; align-content: start; gap: 0.8rem; max-height: 58vh; overflow-y: auto; }
 .web-message { min-width: 0; line-height: 1.5; overflow-wrap: anywhere; }
 .web-message[data-role="question"] { justify-self: end; max-width: 80%; padding: 0.5rem 0.8rem; border-radius: 0.7rem; background: var(--panel); border: 1px solid var(--line); white-space: pre-wrap; }
 .web-message .md-list { display: block; padding-left: 1.4rem; list-style: revert; }
 .web-message-text > :first-child { margin-top: 0; }
 .web-message-tools { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .web-message-tools button { padding: 0.2rem 0.6rem; font-size: 0.82rem; color: var(--muted); }
-.web-live { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; margin: 0; color: var(--muted); }
-.web-manual[open] > :not(summary) { margin-top: 0.6rem; }
 .md-table { display: block; overflow-x: auto; border-collapse: collapse; }
 .md-table-cell { padding: 0.35rem 0.6rem; border: 1px solid var(--line); text-align: left; vertical-align: top; }
-.web-body { display: grid; grid-template-columns: minmax(10rem, 15rem) minmax(0, 1fr); gap: 1rem; }
-.web-list { display: grid; align-content: start; gap: 0.5rem; }
-.web-list li button { display: grid; gap: 0.15rem; width: 100%; text-align: left; overflow-wrap: anywhere; }
-.web-list li button[aria-pressed="true"] { border-color: var(--accent); }
-.web-list small { color: var(--muted); }
-.web-work, .web-form { display: grid; align-content: start; gap: 0.7rem; }
-.web-field { display: grid; gap: 0.25rem; }
-.web-field > span { color: var(--muted); }
-.web-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: 0.7rem; }
 :is(.web-panel, .concept-work) .web-primary { border-color: var(--accent); }
-@media (max-width: 900px) { .web-body { grid-template-columns: minmax(0, 1fr); } }
 .shell-panel[data-panel="concepts"] > .concept-work { padding: 0.85rem; }
 .concept-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.8rem; }
 .concept-doc { padding: 0.6rem 0.9rem; border: 1px solid var(--line); border-radius: 0.55rem; line-height: 1.5; overflow-wrap: anywhere; max-height: 50vh; overflow-y: auto; }
@@ -1846,4 +1820,3 @@ button.usage-part:focus-visible { outline: 2px solid var(--accent); }
 .concept-diff span[data-kind="gone"] { color: #ff8a80; text-decoration: line-through; }
 .concept-diff span[data-kind="new"] { color: #7ee787; }
 .concept-conflict:not(:empty) { border: 1px solid #d29922; border-radius: 6px; padding: 8px; margin-bottom: 8px; }
-.web-fixes { display: inline-flex; flex-wrap: wrap; gap: 6px; margin-left: 8px; }

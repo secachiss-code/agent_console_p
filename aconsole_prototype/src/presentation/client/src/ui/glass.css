@@ -714,7 +714,7 @@ dialog[open]:is(.glass-dialog, .settings-dialog, .session-dialog, .workbench-con
   background: color-mix(in srgb, var(--c-ink) 7%, transparent);
   border-color: color-mix(in srgb, var(--c-ink) 22%, transparent);
 }
-:is(.index-tabs, .usage-steps) button[aria-pressed="true"], .web-list li button[aria-pressed="true"] {
+:is(.index-tabs, .usage-steps) button[aria-pressed="true"] {
   border-color: color-mix(in srgb, var(--c-accent) 55%, transparent);
   background: color-mix(in srgb, var(--c-accent) 16%, transparent);
   color: var(--c-text);
@@ -727,7 +727,7 @@ dialog[open]:is(.glass-dialog, .settings-dialog, .session-dialog, .workbench-con
 }
 
 /* Items inside a panel or the dialog sit on its surface: a hairline, no second glass. */
-:is(.plan-node, .extension-card, .usage-tile, .concept-call, .concept-doc, .web-sites, .index-snippet, .diagnostics-list > li, .usage-unavailable) {
+:is(.plan-node, .extension-card, .usage-tile, .concept-call, .concept-doc, .index-snippet, .diagnostics-list > li, .usage-unavailable) {
   border: 1px solid var(--line);
   border-radius: var(--r-ctl);
   background: transparent;
@@ -753,7 +753,6 @@ dialog[open]:is(.glass-dialog, .settings-dialog, .session-dialog, .workbench-con
   background: color-mix(in srgb, var(--c-accent) 12%, transparent);
 }
 .web-note { background: transparent; }
-.web-chat { padding-right: var(--s-2); }
 
 /* Diff: clearer added and removed lines. */
 .concept-diff span[data-kind="gone"], .diff-view :is(.diff-del, [data-kind="del"]) { background: color-mix(in srgb, var(--c-error) 12%, transparent); color: color-mix(in srgb, var(--c-error) 55%, var(--c-text)); }
@@ -819,7 +818,6 @@ dialog[open]:is(.glass-dialog, .settings-dialog, .session-dialog, .workbench-con
 /* Zoom up to 200%: nothing may need a horizontal scroll at 640 CSS px. */
 @media (max-width: 640px) {
   .settings-body { padding: var(--s-4); }
-  .web-body { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* Agent session statistics inherit the active console skin. */

@@ -14,7 +14,7 @@ import type { WorkspaceKey } from "./shell_view";
 /** The state of the head question of a conversation, as the daemon knows it. */
 const HEADS: Readonly<Record<string, string>> = {
   approval: "вопрос агента ждёт вашего решения в разрешениях", queued: "в очереди",
-  preparing: "готовлю вопрос на сайте…", needs_user: "нужны вы", submitting: "отправляю…",
+  preparing: "готовлю вопрос…", needs_user: "нужны вы", submitting: "отправляю…",
   sent: "ждёт ответа", uncertain: "неизвестно, ушёл ли вопрос",
 };
 const REASONS: Readonly<Record<string, string>> = {
@@ -30,7 +30,7 @@ const REASONS: Readonly<Record<string, string>> = {
 };
 /** What the companion sees in the tab of a conversation, until the answer is here. */
 const ON_SITE: Readonly<Partial<Record<JobState, string>>> = {
-  waiting: "открываю сайт…", answering: "сайт отвечает…",
+  waiting: "подключаюсь…", answering: "формируется ответ…",
   ready: "ответ готов: нажмите «Забрать ответ» на сайте", taken: "забираю ответ…",
   refused: "ответ не сохранён", closed: "вкладка сайта закрыта до ответа", lost: "вкладка сайта больше не ведёт вопрос",
 };
@@ -83,6 +83,12 @@ export class WebPanel {
   private readonly note: HTMLElement;
   private readonly sites: HTMLElement;
   private readonly tasks: HTMLElement;
+  private readonly history: HTMLElement;
+  private readonly search: HTMLInputElement;
+  private readonly count: HTMLElement;
+  private readonly empty: HTMLElement;
+  private readonly heading: HTMLElement;
+  private readonly deliveryHint: HTMLElement;
   private readonly install: HTMLDetailsElement;
   private readonly head: HTMLElement;
   private readonly choices: HTMLElement;
@@ -126,19 +132,43 @@ export class WebPanel {
     this.install = this.el("details", "web-sites web-install");
     const accounts = this.el("details", "web-sites");
     this.sites = this.el("ul");
-    accounts.append(this.text("summary", "Сайты и режимы в ваших аккаунтах"),
+    const accountsTitle = this.el("summary");
+    const accountsLabel = this.el("span", "web-accounts");
+    accountsLabel.append(this.doc.createTextNode("Сайты и режимы"), this.text("span", " в ваших аккаунтах", "sr-only"));
+    accountsTitle.append(accountsLabel);
+    accounts.append(accountsTitle,
       this.text("p", "Сайты открываются в отдельном профиле браузера: войдите один раз, " +
         "входы сохранятся. Отметьте, какие режимы действительно есть.", "settings-hint"),
       this.button("Открыть AConsole в этом браузере", () => { void this.run(() =>
         this.send("web.open", {})); }), this.sites);
 
-    const list = this.el("div", "web-list");
-    this.tasks = this.el("ul");
-    list.append(this.button("+ Новый диалог", () => {
+    const tools = this.el("div", "web-toolbar");
+    const create = this.button("+ Новый диалог", () => {
       void this.run(() => this.choose(null));
       this.input.focus();
-    }), this.tasks);
+    });
+    create.className = "web-new";
+    tools.append(create, accounts, this.install, settingsLink(this.doc, "web", "Web"));
 
+    this.history = this.el("nav", "web-list");
+    this.history.setAttribute("aria-label", "Диалоги Web");
+    this.history.hidden = true;
+    const heading = this.text("h3", "Диалоги");
+    this.count = this.el("span");
+    heading.append(this.count);
+    this.search = this.el("input", "web-search");
+    this.search.type = "search";
+    this.search.placeholder = "Поиск диалогов";
+    this.search.setAttribute("aria-label", "Поиск по названию или сайту");
+    this.search.addEventListener("input", () => { this.drawHistory(); });
+    this.search.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") this.tasks.querySelector("button")?.focus();
+    });
+    this.tasks = this.el("ul");
+    this.empty = this.text("p", "Диалогов не найдено", "settings-hint");
+    this.history.append(heading, this.search, this.tasks, this.empty);
+
+    this.heading = this.text("h2", "Новый вопрос", "web-title");
     this.head = this.el("div", "web-head");
     this.provider = this.el("select");
     this.mode = this.el("select");
@@ -152,11 +182,13 @@ export class WebPanel {
     this.remove = this.button("Удалить диалог", () => { this.askRemove(); });
 
     this.chat = this.el("div", "web-chat");
+    this.chat.hidden = true;
     this.chat.setAttribute("role", "log");
     this.chat.setAttribute("aria-label", "Диалог");
     this.live = this.el("span");
+    this.live.setAttribute("role", "status");
     this.fixes = this.el("span", "web-fixes");
-    const line = this.el("p", "web-live");
+    const line = this.el("div", "web-live");
     line.append(this.live, this.fixes);
 
     const form = this.el("form", "web-form");
@@ -164,6 +196,7 @@ export class WebPanel {
     this.input = this.el("textarea");
     this.input.rows = 3;
     this.input.setAttribute("aria-label", "Вопрос");
+    this.input.setAttribute("aria-description", "Enter — отправить, Shift+Enter — новая строка");
     this.input.addEventListener("keydown", (event) => {
       if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
       event.preventDefault();
@@ -180,11 +213,14 @@ export class WebPanel {
     this.terms = this.el("p", "settings-hint");
     this.submit = this.text("button", "Отправить", "web-primary");
     this.submit.type = "submit";
-    const buttons = this.el("div", "extension-actions");
-    buttons.append(this.submit, this.autoRow, settingsLink(this.doc, "web", "Web"));
-    form.append(this.input, buttons, this.terms);
-    root.addEventListener("input", () => { this.keepDraft(); });
-    root.addEventListener("change", () => { this.keepDraft(); });
+    const buttons = this.el("div", "web-actions");
+    buttons.append(this.autoRow, this.submit);
+    const composer = this.el("div", "web-composer");
+    composer.append(this.input, buttons);
+    this.deliveryHint = this.el("p", "settings-hint");
+    form.append(this.choices, this.hint, composer, this.deliveryHint, this.terms);
+    form.addEventListener("input", () => { this.keepDraft(); });
+    form.addEventListener("change", () => { this.keepDraft(); });
 
     this.answer = this.el("textarea");
     this.answer.rows = 5;
@@ -202,10 +238,10 @@ export class WebPanel {
     this.actions = [this.submit, add];
 
     const work = this.el("div", "web-work");
-    work.append(this.head, this.choices, this.hint, this.chat, line, form, this.manual);
+    work.append(this.heading, this.head, this.chat, line, form, this.manual);
     const body = this.el("div", "web-body");
-    body.append(list, work);
-    root.append(this.install, accounts, this.note, body);
+    body.append(this.history, work);
+    root.append(tools, this.note, body);
     host.append(root);
     this.received = this.companion?.received ?? 0;
     this.unsubscribe = this.companion?.subscribe(() => { this.follow(); }) ?? (() => {});
@@ -282,6 +318,7 @@ export class WebPanel {
       this.questions = [];
     }
     this.current = id;
+    if (id === null) this.search.value = "";
     this.remove.dataset.sure = "false";
     this.remove.textContent = "Удалить диалог";
     this.keepDraft();
@@ -422,7 +459,17 @@ export class WebPanel {
           });
         }));
     }
-    this.install.replaceChildren(this.text("summary", title), ...body);
+    this.install.dataset.status = version === null ? "missing" : outdated || !fresh ? "update" : "ready";
+    const summary = this.el("summary");
+    const status = this.text("span", title, "web-connection");
+    if (version === null) {
+      const cut = title.indexOf(":");
+      status.replaceChildren(this.doc.createTextNode("Расширение"),
+        this.text("span", title.slice("Расширение".length, cut + 1), "sr-only"),
+        this.doc.createTextNode(title.slice(cut + 1)));
+    }
+    summary.append(status);
+    this.install.replaceChildren(summary, ...body);
   }
 
   private async import(): Promise<string> {
@@ -464,22 +511,47 @@ export class WebPanel {
     });
   }
 
+  private drawHistory(): void {
+    const state = this.state;
+    if (state === null) return;
+    this.history.hidden = state.tasks.length === 0;
+    this.search.hidden = state.tasks.length < 6 && !this.search.value;
+    const needle = this.search.value.trim().toLocaleLowerCase("ru");
+    const shown = !needle ? state.tasks : state.tasks.filter((item) => {
+      const site = this.site(item.provider_id)?.title ?? item.provider_id;
+      return `${item.title} ${site}`.toLocaleLowerCase("ru").includes(needle);
+    });
+    this.count.textContent = shown.length.toLocaleString("ru");
+    this.empty.hidden = shown.length > 0;
+    this.tasks.replaceChildren(...shown.map((item) => {
+      const row = this.el("li");
+      const button = this.button("", () => { void this.run(() => this.choose(item.task_id)); });
+      button.setAttribute("aria-pressed", String(item.task_id === this.current));
+      const progress = this.progress(item);
+      const status = progress || new Date(item.updated_at_ms).toLocaleString("ru",
+        { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+      button.append(this.text("strong", item.title),
+        this.text("small", `${this.site(item.provider_id)?.title ?? item.provider_id} · ${status}`));
+      button.title = `${item.title} — ${status}`;
+      if (progress) {
+        const needsAction = this.companion?.errors.has(item.task_id) ||
+          ["approval", "needs_user", "uncertain"].includes(item.head_state ?? "");
+        button.dataset.activity = needsAction ? "action" : "pending";
+      }
+      row.append(button);
+      return row;
+    }));
+  }
+
   private render(): void {
     const state = this.state;
     if (state === null || this.disposed) return;
     const task = this.task();
     const site = this.site(this.siteId());
-    this.tasks.replaceChildren(...state.tasks.map((item) => {
-      const row = this.el("li");
-      const button = this.button("", () => { void this.run(() => this.choose(item.task_id)); });
-      button.setAttribute("aria-pressed", String(item.task_id === this.current));
-      const status = this.progress(item) || new Date(item.updated_at_ms).toLocaleString("ru",
-        { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-      button.append(this.text("strong", item.title),
-        this.text("small", `${this.site(item.provider_id)?.title ?? item.provider_id} · ${status}`));
-      row.append(button);
-      return row;
-    }));
+    this.drawHistory();
+    this.heading.textContent = task?.title ?? "Новый вопрос";
+    this.heading.title = this.heading.textContent;
+    this.heading.classList.toggle("is-new", task === undefined);
     this.sites.replaceChildren(...state.providers.map((item) => this.account(item, state)));
     this.guide(state);
 
@@ -503,11 +575,15 @@ export class WebPanel {
     this.conversation();
     this.live.textContent = task === undefined ? "" : this.progress(task);
     this.decisions(task);
-    this.input.placeholder = task === undefined
-      ? "Спросите что-нибудь. Enter — отправить, Shift+Enter — новая строка"
-      : "Продолжите диалог. Enter — отправить, Shift+Enter — новая строка";
+    this.input.placeholder = task === undefined ? "Что хотите узнать?" : "Продолжить диалог…";
     const usable = connected && this.companion?.outdated !== true;
-    this.submit.textContent = usable ? `Отправить в ${site?.title ?? ""}` : "Скопировать и открыть сайт";
+    const automatic = usable && site?.auto && this.usual(task);
+    this.submit.textContent = !usable ? "Скопировать и открыть сайт"
+      : automatic ? `Отправить в ${site.title}` : "Подготовить вопрос";
+    this.deliveryHint.textContent = !usable
+      ? "Для фоновой работы подключите расширение. Вручную вопрос и ответ переносятся через буфер обмена."
+      : automatic || !this.usual(task) ? "" : "Автоотправка выключена. Отправьте вопрос во вкладке сервиса.";
+    this.submit.title = automatic ? "Enter — отправить, Shift+Enter — новая строка" : this.submit.textContent;
     this.autoRow.hidden = this.terms.hidden = !connected;
     this.autoSend.checked = site?.auto ?? false;
     this.terms.textContent = [site?.terms ?? "", this.usual(task) ? ""
