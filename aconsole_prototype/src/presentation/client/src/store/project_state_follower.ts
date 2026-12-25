@@ -83,8 +83,12 @@ export function messageOf(error: unknown): string {
   if (error !== null && typeof error === "object" && "message" in error && error.message === "METHOD_NOT_FOUND") {
     return "Страница и демон AConsole разных версий. Обновите страницу (F5); если не поможет, перезапустите AConsole.";
   }
-  return error !== null && typeof error === "object" && "message" in error
+  const text = error !== null && typeof error === "object" && "message" in error
     ? String(error.message) : String(error);
+  // The page comes from the disk at once, the daemon keeps the code it was started with.
+  return text.includes("params do not match the method DTO") && text.includes("unknown field")
+    ? "AConsole обновлена, но ещё работает прежняя версия. Перезапустите AConsole и повторите: введённый текст сохранится."
+    : text;
 }
 
 /** The details of a refusal of the daemon: ``reason`` and the revisions of a conflict. */
