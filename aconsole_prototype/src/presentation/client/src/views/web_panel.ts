@@ -115,6 +115,8 @@ export class WebPanel {
   private links: WebSource[] = [];
   private state: WebState | null = null;
   private messages: readonly WebMessageView[] = [];
+  /** A choice of automatic work the daemon has not confirmed yet. */
+  private wanted: { readonly site: string; readonly auto: boolean } | null = null;
   private questions: readonly WebQuestionView[] = [];
   private current: string | null = null;
   private drawn = "";
@@ -205,8 +207,10 @@ export class WebPanel {
     this.autoSend = this.el("input");
     this.autoSend.type = "checkbox";
     this.autoSend.addEventListener("change", () => {
-      void this.run(() => this.send("web.configure",
-        { provider_id: this.siteId(), auto: this.autoSend.checked }));
+      const wanted = { site: this.siteId(), auto: this.autoSend.checked };
+      this.wanted = wanted;
+      void this.run(() => this.send("web.configure", { provider_id: wanted.site, auto: wanted.auto })
+        .finally(() => { if (this.wanted === wanted) { this.wanted = null; this.render(); } }));
     });
     this.autoRow = this.field("Отправлять и забирать ответ автоматически", this.autoSend);
     this.autoRow.className = "web-auto";
@@ -585,7 +589,7 @@ export class WebPanel {
       : automatic || !this.usual(task) ? "" : "Автоотправка выключена. Отправьте вопрос во вкладке сервиса.";
     this.submit.title = automatic ? "Enter — отправить, Shift+Enter — новая строка" : this.submit.textContent;
     this.autoRow.hidden = this.terms.hidden = !connected;
-    this.autoSend.checked = site?.auto ?? false;
+    this.autoSend.checked = (this.wanted?.site === site?.id ? this.wanted?.auto : undefined) ?? site?.auto ?? false;
     this.terms.textContent = [site?.terms ?? "", this.usual(task) ? ""
       : "Этот режим включается на сайте: первый вопрос отправьте там сами."].filter(Boolean).join(" ");
     this.manual.hidden = task === undefined;
