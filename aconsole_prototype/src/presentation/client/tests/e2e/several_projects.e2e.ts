@@ -130,7 +130,7 @@ test("two projects work side by side and survive a reload", async ({ page }) => 
     await dialog.getByRole("button", { name: "Закрыть настройки" }).click();
   }
   await expect(pane(page, "project").locator('[data-tab="diagnostics"]'))
-    .toContainText("Диагностика · 1", { timeout: 15_000 });
+    .toContainText("Диагностика⚠ 1", { timeout: 15_000 });
 
   await page.reload();
   for (const name of ["project", "second"]) await expect(pane(page, name)).toBeVisible();
