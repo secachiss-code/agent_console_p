@@ -72,6 +72,8 @@ export type ToPage =
 
 export type FromSite =
   | { readonly kind: "job" }
+  /** Answered a second later: a hidden tab keeps time by it, as Chrome slows its own timers. */
+  | { readonly kind: "pulse" }
   | { readonly kind: "state"; readonly attempt: string; readonly state: JobState; readonly base: string; readonly note: string }
   | { readonly kind: "deliver"; readonly attempt: string; readonly event: Delivery; readonly reason: string }
   | { readonly kind: "answer"; readonly attempt: string; readonly reply: string; readonly text: string; readonly sessionUrl: string };
@@ -105,7 +107,7 @@ const text = (value: unknown, limit = 300_000): value is string => typeof value 
 export function siteMessage(raw: unknown): FromSite | null {
   if (typeof raw !== "object" || raw === null) return null;
   const item = raw as Record<string, unknown>;
-  if (item["kind"] === "job") return { kind: "job" };
+  if (item["kind"] === "job" || item["kind"] === "pulse") return { kind: item["kind"] };
   if (!text(item["attempt"], 80)) return null;
   if (item["kind"] === "state" && STATES.includes(String(item["state"])) && text(item["base"]) && text(item["note"], 400)) {
     return raw as FromSite;

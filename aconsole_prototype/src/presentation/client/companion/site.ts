@@ -2,21 +2,27 @@ import { Card } from "./card";
 import { contentOf, holds, insert, press, sendButton, significant } from "./insert";
 import { markdownOf } from "./markdown";
 import type { Delivery, DeliveryReply, FromSite, Job, JobState, TabJob, ToSite } from "./messages";
-import { matches, rulesOf, type SiteRules } from "./sites";
+import { echoes, matches, rulesOf, type SiteRules } from "./sites";
 
 /**
  * Runs on the sites. A tab that AConsole did not open for a question is left alone.
  *
  * AConsole clicks send at most once per question, only with the grant of the daemon and only
- * within its window. "Sent" is said only when the site shows the question in the conversation.
+ * within its window. "Sent" is said when the site shows the question in the conversation, or
+ * when the field is empty after that click and a new answer has begun.
  */
 const TICK_MS = 1000;
-const QUIET_TICKS = 5;
+/** By the clock, not by ticks: Chrome wakes a hidden tab once a minute. */
+const QUIET_MS = 5000;
+/** The question itself is looked for first; then a new answer proves it as well. */
+const ANSWER_PROOF_TICKS = 3;
 /** How long an opened conversation may take to show its earlier messages. */
 const HISTORY_TICKS = 15;
 const RENEW_TICKS = 10;
 /** After the click the site has this long to show the question, then a person decides. */
 const CONFIRM_TICKS = 60;
+/** Work that goes on without a person, so also in a hidden tab. */
+const ALONE: readonly JobState[] = ["waiting", "inserted", "submitting", "sent", "answering"];
 const PREPARING: readonly JobState[] = ["waiting", "inserted"];
 const ask = (message: FromSite): Promise<unknown> => chrome.runtime.sendMessage(message);
 const textOf = (element: HTMLElement | undefined): string => element?.innerText.trim() ?? "";
@@ -30,21 +36,30 @@ class SiteTask {
   private base: string;
   private before = Number.POSITIVE_INFINITY;
   private asked = Number.POSITIVE_INFINITY;
+  /** How many places showed the text of the question before it was sent. */
+  private echoed = Number.POSITIVE_INFINITY;
+  /** This page was loaded after the click: its answers count only once the question is seen. */
+  private unproven: boolean;
   /** One name for each answer on the page, however often it is taken. */
   private readonly names = new WeakMap<HTMLElement, string>();
   private seen = "";
   private quiet = 0;
+  private changedAt = 0;
   private waited = 0;
   private ticks = 0;
   private taken = "";
   private note = "";
   private working = false;
+  private pulsing = false;
 
   constructor(found: TabJob) {
     this.rules = rulesOf(found.job.provider);
     this.job = found.job;
     this.state = found.state;
     this.base = found.base;
+    this.unproven = found.state === "uncertain";
+    // A new conversation held nothing before its first question.
+    if (this.unproven && !found.job.resumed) this.echoed = 0;
     chrome.runtime.onMessage.addListener((raw, _sender, reply) => {
       const message = raw as ToSite;
       if (message.kind === "next") reply(this.next(message.found));
@@ -58,9 +73,13 @@ class SiteTask {
       if (chrome.runtime.id === undefined) {
         clearInterval(timer);
         this.card.remove();
-      } else void this.tick();
+      } else if (!this.pulsing) {
+        void this.tick();
+        void this.pulse();
+      }
     }, TICK_MS);
     void this.tick();
+    void this.pulse();
   }
 
   /** The next question goes into this page, unless a person has moved to another conversation. */
@@ -70,10 +89,25 @@ class SiteTask {
     this.state = found.state;
     this.waited = HISTORY_TICKS;
     this.ticks = 0;
+    this.unproven = false;
     this.note = "";
     this.draw();
     void this.tick();
+    void this.pulse();
     return true;
+  }
+
+  /** The seconds of a hidden tab come from the worker: Chrome runs its timers once a minute. */
+  private async pulse(): Promise<void> {
+    if (this.pulsing) return;
+    this.pulsing = true;
+    try {
+      while (document.hidden && ALONE.includes(this.state) && await ask({ kind: "pulse" }) === true) await this.tick();
+    } catch {
+      // The companion was updated or stopped: the timer of the page goes on.
+    } finally {
+      this.pulsing = false;
+    }
   }
 
   private async tick(): Promise<void> {
@@ -90,6 +124,7 @@ class SiteTask {
     }
     if (this.state === "blocked" || this.state === "inserted") return;
     if (this.state === "needs_user" || this.state === "submitting" || this.state === "uncertain") await this.confirm();
+    if (this.state === "uncertain" && this.unproven) return;
     if (["sent", "answering", "ready", "needs_user", "uncertain"].includes(this.state)) this.watch();
   }
 
@@ -108,6 +143,7 @@ class SiteTask {
     const answers = matches(this.rules.answer);
     this.before = answers.length;
     this.asked = matches(this.rules.outgoing).length;
+    this.echoed = echoes(this.job.prompt, this.rules.answer).length;
     this.base = textOf(answers.at(-1));
     this.seen = this.taken = "";
     this.quiet = 0;
@@ -132,6 +168,7 @@ class SiteTask {
       this.working = false;
     }
   }
+
 
   /** One click, granted by the daemon for this question, within its window. */
   private async click(): Promise<void> {
@@ -165,23 +202,36 @@ class SiteTask {
     else await this.move("lost", reply?.reason ?? "AConsole не ответила");
   }
 
-  /** The question is in the conversation: a new outgoing message with its text. */
+  /** The site has the question: it shows it, or it has begun to answer our click. */
   private async confirm(): Promise<void> {
-    const outgoing = matches(this.rules.outgoing);
-    const wanted = significant(this.job.prompt);
-    // A reloaded page does not know how many there were: only the last one counts then.
-    const fresh = this.asked === Number.POSITIVE_INFINITY ? outgoing.slice(-1) : outgoing.slice(this.asked);
-    const shown = fresh.some((item) => significant(item.innerText) === wanted);
-    if (shown) {
-      if ((await this.deliver("sent", this.state === "submitting" ? "observed" : "observed_manual"))?.state === "sent") {
-        await this.move("sent");
-      }
+    const proof = this.proof();
+    if (proof !== "") {
+      if ((await this.deliver("sent", proof))?.state === "sent") await this.move("sent");
       return;
     }
     if (this.state === "submitting" && this.ticks >= CONFIRM_TICKS) {
       await this.deliver("uncertain", "no_confirmation");
       await this.move("uncertain");
     }
+  }
+
+  private proof(): string {
+    const clicked = this.state === "submitting";
+    const outgoing = matches(this.rules.outgoing);
+    const wanted = significant(this.job.prompt);
+    // A reloaded page does not know how many there were: only the last one counts then.
+    const fresh = this.asked === Number.POSITIVE_INFINITY ? outgoing.slice(-1) : outgoing.slice(this.asked);
+    const seen = clicked ? "observed" : "observed_manual";
+    if (fresh.some((item) => significant(item.innerText) === wanted)) return seen;
+    // The rest holds only once the question has left the field.
+    const field = this.field();
+    if (field !== undefined && holds(field, this.job.prompt)) return "";
+    if (echoes(this.job.prompt, this.rules.answer).length > this.echoed) return seen;
+    // An old answer of an opened conversation may come late: nothing seen before proves nothing.
+    if (!clicked || this.ticks < ANSWER_PROOF_TICKS || (this.job.resumed && this.before === 0)) return "";
+    const answers = matches(this.rules.answer);
+    const text = textOf(answers.at(-1));
+    return answers.length > this.before && text !== "" && text !== this.base ? "observed_answer" : "";
   }
 
   /** Keep the claim while the text is prepared; the daemon may have taken it back. */
@@ -204,8 +254,8 @@ class SiteTask {
     if (text === "" || text === this.taken || (all.length <= this.before && text === this.base)) return;
     const writing = text !== this.seen || matches(this.rules.stop).length > 0;
     this.seen = text;
-    this.quiet = writing ? 0 : this.quiet + 1;
-    if (this.quiet < QUIET_TICKS) {
+    if (writing) this.changedAt = performance.now();
+    if (performance.now() - this.changedAt < QUIET_MS) {
       // A site that does not show questions in a way we know still shows the answer.
       if (["sent", "needs_user", "uncertain"].includes(this.state)) void this.move("answering");
     } else if (this.state === "answering") {

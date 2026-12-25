@@ -13,6 +13,7 @@ import { LIMITS_KEY, SHOWN_KEY, keptRows, merge, severity, tightest, type LimitR
 const manifest = chrome.runtime.getManifest();
 const PAGES = manifest.content_scripts[0]?.matches ?? [];
 const KEPT_MS = 14 * 24 * 3600 * 1000;
+const PULSE_MS = 1000;
 const IDLE: readonly JobState[] = ["saved", "refused", "closed", "lost"];
 const AFTER_CLICK: readonly JobState[] = ["submitting", "uncertain"];
 
@@ -179,11 +180,12 @@ async function bind(tab: number, document: string | undefined): Promise<TabJob |
   if (found.document === document || found.document === "") {
     return found.document === document ? found : mark(tab, found.job.attempt, { document });
   }
-  // A page loaded after the click cannot tell whether the question went: a person says it.
+  // A page loaded after the click never clicks again. It looks for the question and then waits for
+  // the answer; if the question is not there, a person says what happened.
   if (found.state === "submitting") {
-    await mark(tab, found.job.attempt, { state: "lost" });
+    const moved = await mark(tab, found.job.attempt, { document, state: "uncertain" });
     await deliver(found.job, "uncertain", "document_changed");
-    return null;
+    return moved;
   }
   // Before the text was sent the new page prepares it again; after that it only waits for the answer.
   const before: readonly JobState[] = ["waiting", "blocked", "inserted"];
@@ -192,6 +194,7 @@ async function bind(tab: number, document: string | undefined): Promise<TabJob |
 
 async function fromSite(message: FromSite, tab: number, sender: ChromeSender): Promise<unknown> {
   if (message.kind === "job") return bind(tab, sender.documentId);
+  if (message.kind === "pulse") return new Promise((done) => { setTimeout(() => { done(true); }, PULSE_MS); });
   const found = await jobOf(tab);
   if (found === null || found.job.attempt !== message.attempt || found.document !== (sender.documentId ?? found.document)) {
     return null;

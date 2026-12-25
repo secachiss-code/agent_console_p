@@ -1,3 +1,5 @@
+import { significant } from "./insert";
+
 /**
  * Where each site keeps its input field and its answers.
  *
@@ -9,8 +11,8 @@ export interface SiteRules {
   readonly input: readonly string[];
   readonly answer: readonly string[];
   /**
-   * Questions of the person in the conversation: a new one with the text of the question is the
-   * only proof that it was sent. Without a match AConsole never says "sent" by itself.
+   * Questions of the person in the conversation. When a site renames them, ``echoes`` finds the
+   * text of the question without these selectors.
    */
   readonly outgoing: readonly string[];
   /** The button that sends; without a match the Enter key is used. */
@@ -96,4 +98,29 @@ export function matches(selectors: readonly string[]): HTMLElement[] {
     if (all.length > 0) return all.filter((item) => !all.some((other) => other !== item && other.contains(item)));
   }
   return [];
+}
+
+/** Places that repeat a question without it being sent: fields, menus, suggestions, lists of chats. */
+const ELSEWHERE = "textarea, input, [contenteditable='true'], nav, aside, a, button, [role='navigation'], "
+  + "[role='listbox'], [role='option'], [role='menu'], [role='dialog'], script, style";
+
+/** Elements of the page that show exactly this question, whatever the site calls them. */
+export function echoes(prompt: string, answers: readonly string[]): HTMLElement[] {
+  const wanted = significant(prompt);
+  const found: HTMLElement[] = [];
+  const visit = (element: HTMLElement): void => {
+    if (element.matches(ELSEWHERE) || answers.some((selector) => element.matches(selector))) return;
+    const text = significant(element.innerText);
+    if (!text.includes(wanted)) return;
+    // A wrapper around a link or a menu repeats its text: there the place itself decides.
+    const borrowed = (): boolean => Array.from(element.querySelectorAll<HTMLElement>(ELSEWHERE))
+      .some((item) => significant(item.innerText).includes(wanted));
+    if (text === wanted && shown(element) && !borrowed()) {
+      found.push(element);
+      return;
+    }
+    for (const child of Array.from(element.children)) if (child instanceof HTMLElement) visit(child);
+  };
+  if (wanted !== "") visit(document.body);
+  return found;
 }

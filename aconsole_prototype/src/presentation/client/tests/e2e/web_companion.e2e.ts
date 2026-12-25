@@ -316,6 +316,48 @@ const HARD: Readonly<Record<string, string>> = {
     field.textContent = event.clipboardData.getData("text/plain");
   });
 </script>`,
+  // Redesigned: the question has unknown classes, and a list of chats and a hint repeat it at once.
+  "gemini.google.com": `<!doctype html><nav id="chats"></nav><textarea id="field" rows="4"></textarea>
+<div role="listbox" id="hints"></div><button aria-label="Send message">Send</button><div id="log"></div><script>
+  field.addEventListener("input", () => { hints.textContent = field.value; });
+  document.querySelector("button").addEventListener("click", () => {
+    const query = document.createElement("section");
+    query.innerHTML = "<div><span></span><button>Edit</button></div>";
+    query.querySelector("span").textContent = field.value;
+    chats.textContent = field.value;
+    field.value = hints.textContent = "";
+    log.append(query);
+    setTimeout(() => {
+      const answer = document.createElement("message-content");
+      answer.style.display = "block";
+      answer.textContent = "Ответ нового дизайна.";
+      log.append(answer);
+    }, 6000);
+  });
+</script>`,
+  // The question is shown shortened: only the answer proves that it went.
+  "chat.deepseek.com": `<!doctype html><textarea id="chat-input" rows="4"></textarea><div id="log"></div><script>
+  const field = document.querySelector("textarea");
+  field.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    field.value = "";
+    log.innerHTML = '<p>Дли…</p><div class="ds-markdown">Ответ без вопроса.</div>';
+  });
+</script>`,
+  // The conversation opens as a new page after the click.
+  "chatgpt.com": `<!doctype html><textarea rows="4"></textarea><button data-testid="send-button">Send</button>
+<div id="log"></div><script>
+  const field = document.querySelector("textarea");
+  const asked = new URLSearchParams(location.search).get("q");
+  if (asked !== null) {
+    log.innerHTML = '<p></p><div data-message-author-role="assistant">Ответ на новой странице.</div>';
+    log.firstChild.textContent = asked;
+  }
+  document.querySelector("button").addEventListener("click", () => {
+    location.href = "/c/1?q=" + encodeURIComponent(field.value);
+  });
+</script>`,
   // The answer is larger than one command of AConsole.
   "claude.ai": `<!doctype html><div data-testid="chat-input" contenteditable="true" role="textbox"
   style="min-height:40px;white-space:pre-wrap"></div><button aria-label="Send message">Send</button><div id="log"></div><script>
@@ -337,8 +379,8 @@ const HARD: Readonly<Record<string, string>> = {
 </script>`,
 };
 
-test("hard sites: a late button, spoilt digits, a lost question and an answer too large", async () => {
-  test.setTimeout(240_000);
+test("hard sites: a late button, new markup, spoilt digits, a lost question and an answer too large", async () => {
+  test.setTimeout(360_000);
   const folder = mkdtempSync(join(tmpdir(), "aconsole-hard-"));
   const [key, cert] = [join(folder, "key.pem"), join(folder, "cert.pem")];
   execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2",
@@ -392,6 +434,19 @@ test("hard sites: a late button, spoilt digits, a lost question and an answer to
     const late = await ask("perplexity", "Порт 8080?", true);
     await expect(panel.locator(".web-message")).toHaveText(["Порт 8080?", /Поздняя кнопка сработала/], { timeout: 30_000 });
     await late.close();
+
+    // A site whose question we no longer recognise by its marks gives the answer back all the same,
+    // well before the minute after which a person would have to decide.
+    const fresh = await ask("gemini", "Что такое интернет?", true);
+    await expect(fresh.getByRole("status")).toContainText("Вопрос на сайте", { timeout: 20_000 });
+    await expect(panel.locator(".web-message")).toHaveText(["Что такое интернет?", /Ответ нового дизайна/], { timeout: 30_000 });
+    await fresh.close();
+    const short = await ask("deepseek", "Длинный вопрос?", true);
+    await expect(panel.locator(".web-message")).toHaveText(["Длинный вопрос?", /Ответ без вопроса/], { timeout: 40_000 });
+    await short.close();
+    const moved = await ask("chatgpt", "Новая страница?", true);
+    await expect(panel.locator(".web-message")).toHaveText(["Новая страница?", /Ответ на новой странице/], { timeout: 40_000 });
+    await moved.close();
 
     // Spoilt digits are never sent; closed before any click, the question may be prepared again.
     const spoilt = await ask("zai", "Порт 8787?", false);
