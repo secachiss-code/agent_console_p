@@ -12,9 +12,9 @@ from pathlib import Path
 from typing import final, override
 
 import msgspec
+from extension_catalog import build, create_keys, pack
 
 from contracts.extension_dto import CatalogRelease, SettingField
-from extension_catalog import build, create_keys, pack
 from infrastructure.extensions.catalog_client import CatalogClient
 from infrastructure.extensions.manifest_reader import (
     compatible,
