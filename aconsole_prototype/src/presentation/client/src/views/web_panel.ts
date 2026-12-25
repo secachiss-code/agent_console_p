@@ -391,6 +391,10 @@ export class WebPanel {
     const head = this.headQuestion();
     if (task === undefined || head === undefined) return "";
     if (action === "open") {
+      if (this.companion?.canReveal(task.task_id, head.question_id)) {
+        this.companion?.reveal(task.task_id, head.question_id);
+        return "";
+      }
       await this.send("web.open", { task_id: task.task_id });
       return "";
     }
@@ -649,7 +653,9 @@ export class WebPanel {
   /** Buttons for the head question; rebuilt only when it changes, so a click is never lost. */
   private decisions(task: WebTaskView | undefined): void {
     const head = this.headQuestion();
-    const key = task === undefined || head === undefined ? "" : `${head.question_id}:${head.state}:${head.granted}`;
+    const canReveal = !!(task && head && this.companion?.canReveal(task.task_id, head.question_id));
+    const key = task && head
+      ? `${task.task_id}:${head.question_id}:${head.state}:${head.granted}:${canReveal}:${task.waiting ?? 0}` : "";
     if (this.fixes.dataset.key === key) return;
     this.fixes.dataset.key = key;
     const list = (FIXES[head?.state ?? ""] ?? [])
@@ -659,6 +665,11 @@ export class WebPanel {
         ? `${label} (вопросов: ${1 + (task.waiting ?? 0)})` : label;
       return this.button(shown, () => { void this.run(() => this.resolve(action)); });
     }));
+    if (canReveal && task && head && !list.some(([action]) => action === "open")) {
+      this.fixes.prepend(this.button("Показать вкладку", () => {
+        this.companion?.reveal(task.task_id, head.question_id);
+      }));
+    }
   }
 
   private account(provider: WebProviderView, state: WebState): HTMLElement {

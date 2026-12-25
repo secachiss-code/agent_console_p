@@ -41,6 +41,7 @@ export class CompanionLink {
   received = 0;
   /** What the companion sees, by conversation. */
   readonly states = new Map<string, JobState>();
+  private readonly questions = new Map<string, string>();
   readonly errors = new Map<string, string>();
   private instance = "";
   private ready = false;
@@ -113,6 +114,18 @@ export class CompanionLink {
     this.post({ kind: "hello", version: expected, protocol: PROTOCOL });
   }
 
+  /** Ignore a previous question's tab while the next one is still queued. */
+  canReveal(task: string, question: string): boolean {
+    const state = this.states.get(task);
+    return this.questions.get(task) === question && state !== undefined &&
+      ["waiting", "blocked", "needs_user", "ready", "uncertain", "submitting"].includes(state);
+  }
+
+  /** Show the tab already working on this question, only from an explicit user action. */
+  reveal(task: string, question: string): void {
+    this.post({ kind: "reveal", project: this.project, task, question });
+  }
+
   subscribe(listener: () => void): () => void {
     this.listeners.add(listener);
     return () => { this.listeners.delete(listener); };
@@ -127,6 +140,7 @@ export class CompanionLink {
 
   /** Give a claimed job to the companion; resolves when it has taken it. */
   private async send(job: Job): Promise<void> {
+    this.questions.delete(job.task);
     this.states.delete(job.task);
     this.errors.delete(job.task);
     await new Promise<void>((done, fail) => {
@@ -156,6 +170,7 @@ export class CompanionLink {
       void this.deliver();
     } else if (message.kind === "state") {
       if (message.project !== this.project) return;
+      this.questions.set(message.task, message.question);
       this.states.set(message.task, message.state);
       if (message.note) this.errors.set(message.task, message.note);
     } else if (message.kind === "deliver") {

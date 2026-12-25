@@ -95,13 +95,15 @@ async function handOver(job: Job, sender: ChromeSender): Promise<boolean> {
       await tell({ kind: "state", project: job.project, task: job.task, question: job.question, state: "waiting", note: "" });
       const taken = kept === "" ? false : await chrome.tabs.sendMessage(tab, { kind: "next", found } satisfies ToSite,
         { documentId: kept }).catch(() => false);
-      if (taken !== true) await chrome.storage.session.set({ [jobKey(tab)]: { ...found, document: "" } });
-      await chrome.tabs.update(tab, taken === true ? { active: true } : { active: true, url: job.url });
+      // The app remains the active tab, even when the site needs a fresh document.
+      if (taken !== true) {
+        await chrome.storage.session.set({ [jobKey(tab)]: { ...found, document: "" } });
+        await chrome.tabs.update(tab, { url: job.url });
+      }
       return true;
     }
     const opened = await chrome.tabs.create({
-      url: job.url, active: true, windowId: sender.tab?.windowId,
-      index: sender.tab === undefined ? undefined : sender.tab.index + 1,
+      url: job.url, active: false, windowId: sender.tab?.windowId,
     });
     if (opened.id === undefined) return false;
     await chrome.storage.session.set({ [jobKey(opened.id)]: { job: given, state: "waiting", base: "", document: "", granted: false } });
@@ -145,6 +147,15 @@ async function fromPage(message: FromPage, sender: ChromeSender): Promise<unknow
     return null;
   }
   if (message.kind === "send") return handOver(message.job, sender);
+  if (message.kind === "reveal") {
+    // Only a person's explicit request may select an existing site tab. Never navigate it here.
+    return inOrder(async () => {
+      const match = (await jobs()).find(([, { job, state }]) => job.project === message.project
+        && job.task === message.task && job.question === message.question && !IDLE.includes(state));
+      if (match) await chrome.tabs.update(match[0], { active: true });
+      return null;
+    });
+  }
   if (message.kind === "limits") return keepLimits(message.rows);
   // A refused answer stays: it may be the only copy.
   if (message.error === "") await chrome.storage.local.remove(`answer:${message.id}`);

@@ -157,13 +157,24 @@ test("the companion puts the text into the site and brings the answer back", asy
     // One Enter in AConsole: the site opens, gets the text, answers, and the answer is here.
     await expect(auto()).toBeChecked();
     await panel().getByLabel("Скилл", { exact: true }).selectOption("tech-overview");
+    const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
+    // Playwright's headless pages may both look visible. Ask the extension which tab is selected.
+    const activeTab = () => worker.evaluate(async () => {
+      const api = (globalThis as unknown as {
+        chrome: { tabs: { query(options: { active: boolean }): Promise<{ id: number }[]> } };
+      }).chrome;
+      return (await api.tabs.query({ active: true })).map((tab) => tab.id);
+    });
+    const appTabs = await activeTab();
     const opened = context.waitForEvent("page");
     await question().fill("Сравнить очереди и <b>выбрать</b>");
     await question().press("Enter");
     const site = await opened;
+    expect(await activeTab()).toEqual(appTabs);
     await expect(messages()).toHaveCount(2, { timeout: 30_000 });
     await expect(messages().nth(0)).toHaveText("Сравнить очереди и <b>выбрать</b>");
     expect(sites()).toHaveLength(1);
+    expect(await activeTab()).toEqual(appTabs);
     await expect(messages().nth(1).getByRole("heading", { name: "Вывод 1" })).toBeVisible();
     await expect(messages().nth(1).locator("th", { hasText: "A|B" })).toBeVisible();
     await expect(messages().nth(1)).toContainText("nats  sub");
@@ -178,6 +189,7 @@ test("the companion puts the text into the site and brings the answer back", asy
     await expect(messages().nth(3).getByRole("heading", { name: "Вывод 2" })).toBeVisible();
     await expect(site.locator("#asked")).toHaveText("А подробнее?");
     expect(sites()).toHaveLength(1);
+    expect(await activeTab()).toEqual(appTabs);
     await expect(panel().locator(".web-list li")).toHaveCount(1);
     await shot("chat", page);
 
@@ -187,6 +199,7 @@ test("the companion puts the text into the site and brings the answer back", asy
     await question().fill("И ещё?");
     await question().press("Enter");
     const back = await again;
+    expect(await activeTab()).toEqual(appTabs);
     await expect(messages()).toHaveCount(6, { timeout: 40_000 });
     expect(back.url()).toContain("/app/dialog");
     await expect(messages().nth(5).getByRole("heading", { name: "Вывод 3" })).toBeVisible();
@@ -199,6 +212,7 @@ test("the companion puts the text into the site and brings the answer back", asy
     await expect(messages()).toHaveCount(2, { timeout: 30_000 });
     await expect(messages().nth(1).getByRole("heading", { name: "Вывод 1" })).toBeVisible();
     expect(sites()).toHaveLength(1);
+    expect(await activeTab()).toEqual(appTabs);
     await expect(panel().locator(".web-list li")).toHaveCount(2);
 
     // An answer that comes while AConsole is closed waits for it.
@@ -223,6 +237,7 @@ test("the companion puts the text into the site and brings the answer back", asy
     await panel().getByLabel("Сайт", { exact: true }).selectOption("deepseek");
     await expect(auto()).not.toBeChecked();
     await expect(panel()).toContainText("Условия DeepSeek запрещают");
+    const beforeManual = await activeTab();
     const next = context.waitForEvent("page");
     await question().fill("Вопрос");
     await question().press("Enter");
@@ -230,6 +245,9 @@ test("the companion puts the text into the site and brings the answer back", asy
     await expect(other.getByRole("status")).toContainText("уже что-то есть");
     await expect(other.locator("textarea")).toHaveValue("моё");
     await expect(panel().locator(".web-live")).toContainText("в поле сайта уже есть текст");
+    expect(await activeTab()).toEqual(beforeManual);
+    await panel().getByRole("button", { name: "Показать вкладку" }).click();
+    await expect.poll(activeTab).not.toEqual(beforeManual);
     await other.getByRole("button", { name: "Вставить" }).click();
     await expect(other.locator("textarea")).toHaveValue("Вопрос");
     await expect(other.getByRole("status")).toContainText("отправьте сами");
@@ -241,6 +259,8 @@ test("the companion puts the text into the site and brings the answer back", asy
     await other.getByRole("button", { name: "Забрать ответ" }).click();
     await expect(messages()).toHaveText(["Вопрос", /Вторая часть\. \(msk\.t2\+1\) b\+1/]);
     await expect(messages().nth(1)).not.toContainText("Первая часть");
+
+    await page.bringToFront();
 
     // A long text stays a text, where the site would make a file of a paste.
     await panel().getByRole("button", { name: "+ Новый диалог" }).click();

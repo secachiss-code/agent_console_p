@@ -54,6 +54,7 @@ export interface Answer {
 }
 
 export type FromPage =
+  | { readonly kind: "reveal"; readonly project: string; readonly task: string; readonly question: string }
   | { readonly kind: "hello"; readonly version: string; readonly protocol: number }
   | { readonly kind: "send"; readonly job: Job }
   | { readonly kind: "done"; readonly id: string; readonly attempt: string; readonly error: string }
@@ -121,6 +122,8 @@ export function pageMessage(raw: unknown): FromPage | null {
   if (typeof raw !== "object" || raw === null) return null;
   const item = raw as Record<string, unknown>;
   if (item["kind"] === "hello" && text(item["version"], 80) && typeof item["protocol"] === "number") return raw as FromPage;
+  if (item["kind"] === "reveal" && text(item["project"], 200) && text(item["task"], 200)
+    && text(item["question"], 200)) return raw as FromPage;
   if (item["kind"] === "limits") {
     const rows = limitRows(item["rows"]);
     return rows === null ? null : { kind: "limits", rows };
