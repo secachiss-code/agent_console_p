@@ -131,6 +131,8 @@ export class DiagnosticsView {
     markSegment(this.sections, section);
     markSegment(this.roles, this.store.filters.role);
     this.roles.hidden = section !== "problems";
+    this.summary.classList.toggle("has-legend", section === "problems" && this.store.mode === "chart"
+      && !this.store.filters.role && !this.store.active().length);
     this.problems.element.hidden = section !== "problems";
     this.analyzers.element.hidden = section !== "checks";
     this.fixes.element.hidden = section !== "fixes";
@@ -192,12 +194,14 @@ export class DiagnosticsView {
       flags.push(node);
     };
     const { errors = 0, warnings = 0 } = status.totals;
-    const severity = this.store.filters.severity;
-    const level = (value: string): void => { this.store.setFilters({ severity: severity === value ? "" : value }); };
+    const level = (value: string): void => {
+      this.store.setFilters({ severity: this.store.filters.severity === value ? "" : value });
+    };
     if (errors) flag(`⨯ ${plural(errors, "ошибка", "ошибки", "ошибок")}`, "error", () => { level("error"); });
     if (warnings) {
       flag(`⚠ ${plural(warnings, "предупреждение", "предупреждения", "предупреждений")}`, "warning", () => { level("warning"); });
     }
+    for (const node of flags) node.classList.add("diag-severity-link");
     if (status.failed_checks) flag(`Сбой анализатора: ${status.failed_checks}`, "failure", () => { this.show("failed"); });
     if (status.coverage.syntax_errors) {
       flag(`С ошибками синтаксиса: ${status.coverage.syntax_errors}`, "warning", () => { this.show("runs"); });

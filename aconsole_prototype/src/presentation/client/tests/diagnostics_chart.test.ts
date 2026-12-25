@@ -63,6 +63,58 @@ test("the chart chooses a group, shows its findings and fixes only the kept ones
   expect(fixed[0]?.targets.map((target) => target.path)).toEqual(["b.py"]);
 });
 
+test("the overview expands the ranked groups, then returns to the selected row", async () => {
+  const items = Array.from({ length: 11 }, (_, index) => ({ ...GROUPS.items[0]!, key: String(index), rule: "R" + index }));
+  const client = { request: async (method: string) => {
+    if (method === "analysis.groups") return { ...GROUPS, groups: items.length, items };
+    if (method === "analysis.findings") return FINDINGS;
+    return { lines: [] };
+  } } as unknown as WsClient;
+  const chart = new ProblemsChart(document, client, "s", new DiagnosticsStore(), () => {}, () => {});
+  document.body.replaceChildren(chart.element);
+  await chart.reload();
+  await settle();
+  const visible = () => chart.element.querySelectorAll(".diag-chart-row:not([hidden])").length;
+  const more = chart.element.querySelector<HTMLButtonElement>(".diag-chart-card > .diag-more")!;
+  expect(visible()).toBe(7);
+  more.click();
+  expect(visible()).toBe(11);
+  expect(more.getAttribute("aria-expanded")).toBe("true");
+  const last = chart.element.querySelectorAll<HTMLButtonElement>(".diag-chart-pick")[10]!;
+  last.click();
+  await settle();
+  expect(last.getAttribute("aria-pressed")).toBe("true");
+  chart.element.querySelector<HTMLButtonElement>(".diag-pick-back")!.click();
+  expect(document.activeElement).toBe(last);
+  more.click();
+  expect(visible()).toBe(7);
+  expect(chart.element.classList.contains("has-pick")).toBe(false);
+});
+
+test("the selected finding keeps its line and code when a previous snippet arrives late", async () => {
+  let finish: (snippet: unknown) => void = () => {};
+  const first = new Promise((resolve) => { finish = resolve; });
+  const client = { request: async (method: string, params: Record<string, unknown>) => {
+    if (method === "analysis.groups") return GROUPS;
+    if (method === "analysis.findings") return FINDINGS;
+    return params.path === "a.py" ? first : { lines: ["second"] };
+  } } as unknown as WsClient;
+  const chart = new ProblemsChart(document, client, "s", new DiagnosticsStore(), () => {}, () => {});
+  document.body.replaceChildren(chart.element);
+  await chart.reload();
+  await settle();
+  chart.element.querySelectorAll<HTMLButtonElement>(".diag-chart-pick")[1]!.click();
+  await settle();
+  const rows = chart.element.querySelectorAll<HTMLButtonElement>(".diag-pick-open");
+  rows[1]!.click();
+  await settle();
+  finish({ lines: ["first"] });
+  await settle();
+  expect(rows[1]?.getAttribute("aria-current")).toBe("true");
+  expect(chart.element.querySelector(".diag-snippet h4")?.textContent).toBe("b.py:9");
+  expect(chart.element.querySelector(".diag-code-lines")?.textContent).toBe("second");
+});
+
 test("the batch bar counts every state and opens one", () => {
   const chosen: string[] = [];
   const progress = new FixProgress(document, (segment) => { chosen.push(segment); });

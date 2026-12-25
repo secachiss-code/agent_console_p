@@ -44,6 +44,8 @@ export class GroupPick {
   private by: GroupBy = "rule";
   private name = "";
   private readonly code: HTMLElement;
+  private snippetRequest = 0;
+  private current: FindingItem | null = null;
 
   constructor(doc: Document, private readonly client: WsClient, private readonly sessionId: string,
     private readonly store: DiagnosticsStore, private readonly fixGroup: FixGroup,
@@ -52,7 +54,6 @@ export class GroupPick {
     this.element = el(doc, "section", "diag-pick");
     this.element.setAttribute("aria-label", "Выбранная группа");
     this.code = el(doc, "section", "diag-snippet");
-    this.empty();
   }
 
   async show(group: FindingGroup | null, by: GroupBy, name: string): Promise<void> {
@@ -63,14 +64,16 @@ export class GroupPick {
     this.name = name;
     if (group === null) {
       ++this.request;
-      this.empty();
+      this.element.replaceChildren();
       return;
     }
     if (same) return;
+    this.current = null;
+    this.code.replaceChildren();
     this.items = [];
     this.cursor = null;
     this.manual = null;
-    this.element.replaceChildren(el(this.doc, "p", "diag-loading", "Загрузка…"));
+    this.element.replaceChildren(this.backButton(), el(this.doc, "p", "diag-loading", "Загрузка…"));
     await this.more(true);
   }
 
@@ -85,7 +88,9 @@ export class GroupPick {
         cursor: first ? "" : this.cursor ?? "",
       } as unknown as Record<string, JsonValue>) as FindingsPage;
     } catch (error) {
-      if (request === this.request) this.element.replaceChildren(el(this.doc, "p", "diag-empty", messageOf(error)));
+      if (request === this.request) {
+        this.element.replaceChildren(this.backButton(), el(this.doc, "p", "diag-empty", messageOf(error)));
+      }
       return;
     }
     if (request !== this.request) return;
@@ -95,10 +100,8 @@ export class GroupPick {
     if (first && this.items[0]) void this.snippet(this.items[0]);
   }
 
-  private empty(): void {
-    const doc = this.doc;
-    this.element.replaceChildren(el(doc, "h3", "", "Ничего не выбрано"),
-      el(doc, "p", "diag-muted", "Выберите строку на диаграмме: здесь появятся её замечания, код и исправление."));
+  private backButton(): HTMLButtonElement {
+    return button(this.doc, "‹ К диаграмме", this.back, "diag-back diag-pick-back");
   }
 
   private draw(): void {
@@ -106,7 +109,7 @@ export class GroupPick {
     if (group === null) return;
     const doc = this.doc;
     const head = el(doc, "header", "diag-pick-head");
-    head.append(button(doc, "‹ К диаграмме", this.back, "diag-back diag-pick-back"),
+    head.append(this.backButton(),
       el(doc, "h3", "", `${this.name} · ${findings(group.count)}`));
     const facts = [plural(group.files, "файл", "файла", "файлов")];
     if (group.errors) facts.push(`ошибок ${group.errors}`);
@@ -127,11 +130,15 @@ export class GroupPick {
       const open = button(doc, "", () => { void this.snippet(item); }, "diag-pick-open");
       const cut = item.path.lastIndexOf("/");
       const place = el(doc, "span", "diag-pick-place");
-      place.append(el(doc, "code", "diag-place", `${item.path.slice(cut + 1)}:${item.line}`),
+      const file = el(doc, "code", "diag-place");
+      file.append(el(doc, "span", "", item.path.slice(cut + 1)), el(doc, "span", "", `:${item.line}`));
+      place.append(file,
         el(doc, "span", "diag-pick-dir", cut > 0 ? item.path.slice(0, cut) : ""));
       open.title = `${item.path}:${item.line}`;
+      open.setAttribute("aria-label", `${open.title} — ${item.message}`);
       open.append(place, el(doc, "span", "diag-pick-message", item.message));
       open.dataset.level = item.severity;
+      open.setAttribute("aria-current", String(item === this.current));
       row.append(tick, open);
       list.append(row);
     }
@@ -189,17 +196,30 @@ export class GroupPick {
   private async snippet(item: FindingItem): Promise<void> {
     const doc = this.doc;
     const host = this.code;
+    const snippet = ++this.snippetRequest;
+    this.current = item;
+    this.element.querySelectorAll<HTMLElement>(".diag-pick-open").forEach((row, index) => {
+      row.setAttribute("aria-current", String(this.items[index] === item));
+    });
+
     const request = this.request;
-    host.replaceChildren(el(doc, "h4", "", `${item.path}:${item.line}`), el(doc, "p", "diag-message-short", item.message),
+    const title = el(doc, "h4");
+    const cut = item.path.lastIndexOf("/");
+    title.title = `${item.path}:${item.line}`;
+    title.append(el(doc, "span", "diag-file-line", `${item.path.slice(cut + 1)}:${item.line}`));
+    if (cut > 0) title.append(el(doc, "span", "diag-path", item.path.slice(0, cut)));
+    host.replaceChildren(title, el(doc, "p", "diag-message-short", item.message),
       el(doc, "p", "diag-loading", "Загрузка фрагмента…"));
     let answer: Snippet;
     try {
       answer = await this.client.request("analysis.snippet", { path: item.path, line: item.line }) as Snippet;
     } catch (error) {
-      if (request === this.request) host.lastElementChild?.replaceWith(el(doc, "p", "diag-empty", messageOf(error)));
+      if (request === this.request && snippet === this.snippetRequest) {
+        host.lastElementChild?.replaceWith(el(doc, "p", "diag-empty", messageOf(error)));
+      }
       return;
     }
-    if (request !== this.request) return;
+    if (request !== this.request || snippet !== this.snippetRequest) return;
     const table = el(doc, "ol", "diag-code-lines");
     table.start = answer.first_line ?? 1;
     (answer.lines ?? []).forEach((line, index) => {

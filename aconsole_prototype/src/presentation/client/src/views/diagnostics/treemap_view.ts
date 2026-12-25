@@ -167,7 +167,8 @@ export class TreemapView {
   private drawTable(items: readonly FindingGroup[]): void {
     const doc = this.doc;
     const head = el(doc, "tr");
-    for (const name of ["Папка или файл", "Всего", "Ошибки", "Предупр.", "Заметки", "Файлов"]) {
+    const columns = ["Папка или файл", "Всего", "Ошибки", "Предупр.", "Заметки", "Файлов"];
+    for (const name of columns) {
       const cell = el(doc, "th", "", name);
       cell.scope = "col";
       head.append(cell);
@@ -175,9 +176,20 @@ export class TreemapView {
     const rows = items.map((item) => {
       const row = el(doc, "tr");
       const name = el(doc, "td");
-      name.append(button(doc, `${item.path}${item.leaf ? "" : "/"}`, () => { this.enter(item); }, "diag-link"));
+      const path = item.path ?? "";
+      const cut = path.lastIndexOf("/");
+      const link = button(doc, "", () => { this.enter(item); }, "diag-link");
+      link.title = path;
+      link.setAttribute("aria-label", path);
+      link.append(el(doc, "span", "diag-treemap-file", path.slice(cut + 1) + (item.leaf ? "" : "/")));
+      if (cut > 0) link.append(el(doc, "span", "diag-treemap-dir", path.slice(0, cut)));
+      name.append(link);
       row.append(name, ...[item.count, item.errors, item.warnings, item.notes, item.files]
-        .map((value) => el(doc, "td", "diag-num", value.toLocaleString("ru"))));
+        .map((value, index) => {
+          const cell = el(doc, "td", "diag-num", value.toLocaleString("ru"));
+          cell.dataset.label = columns[index + 1] ?? "";
+          return cell;
+        }));
       return row;
     });
     const caption = el(doc, "caption", "sr-only", "Дочерние элементы уровня карты");

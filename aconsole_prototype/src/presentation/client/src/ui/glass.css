@@ -700,7 +700,8 @@ dialog[open]:is(.glass-dialog, .settings-dialog, .session-dialog, .workbench-con
 
 /* Every panel's toolbars and buttons wear the same capsules. */
 .workspace-toolbar { gap: var(--s-3); padding: var(--s-3) var(--s-4); border-bottom: 1px solid var(--c-glass-border); background: color-mix(in srgb, var(--c-surface) 55%, transparent); }
-:is(.index-tabs, .extension-actions, .diagnostics, .usage-steps, .web-panel, .concept-work, .plan-view, .diff-view, .approval-panel-actions, .settings-add-rule) button:not(.segmented-item, .glass-switch) {
+:is(.index-tabs, .extension-actions, .usage-steps, .web-panel, .concept-work, .plan-view, .diff-view, .approval-panel-actions, .settings-add-rule) button:not(.segmented-item, .glass-switch),
+.diagnostics button:where(:not(.segmented-item, .glass-switch)) {
   min-height: 30px;
   padding: 0 var(--s-3);
   border: 1px solid var(--c-glass-border);
