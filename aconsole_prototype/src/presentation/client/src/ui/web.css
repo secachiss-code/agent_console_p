@@ -154,6 +154,9 @@
   line-height: 1.6;
 }
 .web-chat .web-message { line-height: inherit; }
+.web-place { display: block; margin-bottom: var(--s-1); color: var(--c-text-2); font-size: 0.77rem; font-weight: 500; }
+.web-panel .web-head .web-move { width: auto; margin-left: auto; font-size: 0.81rem; }
+.web-head .web-move:not([hidden]) + button { margin-left: 0; }
 .web-chat .web-message[data-role="question"] {
   max-width: 88%;
   border-radius: var(--r-card) var(--r-card) var(--s-1) var(--r-card);

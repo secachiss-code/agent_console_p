@@ -42,6 +42,7 @@ export interface WebAskParams {
   readonly provider_id?: string;
   readonly mode_id?: string;
   readonly skill_id?: string;
+  readonly continues?: string;
   readonly request_id?: string;
 }
 
@@ -116,6 +117,7 @@ export interface WebTaskView {
   readonly head_reason?: string;
   readonly waiting?: number;
   readonly auto_steps?: number;
+  readonly continues?: string;
 }
 
 export interface WebMessageView {
@@ -124,6 +126,7 @@ export interface WebMessageView {
   readonly text: string;
   readonly created_at_ms: number;
   readonly question_id?: string;
+  readonly provider_id?: string;
 }
 
 export interface WebCompanion {
@@ -138,6 +141,7 @@ export interface WebState {
   readonly obstacle: string;
   readonly selected?: string | null;
   readonly messages?: readonly WebMessageView[];
+  readonly earlier?: readonly WebMessageView[];
   readonly companion?: WebCompanion | null;
   readonly agents?: string;
   readonly questions?: readonly WebQuestionView[];

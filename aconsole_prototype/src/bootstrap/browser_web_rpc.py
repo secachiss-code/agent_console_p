@@ -13,7 +13,7 @@ from bootstrap.browser_errors import invalid as _invalid
 from bootstrap.browser_projects import BrowserProjects
 from bootstrap.settings_lease import SettingsLease
 from bootstrap.web_delivery_coordinator import coordinator
-from bootstrap.web_dialog import configured, new_task, next_question, providers, question
+from bootstrap.web_dialog import configured, continued, new_task, next_question, providers, question
 from bootstrap.web_queue_rpc import Answered, WebQueueRpc
 from bootstrap.web_queue_rpc import task_of as _task
 from contracts import web_dto as dto
@@ -22,6 +22,7 @@ from infrastructure.persistence import web_attempt_store as attempts
 from infrastructure.persistence import web_question_store as questions
 from infrastructure.persistence import web_resolve_store as decisions
 from infrastructure.persistence import web_task_store as store
+from infrastructure.persistence import web_thread_store as threads
 from infrastructure.persistence.project_db_registry import ProjectResources
 from infrastructure.persistence.web_check_store import load_checks, save_check
 from infrastructure.persistence.web_settings_store import load_web_settings, save_web_settings
@@ -77,12 +78,16 @@ class WebRpc:
         if raw.task_id is not None:
             task = next_question(self._catalog, _task(resources, raw.task_id), text)
         else:
-            task = new_task(self._catalog, raw.provider_id, raw.mode_id, raw.skill_id, text)
+            source = _task(resources, raw.continues).task_id if raw.continues else ""
+            task = new_task(self._catalog, raw.provider_id, raw.mode_id, raw.skill_id, text,
+                            continues=source)
+        with resources.reads.connection() as connection:
+            task = continued(self._catalog, connection, task, text)
         new = NewQuestion(
             question_id=IdGenerator.web_task_id(), text=text, prompt=task.prompt, turn="human",
             state="queued", approval="person", request_owner=f"web:{principal.project_id}",
             request_id=raw.request_id[:80], request_digest=digest(
-                raw.task_id or "", raw.provider_id, raw.mode_id, raw.skill_id, text))
+                raw.task_id or "", raw.provider_id, raw.mode_id, raw.skill_id, text, raw.continues))
         made = await resources.writer.submit(
             lambda connection: questions.create(connection, task, new))
         with resources.reads.connection() as connection:
@@ -179,18 +184,17 @@ class WebRpc:
         self, resources: ProjectResources, selected: str | None = None,
         companion: dto.WebCompanion | None = None, receipt: str = "",
     ) -> dto.WebState:
-        checks = load_checks(self._settings.connection)
         settings = load_web_settings(self._settings.connection)
         with resources.reads.connection() as connection:
             tasks = store.list_tasks(connection)
-            messages = store.list_messages(connection, selected) if selected else ()
-            asked = questions.views(connection, selected) if selected else ()
+            messages = store.list_messages(connection, selected or "")
+            earlier = threads.earlier(connection, selected or "")
+            asked = questions.views(connection, selected or "")
         return dto.WebState(
-            providers=providers(self._catalog, checks, settings),
+            providers=providers(self._catalog, load_checks(self._settings.connection), settings),
             skills=tuple(dto.WebSkillView(
                 id=item.id, title=item.title, description=item.description, version=item.version)
                 for item in self._catalog.skills.values()),
             tasks=tasks, obstacle=self._browser.obstacle(), selected=selected,
-            messages=messages, agents=settings.agents, companion=companion, questions=asked,
-            receipt=receipt)
-
+            messages=messages, earlier=earlier, agents=settings.agents,
+            companion=companion, questions=asked, receipt=receipt)

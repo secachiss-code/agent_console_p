@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import sqlite3
+
 from msgspec import structs
 
 from application.use_cases.web_delivery_rules import LEASE_MS
+from application.use_cases.web_handoff import Turn, handoff
 from application.use_cases.web_question_dto import WebQuestion
 from application.use_cases.web_report import prompt
 from bootstrap.browser_errors import invalid
@@ -12,6 +15,7 @@ from contracts import web_dto as dto
 from contracts import web_queue_dto as queue_dto
 from core.tools.id_generator import IdGenerator
 from infrastructure.persistence.web_settings_store import AGENT_POLICIES, WebSettings
+from infrastructure.persistence.web_thread_store import thread
 from infrastructure.web.web_catalog import WebAccountCatalog
 
 MAX_QUESTION = 50_000
@@ -26,7 +30,7 @@ def question(text: str) -> str:
 
 def new_task(
     catalog: WebAccountCatalog, provider_id: str, mode_id: str, skill_id: str, text: str,
-    origin: str = "", run_owner: str = "",
+    origin: str = "", run_owner: str = "", continues: str = "",
 ) -> dto.WebTaskView:
     if catalog.mode(provider_id, mode_id) is None:
         raise invalid("Такого сайта или режима нет в каталоге.")
@@ -37,7 +41,8 @@ def new_task(
         task_id=IdGenerator.web_task_id(), provider_id=provider_id, mode_id=mode_id,
         skill_id=skill_id, skill_version=skill.version if skill else "",
         title=" ".join(text.split())[:80], prompt=prompt(skill, text), state="draft",
-        session_url="", updated_at_ms=0, origin_session=origin, run_owner=run_owner)
+        session_url="", updated_at_ms=0, origin_session=origin, run_owner=run_owner,
+        continues=continues)
 
 
 def next_question(
@@ -46,6 +51,22 @@ def next_question(
     # Until the site knows the skill, it goes with every version of the question.
     skill = catalog.skills.get(found.skill_id) if found.session_url == "" else None
     return structs.replace(found, prompt=prompt(skill, text))
+
+
+def continued(
+    catalog: WebAccountCatalog, connection: sqlite3.Connection, task: dto.WebTaskView, text: str,
+) -> dto.WebTaskView:
+    """``task`` with what was said on other sites, until its own site has the conversation."""
+    if not task.continues or task.session_url:
+        return task
+
+    def title(ident: str) -> str:
+        found = catalog.providers.get(ident)
+        return found.title if found else ident
+
+    past = [Turn(item.role, item.question_id, title(item.provider_id), item.text)
+            for item in thread(connection, task.continues)]
+    return next_question(catalog, task, handoff(past, text))
 
 
 def automatic(provider: dto.WebProvider, settings: WebSettings) -> bool:

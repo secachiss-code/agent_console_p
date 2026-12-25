@@ -63,6 +63,8 @@ class WebAskParams(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fie
     mode_id: str = ""
     skill_id: str = ""
     """The site, the mode and the skill are chosen with the first question only."""
+    continues: str = ""
+    """Only for a new conversation: the dialog of another site that it takes over."""
     request_id: str = ""
     """Stable for one action of a person: a repeat returns the question created first."""
 
@@ -73,7 +75,6 @@ class WebTaskParams(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fi
 
 class WebKeepParams(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):
     """Make a concept of one answer; a later one becomes its next revision."""
-
     task_id: str
     message_id: str
 
@@ -97,7 +98,6 @@ class WebConfigureParams(msgspec.Struct, frozen=True, kw_only=True, forbid_unkno
 
 class WebVerifyParams(msgspec.Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):
     """``available`` is ``None`` to forget the mark."""
-
     provider_id: str
     mode_id: str
     available: bool | None
@@ -159,6 +159,8 @@ class WebTaskView(msgspec.Struct, frozen=True, kw_only=True):
     """Questions after the head that still wait."""
     auto_steps: int = 0
     """Results of tools sent in a row without a question of a person."""
+    continues: str = ""
+    """The dialog of another site that this one took over."""
 
 
 class WebMessageView(msgspec.Struct, frozen=True, kw_only=True):
@@ -169,11 +171,12 @@ class WebMessageView(msgspec.Struct, frozen=True, kw_only=True):
     created_at_ms: int
     question_id: str = ""
     """The question an answer belongs to; empty when it is not known."""
+    provider_id: str = ""
+    """The site of a message taken over from another dialog."""
 
 
 class WebCompanion(msgspec.Struct, frozen=True, kw_only=True):
     """The browser extension of this build, ready to be installed from ``folder``."""
-
     folder: str
     version: str
 
@@ -187,6 +190,8 @@ class WebState(msgspec.Struct, frozen=True, kw_only=True):
     selected: str | None = None
     messages: tuple[WebMessageView, ...] = ()
     """The conversation ``selected``, oldest first."""
+    earlier: tuple[WebMessageView, ...] = ()
+    """What it took over from other sites, oldest first."""
     companion: WebCompanion | None = None
     agents: str = "session"
     questions: tuple[WebQuestionView, ...] = ()

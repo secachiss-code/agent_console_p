@@ -9,10 +9,11 @@ from pathlib import Path
 from typing import final
 
 import pytest
-from tests.unit.bootstrap.web_rig import claim, event
+from tests.unit.bootstrap.web_rig import claim, event, web_rpc
 from tests.unit.bootstrap.workspace_rig import WorkspaceRig
 
 from application.use_cases.read_app_snapshot import Principal
+from application.use_cases.web_handoff import HISTORY_CHARS, Turn, handoff
 from bootstrap.app_config import AppConfig
 from bootstrap.browser_access import BrowserAccess
 from bootstrap.browser_projects import BrowserProjects
@@ -144,6 +145,66 @@ def test_wrong_tasks_are_refused(tmp_path: Path) -> None:
             assert (await web.list(who, None)).tasks == ()
 
     asyncio.run(scenario())
+
+
+def test_a_conversation_moves_to_other_sites_with_everything_said(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        async with WorkspaceRig(tmp_path) as rig:
+            web, who = await web_rpc(rig, tmp_path)
+            state = await web.ask(who, _ask("Что такое NATS?", provider="perplexity",
+                                            mode="search", skill=""))
+            first = state.selected
+            assert first is not None
+            _ = await web.queue.import_answer(who, dto.WebImportParams(
+                task_id=first, text="Брокер, см. [сайт](https://nats.io/)."))
+            state = await web.ask(who, dto.WebAskParams(
+                text="А минусы?", provider_id="gemini", mode_id="chat", continues=first))
+            second = state.selected
+            assert second is not None and second != first
+            job = await claim(web, who)
+            assert job is not None and job.provider_id == "gemini" and not job.resumed
+            order = ["Perplexity", "Что такое NATS?", "Брокер, см. сайт (https://nats.io/).",
+                     "А минусы?"]
+            places = [job.prompt.index(part) for part in order]
+            assert places == sorted(places) and job.prompt.endswith("А минусы?")
+            assert (await event(web, who, job, "needs_user")).state == "needs_user"
+            # The panel keeps the question of the person, not the text made for the site.
+            assert _talk(state) == [("question", "А минусы?")]
+            assert [item.provider_id for item in state.earlier] == ["perplexity"] * 2
+            _ = await web.queue.import_answer(who, dto.WebImportParams(
+                task_id=second, text="Нет хранения.", session_url="https://gemini.google.com/app/1"))
+            # Said on the old site after the move: not a part of the new conversation.
+            await asyncio.sleep(0.01)
+            _ = await web.ask(who, _ask("Позже?", first))
+            _ = await web.queue.import_answer(who, dto.WebImportParams(task_id=first, text="Да."))
+            state = await web.ask(who, _ask("Точно?", second))
+            assert next(item for item in state.tasks if item.task_id == second).prompt == "Точно?"
+            state = await web.ask(who, dto.WebAskParams(
+                text="Итог?", provider_id="kimi", mode_id="chat", continues=second))
+            assert [item.text for item in state.earlier][:4] == [
+                "Что такое NATS?", "Брокер, см. [сайт](https://nats.io/).", "А минусы?",
+                "Нет хранения."]
+            prompt = next(item for item in state.tasks if item.task_id == state.selected).prompt
+            assert "Ответ модели Gemini:\nНет хранения." in prompt and "Позже?" not in prompt
+            # The question without an answer is not told as something that was discussed.
+            assert "Точно?" not in prompt
+            with pytest.raises(AconsoleError, match="удалён"):
+                _ = await web.ask(who, dto.WebAskParams(
+                    text="Ещё", provider_id="kimi", mode_id="chat", continues="web_gone"))
+
+    asyncio.run(scenario())
+
+
+def test_a_long_conversation_keeps_its_end_and_the_question() -> None:
+    turns = [Turn(role, f"q{number}", "Kimi", f"{role} {number} " + "я" * 3000)
+             for number in range(20) for role in ("question", "answer")]
+    text = handoff(turns, "Дальше?")
+    assert len(text) < HISTORY_CHARS + 1000 and text.endswith("Дальше?")
+    assert "answer 19 " in text and "answer 0 " not in text and "не вошли" in text
+    huge = handoff([Turn("question", "q", "Kimi", "Начало"),
+                    Turn("answer", "q", "Kimi", "а" * 90_000 + "конец")], "Дальше?")
+    assert "Начало" in huge and "сокращена" in huge and "конец" in huge
+    assert handoff([Turn("question", "q", "Kimi", "Без ответа")], "Дальше?") == "Дальше?"
 
 
 def _talk(state: dto.WebState) -> list[tuple[str, str]]:

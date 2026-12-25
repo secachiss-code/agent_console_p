@@ -440,6 +440,22 @@ test("hard sites: a late button, new markup, spoilt digits, a lost question and 
     const fresh = await ask("gemini", "Что такое интернет?", true);
     await expect(fresh.getByRole("status")).toContainText("Вопрос на сайте", { timeout: 20_000 });
     await expect(panel.locator(".web-message")).toHaveText(["Что такое интернет?", /Ответ нового дизайна/], { timeout: 30_000 });
+    // The same conversation goes on with another model, which gets everything said before.
+    await panel.getByLabel("Продолжить в другом сервисе").selectOption("claude");
+    await expect(panel.locator(".web-message")).toHaveCount(2);
+    await panel.getByLabel("Отправлять и забирать ответ автоматически").check();
+    const next = context.waitForEvent("page");
+    await panel.getByLabel("Вопрос", { exact: true }).fill("А минусы?");
+    await panel.getByLabel("Вопрос", { exact: true }).press("Enter");
+    const other = await next;
+    const asked = other.locator("[data-testid=user-message]");
+    await expect(asked).toContainText("Ответ модели Gemini:", { timeout: 30_000 });
+    await expect(asked).toContainText("Ответ нового дизайна.");
+    await expect(asked).toContainText(/А минусы\?$/);
+    await expect(panel.locator(".web-message[data-role=question]")).toHaveText([/Что такое интернет\?/, /А минусы\?/]);
+    await expect(panel.locator(".web-place")).toHaveText(["Gemini", "Claude"]);
+    if (process.env["ACONSOLE_SHOTS"]) await page.screenshot({ path: `${process.env["ACONSOLE_SHOTS"]}/moved.png` });
+    await other.close();
     await fresh.close();
     const short = await ask("deepseek", "Длинный вопрос?", true);
     await expect(panel.locator(".web-message")).toHaveText(["Длинный вопрос?", /Ответ без вопроса/], { timeout: 40_000 });
