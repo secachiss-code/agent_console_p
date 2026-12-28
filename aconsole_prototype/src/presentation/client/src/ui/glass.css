@@ -475,8 +475,6 @@ dialog[open]:is(.glass-dialog, .settings-dialog, .session-dialog, .workbench-con
   font-size: 0.72rem;
   font-weight: 700;
 }
-.project-foot { gap: 2px; margin-top: var(--s-1); }
-.project-foot .project-side { margin-left: 0; border: 0; }
 .project-add { border-radius: var(--r-ctl); }
 
 /* ==== sessions: rows on the sidebar glass ================================= */

@@ -237,7 +237,7 @@ select {
 }
 .project-switch[aria-expanded="true"] .project-chevron { transform: rotate(225deg); margin: 0.2rem 0.2rem 0 0; }
 
-/* The other open projects: a row each, above and below the own project. */
+/* Other open projects in the same list. */
 .project-other { border-radius: 0.5rem; }
 .project-other .project-switch { padding-block: 0.4rem; color: var(--muted); }
 .project-other .project-switch:hover, .project-other[data-visible="true"] .project-switch { color: var(--text); }
@@ -261,16 +261,6 @@ select {
   display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.5rem; padding: 0 0.45rem 0.4rem 2rem;
 }
 .project-time { color: var(--warn); font-size: 0.75rem; font-variant-numeric: tabular-nums; }
-.project-foot { display: flex; align-items: center; gap: 0.3rem; margin-top: 0.4rem; }
-.project-foot button {
-  padding: 0.3rem 0.5rem; border: 1px solid transparent; border-radius: 0.4rem;
-  background: transparent; color: var(--muted); font-size: 0.78rem; cursor: pointer;
-}
-.project-foot button:hover { color: var(--text); background: var(--panel-strong); }
-.project-side { margin-left: auto; }
-.project-foot .project-side { border-color: var(--line); }
-.project-side[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
-
 /* ---- project switcher drop-down ---------------------------------------- */
 
 .project-menu {

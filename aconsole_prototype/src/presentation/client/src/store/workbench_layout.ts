@@ -71,6 +71,13 @@ export class WorkbenchLayout {
     this.save();
   }
 
+  /** Keep this pane and choose its neighbour explicitly. */
+  showBeside(id: string): void {
+    if (this.active === null || id === this.active || !this.order.includes(id)) return;
+    this.pair = this.pair?.[1] === this.active ? [id, this.active] : [this.active, id];
+    this.save();
+  }
+
   /** Put a tab in front of another one. */
   move(id: string, before: string): void {
     if (id === before || !this.order.includes(id)) return;

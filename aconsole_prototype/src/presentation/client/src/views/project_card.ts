@@ -14,7 +14,6 @@ export interface ProjectSlots {
 }
 
 export interface CardActions extends ProjectActions {
-  select(id: string): void;
   move(id: string, before: string): void;
   toggleSide(): void;
   /** Report a failure of an action started from the card. */
@@ -30,15 +29,14 @@ export interface CardView {
   readonly side: boolean;
 }
 
-/**
- * The open projects in the sidebar of one of them: its own row stays in place
- * with the sessions under it, the others are rows above and below it.
- */
+/** Keep project order independent of the length of the current session list. */
 export class ProjectCard {
   readonly menu: ProjectSwitcher;
   private readonly others: HTMLElement[] = [];
   private readonly state: HTMLElement;
-  private readonly foot: HTMLElement;
+  private readonly list: HTMLElement;
+  private readonly current: HTMLElement;
+  private readonly count: HTMLElement;
   private readonly side: HTMLButtonElement;
   private shown = "";
 
@@ -46,24 +44,36 @@ export class ProjectCard {
     private readonly doc: Document, private readonly id: string,
     private readonly slots: ProjectSlots, private readonly actions: CardActions,
   ) {
-    this.menu = new ProjectSwitcher(doc, slots.pick, actions);
-    this.state = this.el("div", "project-own-state");
-    slots.row.after(this.state, this.menu.element);
-    slots.pick.disabled = false;
-    slots.pick.addEventListener("click", () => { this.menu.toggle(); });
-    this.sortable(slots.section, slots.row, id);
-    this.foot = this.el("div", "project-foot");
-    // Pictograms: open another project, show two side by side.
-    const add = this.icon("folder", "Открыть проект", "project-open", "add", () => {
-      void this.menu.show();
-      this.menu.element.scrollIntoView({ block: "nearest" });
-    });
+    const tools = this.el("div", "project-tools");
+    const title = this.el("span", "project-heading");
+    title.textContent = "Проекты";
+    this.count = this.el("span", "project-count");
+    const add = this.icon("folder", "Открыть проект", "project-open", "add", () => { this.menu.toggle(); });
     this.side = this.icon("side", "Рядом", "project-side", "side", () => { actions.toggleSide(); });
-    const caption = this.el("span", "project-open-label");
-    caption.textContent = "Открыть проект";
-    add.append(caption);
-    this.foot.append(add, this.side);
-    slots.section.after(this.foot);
+    tools.append(title, this.count, this.side, add);
+
+    this.menu = new ProjectSwitcher(doc, add, actions, id);
+    this.list = this.el("div", "project-list");
+    this.list.setAttribute("role", "group");
+    this.list.setAttribute("aria-label", "Открытые проекты");
+    this.current = this.el("div", "project-current");
+    this.state = this.el("div", "project-own-state");
+    this.current.append(slots.row, this.state);
+    this.list.append(this.current);
+    slots.section.before(tools, this.menu.element, this.list);
+    slots.pick.disabled = false;
+    slots.pick.setAttribute("aria-current", "true");
+    slots.pick.setAttribute("aria-haspopup", "dialog");
+    slots.pick.addEventListener("click", () => { this.menu.toggle(); });
+    this.sortable(this.current, slots.row, id);
+    this.list.addEventListener("keydown", (event) => {
+      if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+      const rows = Array.from(this.list.querySelectorAll<HTMLButtonElement>(".project-switch"));
+      const index = rows.findIndex((button) => button === event.target);
+      if (index < 0) return;
+      event.preventDefault();
+      rows[index + (event.key === "ArrowDown" ? 1 : -1)]?.focus();
+    });
   }
 
   render(view: CardView): void {
@@ -76,18 +86,19 @@ export class ProjectCard {
       ? focused.dataset["key"] : undefined;
     for (const row of this.others.splice(0)) row.remove();
     const own = projects.findIndex((project) => project.project_id === this.id);
+    this.count.textContent = String(projects.length);
     projects.forEach((project, at) => {
       if (at === own) return;
       const row = this.other(project, view);
       this.others.push(row);
-      // The own section never leaves the page: it keeps its scroll and focus.
-      if (at < own) this.slots.section.before(row);
-      else this.foot.before(row);
+      if (at < own) this.current.before(row);
+      else this.list.append(row);
     });
     this.renderOwn(projects[own], projects);
     this.side.hidden = projects.length < 2;
     this.side.setAttribute("aria-pressed", String(side));
     this.side.title = side ? "Показать один проект" : "Показать два проекта рядом";
+    this.side.setAttribute("aria-label", this.side.title);
     if (key) {
       this.slots.section.parentElement
         ?.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`)?.focus();
@@ -95,7 +106,9 @@ export class ProjectCard {
   }
 
   focus(): void {
+    this.menu.close();
     this.slots.pick.focus({ preventScroll: true });
+    this.current.scrollIntoView({ block: "nearest", inline: "nearest" });
   }
 
   dispose(): void {
@@ -104,7 +117,10 @@ export class ProjectCard {
 
   private renderOwn(project: ProjectEntry | undefined, all: readonly ProjectEntry[]): void {
     this.slots.row.querySelector(".project-close")?.remove();
-    if (project !== undefined) this.slots.row.append(this.closer(project, labelOf(project, all)));
+    if (project !== undefined) {
+      this.slots.pick.setAttribute("aria-label", `Текущий проект ${labelOf(project, all)}. Список проектов`);
+      this.slots.row.append(this.closer(project, labelOf(project, all)));
+    }
     const warning = project === undefined ? [] : this.warning(project);
     this.state.replaceChildren(...warning);
     this.state.hidden = warning.length === 0;
@@ -126,7 +142,12 @@ export class ProjectCard {
     icon.setAttribute("aria-hidden", "true");
     const name = this.el("strong", "project-name");
     name.textContent = label;
-    pick.append(icon, name);
+    const text = this.el("span", "project-text");
+    const path = this.el("span", "client-project-path");
+    // Keep the leading slash at the left when the parent path is ellipsized.
+    path.textContent = `\u200e${project.root.slice(0, project.root.lastIndexOf("/")) || "/"}\u200e`;
+    text.append(name, path);
+    pick.append(icon, text);
     const waiting = view.waiting.get(id) ?? 0;
     if (waiting > 0) {
       const mark = this.el("span", "project-waiting");
@@ -151,7 +172,7 @@ export class ProjectCard {
     const close = this.icon("close", `Закрыть проект ${label}`, "project-close", `${project.project_id}:close`, () => {
       this.actions.run(() => this.actions.close(project));
     });
-    close.title = "Закрыть проект";
+    close.title = `Закрыть проект ${label}`;
     return close;
   }
 

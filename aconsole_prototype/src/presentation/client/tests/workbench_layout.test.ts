@@ -44,6 +44,21 @@ describe("WorkbenchLayout", () => {
     expect(again.shown(false)).toEqual(["a"]);
   });
 
+  it("chooses a neighbour without replacing the focused pane", () => {
+    const store = memory();
+    const layout = new WorkbenchLayout(store);
+    layout.reconcile(["a", "b", "c"], "b");
+    layout.showBeside("c");
+    expect(layout.shown(false)).toEqual(["b", "c"]);
+    layout.activate("c");
+    layout.showBeside("a");
+    expect(layout.shown(true)).toEqual(["c"]);
+    expect(new WorkbenchLayout(store).shown(false)).toEqual(["a", "c"]);
+    layout.showBeside("c");
+    layout.showBeside("closed");
+    expect(layout.shown(false)).toEqual(["a", "c"]);
+  });
+
   it("survives a damaged layout", () => {
     const layout = new WorkbenchLayout({ getItem: () => "{oops", setItem: () => {} });
     layout.reconcile(["a"]);

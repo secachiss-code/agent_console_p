@@ -1,8 +1,11 @@
+import { iconButton } from "../ui/icons";
 import {
   explain, isOpen, labelOf, remaining, type ProjectEntry,
 } from "../store/project_list";
 
 export interface ProjectActions {
+  select(id: string): void;
+  beside(id: string): void;
   list(): Promise<readonly ProjectEntry[]>;
   /** Open the folder, or go to the project when it is open. */
   open(root: string): Promise<void>;
@@ -21,6 +24,7 @@ export class ProjectSwitcher {
   private readonly list: HTMLElement;
   private readonly error: HTMLElement;
   private readonly input: HTMLInputElement;
+  private readonly submit: HTMLButtonElement;
   private projects: readonly ProjectEntry[] = [];
   private readonly onDocument = (event: Event): void => {
     const target = event.target as Node | null;
@@ -29,13 +33,17 @@ export class ProjectSwitcher {
     }
   };
   private readonly onKey = (event: KeyboardEvent): void => {
-    if (event.key === "Escape") this.close();
+    if (event.key === "Escape") {
+      this.close();
+      this.anchor.focus();
+    }
   };
 
   constructor(
     private readonly doc: Document,
     private readonly anchor: HTMLElement,
     private readonly actions: ProjectActions,
+    private readonly current?: string,
   ) {
     this.element = doc.createElement("div");
     this.element.className = "project-menu";
@@ -44,28 +52,47 @@ export class ProjectSwitcher {
     this.element.setAttribute("aria-label", "Проекты");
     const head = doc.createElement("div");
     head.className = "project-menu-head";
-    head.textContent = "Проекты";
+    head.textContent = "Выбор проекта";
+    const back = iconButton(doc, "close", "Закрыть список проектов", "project-menu-back");
+    back.addEventListener("click", () => { this.close(); this.anchor.focus(); });
+    head.append(back);
     this.list = doc.createElement("ul");
     this.list.className = "project-menu-list";
     const form = doc.createElement("form");
     form.className = "project-menu-open";
     this.input = doc.createElement("input");
-    this.input.placeholder = "/путь/к/папке/проекта";
+    this.input.placeholder = "Имя или /путь";
     this.input.autocomplete = "off";
     this.input.setAttribute("aria-label", "Папка проекта");
-    const submit = doc.createElement("button");
-    submit.type = "submit";
-    submit.textContent = "Открыть";
-    form.append(this.input, submit);
+    this.input.addEventListener("input", () => {
+      this.error.textContent = "";
+      this.filter();
+    });
+    this.submit = doc.createElement("button");
+    this.submit.type = "submit";
+    this.submit.textContent = "Открыть";
+    form.append(this.input, this.submit);
     form.addEventListener("submit", (event) => {
       event.preventDefault();
       const root = this.input.value.trim();
-      if (root) this.open(root);
+      const first = this.list.querySelector<HTMLButtonElement>(".project-menu-pick:enabled");
+      if (root.startsWith("/")) this.open(root);
+      else if (root && first) first.click();
+      else this.error.textContent = "Укажите полный путь к папке, начиная с /";
     });
     this.error = doc.createElement("p");
     this.error.className = "project-menu-error";
     this.error.setAttribute("role", "alert");
-    this.element.append(head, this.list, form, this.error);
+    this.element.append(head, form, this.error, this.list);
+    this.element.addEventListener("keydown", (event) => {
+      if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+      const picks = Array.from(this.list.querySelectorAll<HTMLButtonElement>(".project-menu-pick:enabled"));
+      const at = picks.findIndex((pick) => pick === event.target);
+      if (event.target !== this.input && at < 0) return;
+      event.preventDefault();
+      const next = event.key === "ArrowDown" ? at + 1 : at < 0 ? picks.length - 1 : at - 1;
+      (picks[next] ?? this.input).focus();
+    });
     anchor.setAttribute("aria-haspopup", "dialog");
     anchor.setAttribute("aria-expanded", "false");
   }
@@ -85,10 +112,13 @@ export class ProjectSwitcher {
     this.error.textContent = "";
     this.doc.addEventListener("mousedown", this.onDocument);
     this.doc.addEventListener("keydown", this.onKey);
+    this.projects = [];
+    this.submit.disabled = !this.input.value.trim().startsWith("/");
+    this.input.focus();
+    this.input.select();
     this.list.replaceChildren(this.note("Загрузка…"));
     try {
       this.render(await this.actions.list());
-      if (this.projects.length === 0) this.input.focus();
     } catch (cause) {
       this.list.replaceChildren(this.note(explain(cause, [])));
     }
@@ -109,9 +139,34 @@ export class ProjectSwitcher {
   /** Show a newer list while the menu is open. */
   render(projects: readonly ProjectEntry[]): void {
     if (!this.isOpen) return;
+    const focused = this.doc.activeElement;
+    const row = focused?.closest<HTMLElement>(".project-menu-item");
+    const id = row && this.list.contains(row) ? row.dataset["project"] : undefined;
+
     this.projects = projects;
-    this.list.replaceChildren(...(projects.length === 0 ? [this.note("Проектов пока нет")]
-      : projects.map((project) => this.item(project))));
+    this.filter();
+    if (id && focused) {
+      const updated = this.list.querySelector<HTMLElement>(`[data-project="${CSS.escape(id)}"]`);
+      const button = Array.from(updated?.children ?? []).find((child) => child.className === focused.className);
+      if (button instanceof HTMLButtonElement && !button.disabled) button.focus();
+      else this.input.focus();
+    }
+  }
+
+  private filter(): void {
+    const query = this.input.value.trim().toLowerCase();
+    const rows: HTMLElement[] = [];
+    const matches = this.projects.filter((project) =>
+      project.name.toLowerCase().includes(query) || project.root.toLowerCase().includes(query));
+    for (const open of [true, false]) {
+      const group = matches.filter((project) => isOpen(project) === open);
+      if (group.length === 0) continue;
+      rows.push(this.note(open ? "Открытые" : "Недавние"), ...group.map((project) => this.item(project)));
+    }
+    if (!rows.length) rows.push(this.note(query ? "Совпадений нет" : "Проектов пока нет"));
+    this.list.replaceChildren(...rows);
+    const found = this.list.querySelector(".project-menu-pick:enabled");
+    this.submit.disabled = !query || (!query.startsWith("/") && !found);
   }
 
   private item(project: ProjectEntry): HTMLElement {
@@ -133,13 +188,27 @@ export class ProjectSwitcher {
     const state = this.state(project);
     if (state !== null) pick.append(state);
     pick.disabled = !project.exists && !isOpen(project) || project.state === "closing";
-    pick.addEventListener("click", () => { this.open(project.root); });
+    if (project.project_id === this.current) pick.setAttribute("aria-current", "true");
+    pick.addEventListener("click", () => {
+      if (!isOpen(project)) return this.open(project.root);
+      this.close();
+      this.actions.select(project.project_id);
+    });
     item.append(pick);
     if (project.state === "warning") {
       item.append(this.action("project-keep", "Оставить открытым",
         `Оставить открытым ${label}`, () => this.actions.keepOpen(project)));
     }
     if (isOpen(project)) {
+      if (this.current && project.project_id !== this.current) {
+        const side = iconButton(this.doc, "side", `Показать рядом: ${label}`, "project-menu-side");
+        side.addEventListener("click", () => {
+          this.close();
+          this.actions.beside(project.project_id);
+          this.anchor.focus();
+        });
+        item.append(side);
+      }
       item.append(this.action("project-menu-forget", "×", `Закрыть проект ${label}`,
         () => this.actions.close(project)));
     } else if (project.state === "closed") {
@@ -157,7 +226,7 @@ export class ProjectSwitcher {
       line.textContent = `закроется через ${remaining(project.closes_at_ms)}`;
       return line;
     }
-    const text = STATE_TEXT[project.state];
+    const text = project.project_id === this.current ? "текущий" : STATE_TEXT[project.state];
     if (text === undefined) return null;
     line.textContent = project.busy ? `${text} · идёт работа` : text;
     return line;
@@ -190,6 +259,7 @@ export class ProjectSwitcher {
   }
 
   private run(action: () => Promise<void>): void {
+    if (this.element.hasAttribute("aria-busy")) return;
     this.error.textContent = "";
     this.element.setAttribute("aria-busy", "true");
     void action().catch(async (cause: unknown) => {

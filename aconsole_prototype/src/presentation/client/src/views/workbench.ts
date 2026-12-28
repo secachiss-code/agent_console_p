@@ -70,7 +70,8 @@ export class Workbench {
     this.actions = {
       select: (id) => { this.select(id); this.panes.get(id)?.card.focus(); },
       move: (id, before) => { this.layout.move(id, before); this.render(); },
-      toggleSide: () => { this.layout.toggleSide(); this.render(); },
+      beside: (id) => { this.layout.showBeside(id); this.renderPair(); },
+      toggleSide: () => { this.layout.toggleSide(); this.renderPair(); },
       run: (action) => { this.run(action); },
       list: async () => { await this.link.refresh(); return this.link.projects; },
       open: (path) => this.open(path),
@@ -173,6 +174,13 @@ export class Workbench {
     this.narrow = narrow;
     this.area.dataset.narrow = String(narrow);
     this.render();
+  }
+
+  private renderPair(): void {
+    this.render();
+    if (this.narrow && this.layout.pair !== null) {
+      this.note(`Пара сохранена. Чтобы увидеть оба проекта рядом, расширьте окно до ${PAIR_MIN_WIDTH} пикселей.`);
+    }
   }
 
   private render(): void {

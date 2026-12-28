@@ -98,6 +98,24 @@ test("two projects work side by side and survive a reload", async ({ page }) => 
   await expect(page.locator(".project-pane:visible .project-other")).toHaveCount(1);
   await page.screenshot({ path: "test-results/project-card.png" });
 
+  // Find an open project by name, then deliberately choose the second pane.
+  const second = pane(page, "second");
+  await second.locator(".project-open").click();
+  const search = second.locator(".project-menu-open input");
+  await expect(search).toBeFocused();
+  await search.fill("PROJ");
+  await expect(second.locator(".project-menu-pick")).toHaveCount(1);
+  await search.press("ArrowDown");
+  await expect(second.locator(".project-menu-pick")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(pane(page, "project")).toBeVisible();
+  await pane(page, "project").locator(".project-open").click();
+  await page.locator(".project-menu-side:visible").click();
+  await expect(second).toBeVisible();
+  await pane(page, "project").locator(".project-side").click();
+  await expect(second).toBeHidden();
+  await goTo(page, "second");
+
   await goTo(page, "project");
   await expect(pane(page, "project")).toBeVisible();
   await expect(pane(page, "second")).toBeHidden();
