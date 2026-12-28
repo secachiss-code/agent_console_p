@@ -38,7 +38,7 @@ const lists = (filters: UsageFilters) => ({
 
 export class UsagePanel {
   private readonly tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-  private scope: UsageScope = "project";
+  private scope: UsageScope = "session";
   private period: UsagePeriod;
   private step: UsageStep = "day";
   private filters: UsageFilters = NO_FILTERS;

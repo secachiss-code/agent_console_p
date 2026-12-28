@@ -213,3 +213,31 @@ test("an unused project warns, stays on request and closes by itself", async ({ 
     .locator(".project-menu-pick").click();
   await expect(pane(page, "second")).toBeVisible();
 });
+
+test("session modes keep panels and Markdown drafts separate", async ({ page }) => {
+  await page.goto(url);
+  const scope = page.locator(".project-pane:visible").first();
+  await scope.locator('.session-modes [data-mode="docs"]').click();
+  await scope.locator(".project-add").click();
+  await scope.getByRole("textbox", { name: /Название сессии/ }).fill("Guide");
+  await scope.getByRole("button", { name: /Создать сессию/ }).click();
+  const editor = scope.locator(".document-editor");
+  await expect(editor).toBeVisible();
+  const tab = (id: string) => scope.locator(`.shell-tab[data-panel="${id}"]`);
+  await editor.fill("# Руководство");
+  await scope.locator(".document-toolbar button").first().click();
+  await expect(scope.locator(".document-preview h1")).toHaveText("Руководство");
+  await tab("plan").click();
+  await scope.locator('.session-modes [data-mode="code"]').click();
+  await expect(scope.locator(".client-session-button", { hasText: "Guide" })).toHaveCount(0);
+  await scope.locator('.session-modes [data-mode="docs"]').click();
+  await expect(tab("plan")).toHaveAttribute("aria-pressed", "true");
+  await expect(scope.locator(".sidebar-workspace .shell-tab")).toHaveCount(2);
+  await tab("document").click();
+  await page.reload();
+  await expect(editor).toHaveValue("# Руководство");
+  await scope.locator(".client-session-more").first().click();
+  await scope.locator(".session-menu-item", { hasText: "Перенести в «Код»" }).click();
+  await expect(tab("terminal")).toHaveAttribute("aria-pressed", "true");
+  await expect(tab("document")).toBeHidden();
+});

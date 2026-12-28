@@ -222,6 +222,7 @@ function setup(): Harness {
     tokens: [],
     index: [],
     web: [],
+    document: [],
   } as unknown as Record<WorkspacePanelId, FakePanel[]>;
   const panels = {} as Record<WorkspacePanelId, ShellPanelFactory>;
   for (const id of WORKSPACE_PANELS) {
@@ -439,6 +440,7 @@ describe("W18 panel selector", () => {
       "concepts",
       "tokens",
       "index",
+      "document",
     ]);
     expect(WORKSPACE_PANELS).toEqual([
       "plan",
@@ -447,6 +449,7 @@ describe("W18 panel selector", () => {
       "tokens",
       "index",
       "web",
+      "document",
     ]);
     expect(isPanelId("settings")).toBe(false);
     expect(isPanelId("composer")).toBe(false);

@@ -1,3 +1,4 @@
+import { DocumentPanel } from "./document_panel";
 import { UsagePanel } from "./usage_panel";
 import type { UsageSlice } from "./usage_report_model";
 import { icon } from "../ui/icons";
@@ -19,6 +20,7 @@ export const PANEL_IDS = [
   "concepts",
   "tokens",
   "index",
+  "document",
 ] as const;
 
 export type PanelId = (typeof PANEL_IDS)[number];
@@ -31,12 +33,14 @@ export const WORKSPACE_PANELS = [
   "tokens",
   "index",
   "web",
+  "document",
 ] as const;
 
 export type WorkspacePanelId = (typeof WORKSPACE_PANELS)[number];
 
 export const PANEL_LABELS: Readonly<Record<PanelId, string>> = {
   terminal: "Терминал",
+  document: "Документ",
   plan: "План",
   diff: "Сравнение",
   concepts: "Концепции",
@@ -46,9 +50,11 @@ export const PANEL_LABELS: Readonly<Record<PanelId, string>> = {
 };
 
 /** Selector groups: what belongs to the session, and what to the whole project. */
+const SESSION_PANELS: readonly PanelId[] = ["document", "terminal", "concepts", "plan", "web", "diff"];
+
 export const PANEL_GROUPS: readonly { readonly label: string; readonly ids: readonly PanelId[] }[] = [
-  { label: "Сессия", ids: ["terminal", "web", "plan", "diff"] },
-  { label: "Проект", ids: ["concepts", "index", "tokens"] },
+  { label: "Сессия", ids: SESSION_PANELS },
+  { label: "Проект", ids: ["tokens", "index"] },
 ];
 
 /**
@@ -97,6 +103,9 @@ export interface ShellViewOptions {
   };
   /** Where the panel selector lives; the shell itself when omitted. */
   readonly navHost?: HTMLElement;
+  /** Persistent project tools can live outside the active session row. */
+  readonly toolsHost?: HTMLElement;
+  readonly documentation?: (workspace: WorkspaceKey) => boolean;
   /** A session that AConsole itself works in: its Web dialog stands where others have a terminal. */
   readonly isWeb?: (workspace: WorkspaceKey) => boolean;
   readonly onPanelChange?: (panel: PanelId) => void;
@@ -121,6 +130,7 @@ interface ShellStructure {
 const DEFAULT_PANEL_FACTORIES: Readonly<
   Record<WorkspacePanelId, ShellPanelFactory>
 > = {
+  document: (host, scope) => new DocumentPanel(host, scope),
   plan: (host) => new PlanView(host),
   diff: (host) => new DiffView(host),
   concepts: (host) => new ConceptView(host),
@@ -192,12 +202,14 @@ export class ShellView {
   private readonly storeValue: SessionStore;
 
   private readonly entries = new Map<PanelId, PanelEntry>();
+  private readonly releaseThumbs: (() => void)[] = [];
 
   private structureValue: ShellStructure | null = null;
 
   private workspaceValue: WorkspaceKey | null = null;
 
   private activePanelValue: PanelId = "terminal";
+  private documentation = false;
 
   private terminalValue: ShellTerminal | null = null;
 
@@ -304,9 +316,9 @@ export class ShellView {
    *
    * Calling this with the same key is idempotent: the terminal and the active
    * panel are kept. A different key drops the previous work panels, opens one
-   * new terminal subscription, and returns the selector to the terminal.
+   * new workspace and restores its requested panel or its default.
    */
-  showWorkspace(key: WorkspaceKey): void {
+  showWorkspace(key: WorkspaceKey, initial?: PanelId): void {
     const requested = normalizeWorkspace(key);
     const changed =
       this.workspaceValue === null ||
@@ -316,15 +328,14 @@ export class ShellView {
     this.workspaceValue = requested;
     this.storeValue.selectSession(requested.projectId, requested.sessionId);
 
-    if (changed) {
-      this.resetWorkspaceViews();
-      const web = this.home() === "web";
-      const terminal = this.entries.get("terminal");
-      const dialog = this.entries.get("web");
-      if (terminal !== undefined) terminal.button.hidden = web;
-      if (dialog !== undefined) this.labelTab(dialog.button, "web", web ? "Диалог" : PANEL_LABELS.web);
-      this.showPanel(this.home());
-      this.options.onWorkspaceChange?.(copyWorkspace(requested));
+    if (changed) this.resetWorkspaceViews();
+    const docs = this.options.documentation?.(requested) === true;
+    if (changed || docs !== this.documentation) {
+      this.documentation = docs;
+      this.arrangeTabs(this.options.isWeb?.(requested) === true);
+      const start = initial && this.entries.get(initial)?.button.hidden === false ? initial : this.home();
+      this.showPanel(start);
+      if (changed) this.options.onWorkspaceChange?.(copyWorkspace(requested));
     } else {
       this.showPanel(this.activePanelValue);
     }
@@ -381,8 +392,11 @@ export class ShellView {
     }
     this.disposeTerminal();
     this.entries.clear();
+    for (const release of this.releaseThumbs.splice(0)) release();
     this.structureValue?.nav.remove();
+    this.options.toolsHost?.replaceChildren();
     this.structureValue = null;
+    this.documentation = false;
     this.workspaceValue = null;
     this.activePanelValue = "terminal";
     this.root.replaceChildren();
@@ -402,7 +416,29 @@ export class ShellView {
   /** The panel a workspace opens with and comes back to. */
   private home(): PanelId {
     const workspace = this.workspaceValue;
-    return workspace !== null && this.options.isWeb?.(workspace) === true ? "web" : "terminal";
+    if (this.documentation) return "document";
+    return workspace && this.options.isWeb?.(workspace) ? "web" : "terminal";
+  }
+
+  /** Keep keyboard and visual order together as the home panel changes. */
+  private arrangeTabs(web: boolean): void {
+    const first = this.home();
+    const order: PanelId[] = [first, "concepts", "plan"];
+    if (this.documentation && !web) order.push("terminal");
+    if (first !== "web") order.push("web");
+    order.push("diff");
+    for (const id of SESSION_PANELS) {
+      const tab = this.entries.get(id)?.button;
+      if (!tab) continue;
+      tab.hidden = !order.includes(id);
+      if (id === "web") this.labelTab(tab, id, web ? "Диалог" : PANEL_LABELS.web);
+    }
+    for (const [at, id] of order.entries()) {
+      const tab = this.entries.get(id)?.button;
+      if (!tab) continue;
+      tab.dataset.row = at >= 3 && order.length < 6 ? "secondary" : "primary";
+      tab.parentElement?.append(tab);
+    }
   }
 
   private labelTab(button: HTMLButtonElement, id: PanelId, label: string): void {
@@ -482,9 +518,11 @@ export class ShellView {
       label.className = "shell-nav-label";
       label.textContent = group.label;
       box.append(label);
-      nav.append(box);
+      const tools = group.ids.includes("tokens") && this.options.toolsHost;
+      if (tools) tools.append(box);
+      else nav.append(box);
       // The selected section stands on a glass thumb that moves between the buttons.
-      attachSegmentThumb(box);
+      this.releaseThumbs.push(attachSegmentThumb(box));
       for (const id of group.ids) groups.set(id, box);
     }
 

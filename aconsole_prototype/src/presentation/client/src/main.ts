@@ -1,3 +1,5 @@
+import { MODE_NAMES, SessionWork, type WorkMode } from "./store/session_work";
+import { attachSegmentThumb } from "./ui/glass";
 import { icon as glyph } from "./ui/icons";
 import { CreateSessionPresenter, isDeletedSession } from "./presenters/create_session_presenter";
 import { CompanionLink, shareLimits } from "./store/companion_link";
@@ -149,6 +151,7 @@ const DEFAULT_RECONNECT_DELAY_MS = 500;
  */
 export class ClientApplication {
   private readonly view: ClientView;
+  private readonly work: SessionWork;
 
   private readonly storeValue: SessionStore;
 
@@ -213,15 +216,22 @@ export class ClientApplication {
         : new SessionStore();
     this.place = bootstrap.place ?? null;
     this.onPlace = bootstrap.onPlace ?? (() => {});
-    this.view = new ClientView(root);
+    this.work = new SessionWork(this.projectId);
+    this.view = new ClientView(root, this.work, (mode) => this.switchMode(mode));
     const diagnostics = new DiagnosticsLink();
     const isWeb = (sessionId: string): boolean => this.storeValue.list(this.projectId)
       .some((row) => row.sessionId === sessionId && row.web === true);
     this.shellValue = new ShellView(this.view.shellHost, {
       store: this.storeValue,
-      navHost: this.view.workspaceHost,
+      navHost: this.view.sessionNav,
+      toolsHost: this.view.workspaceHost,
+      documentation: ({ sessionId }) => this.work.mode(sessionId) === "docs",
       isWeb: (workspace) => isWeb(workspace.sessionId),
-      onPanelChange: () => { this.reportPlace(); },
+      onPanelChange: (panel) => {
+        const id = this.shellValue.activeWorkspace?.sessionId;
+        if (id) this.work.remember(id, panel);
+        this.reportPlace();
+      },
       onWorkspaceChange: () => { this.reportPlace(); },
       panels: bootstrap.setup === true ? liveWorkspacePanels(() => this.clientValue, diagnostics,
         (extension, back) => {
@@ -327,6 +337,14 @@ export class ClientApplication {
       const rpc = (method: string, params: Record<string, unknown> = {}): Promise<unknown> =>
         (this.clientValue.request as (m: string, p: unknown) => Promise<unknown>)(method, params);
       this.view.setSessionActions({
+        moveMode: (id) => {
+          const mode = this.work.mode(id) === "code" ? "docs" : "code";
+          this.work.assign(id, mode);
+          if (this.shellValue.activeWorkspace?.sessionId === id) {
+            this.work.remember(id, mode === "docs" ? "document" : "terminal");
+            this.openWorkspace(this.projectId, id);
+          } else this.renderSessions();
+        },
         start: (sessionId, profile) => {
           this.openWorkspace(this.projectId, sessionId);
           if (this.shellValue.activeWorkspace?.sessionId !== sessionId) return;
@@ -354,6 +372,7 @@ export class ClientApplication {
         },
         remove: async (sessionId) => {
           await rpc("session.delete", { session_id: sessionId });
+          this.work.remove(sessionId);
           if (this.storeValue.activeSessionId === sessionId) this.closeWorkspace();
         },
       }, bootstrap.profiles ?? []);
@@ -362,7 +381,10 @@ export class ClientApplication {
       const presenter = new CreateSessionPresenter({
         rpc: { request: (method, params) => this.clientValue.request(method, params) },
         store: this.storeValue,
-        selectSession: (projectId, sessionId) => this.openWorkspace(projectId, sessionId),
+        selectSession: (projectId, sessionId) => {
+          this.work.assign(sessionId, this.work.selected);
+          this.openWorkspace(projectId, sessionId);
+        },
       });
       this.view.setCreateHandler(
         bootstrap.profiles,
@@ -519,10 +541,10 @@ export class ClientApplication {
   private restorePlace(): void {
     const place = this.place;
     this.place = null;
-    if (place === null || this.shellValue.activeWorkspace !== null ||
+    if (place?.session == null || this.shellValue.activeWorkspace !== null ||
       !this.storeValue.list(this.projectId).some((row) => row.sessionId === place.session)) return;
-    this.openWorkspace(this.projectId, place.session ?? "");
-    if (isPanelId(place.panel) && place.panel !== "terminal") this.shellValue.selectPanel(place.panel);
+    if (isPanelId(place.panel)) this.work.remember(place.session, place.panel);
+    this.openWorkspace(this.projectId, place.session);
   }
 
   /** The Plan tab of the current session of this project; an open plan stays on screen. */
@@ -629,7 +651,8 @@ export class ClientApplication {
   /** Open Index → Diagnostics at ``filter``, in the open session or the newest live one. */
   private openDiagnostics(link: DiagnosticsLink, filter: DiagnosticsFilter): void {
     if (this.shellValue.activeWorkspace === null) {
-      const first = this.storeValue.list(this.projectId).find((session) => session.status !== "archived");
+      const first = this.storeValue.list(this.projectId).find((session) =>
+        session.status !== "archived" && this.work.mode(session.sessionId) === this.work.selected);
       if (first === undefined) return;
       this.openWorkspace(this.projectId, first.sessionId);
     }
@@ -644,10 +667,21 @@ export class ClientApplication {
     this.openWorkspace(this.projectId, sessionId);
   }
 
+  private switchMode(mode: WorkMode): void {
+    if (mode === this.work.selected) return;
+    this.work.selected = mode;
+    const candidates = this.storeValue.list(this.projectId).filter((row) =>
+      row.status !== "archived" && this.work.mode(row.sessionId) === mode);
+    const previous = this.work.previous();
+    const last = candidates.find((row) => row.sessionId === previous) ?? candidates[0];
+    if (last) this.openWorkspace(this.projectId, last.sessionId);
+    else this.closeWorkspace();
+  }
+
   private closeWorkspace(): void {
     this.shellValue.dispose();
     this.reportPlace();
-    this.storeValue.selectProject(this.projectId);
+    this.storeValue.clearActiveSession();
     this.view.showEmptyWorkspace();
     this.renderSessions();
   }
@@ -659,7 +693,11 @@ export class ClientApplication {
     try {
       this.view.shellHost.querySelector(".workspace-setup")?.remove();
       this.view.shellHost.querySelector(".workspace-empty")?.remove();
-      this.shellValue.showWorkspace({ projectId, sessionId });
+      const changed = this.shellValue.activeWorkspace?.sessionId !== sessionId;
+      this.work.enter(sessionId);
+      const panel = this.work.panel(sessionId);
+      this.shellValue.showWorkspace({ projectId, sessionId }, isPanelId(panel) ? panel : undefined);
+      if (changed) this.view.sessionNav.parentElement?.scrollIntoView?.({ block: "nearest" });
     } catch (error) {
       this.setConnection("error", messageOf(error));
     }
@@ -713,7 +751,10 @@ class ClientView {
 
   private waitingHandler: ((sessionId: string) => void) | null = null;
 
-  /** Bottom of the sidebar: the grouped Terminal/Plan/Diff/... selector. */
+  readonly sessionNav: HTMLElement;
+  private readonly modeButtons = new Map<WorkMode, HTMLButtonElement>();
+  private readonly stopModeThumb: () => void;
+
   readonly workspaceHost: HTMLElement;
 
   private readonly archivedList: HTMLElement;
@@ -759,7 +800,11 @@ class ClientView {
     | ((projectId: string, sessionId: string) => void)
     | null = null;
 
-  constructor(private readonly root: HTMLElement) {
+  constructor(
+    private readonly root: HTMLElement,
+    private readonly work: SessionWork,
+    changeMode: (mode: WorkMode) => void,
+  ) {
     const owner = root.ownerDocument;
     if (owner === null && typeof document === "undefined") {
       throw new Error("startClient requires a DOM document");
@@ -844,6 +889,22 @@ class ClientView {
     const label = this.createElement("span");
     label.textContent = "Сессии";
     sessions.append(label, this.projectCount, this.addButton);
+    const modes = this.createElement("div");
+    modes.className = "session-modes";
+    modes.setAttribute("role", "group");
+    modes.setAttribute("aria-label", "Режим работы");
+    for (const mode of ["code", "docs"] as const) {
+      const button = this.createElement("button");
+      button.type = "button";
+      button.dataset.mode = mode;
+      button.textContent = MODE_NAMES[mode];
+      button.addEventListener("click", () => { changeMode(mode); });
+      this.modeButtons.set(mode, button);
+      modes.append(button);
+    }
+    this.stopModeThumb = attachSegmentThumb(modes);
+    this.sessionNav = this.createElement("div");
+    this.sessionNav.className = "session-navigation";
 
     this.list = this.createElement("ul");
     this.list.className = "client-session-list";
@@ -865,12 +926,15 @@ class ClientView {
     this.archivedList.className = "client-session-list";
     this.archivedList.dataset.role = "archived-list";
     this.archivedBox.append(archivedHead, this.archivedList);
-    project.append(row, sessions, this.list, this.archivedBox);
+    const rows = this.createElement("div");
+    rows.className = "session-scroll";
+    rows.append(this.list, this.archivedBox);
+    project.append(row, sessions, modes, rows);
     this.projectSlots = { section: project, row, pick: this.projectSwitch };
 
     this.workspaceHost = this.createElement("section");
     this.workspaceHost.className = "sidebar-workspace";
-    this.workspaceHost.setAttribute("aria-label", "Рабочая область");
+    this.workspaceHost.setAttribute("aria-label", "Токены и индекс");
 
     this.limitsHost = this.createElement("section");
     this.limitsHost.className = "client-sidebar-limits";
@@ -949,12 +1013,14 @@ class ClientView {
     const prompt = this.createElement("div");
     prompt.className = "workspace-empty";
     const title = this.createElement("strong");
-    title.textContent = "Сессия не открыта";
+    title.textContent = this.work.selected === "docs" ? "Документация" : "Сессия не открыта";
     const text = this.createElement("p");
-    text.textContent = "Создайте сессию или выберите её на боковой панели.";
+    text.textContent = this.work.selected === "docs"
+      ? "Создайте сессию для документации или перенесите существующую через меню «…»."
+      : "Создайте сессию или выберите её на боковой панели.";
     const button = this.createElement("button");
     button.type = "button";
-    button.textContent = "Новая сессия";
+    button.textContent = this.work.selected === "docs" ? "Новая сессия документации" : "Новая сессия";
     button.addEventListener("click", () => { this.openDialogHandler?.(); });
     prompt.append(title, text, button);
     this.shellHost.append(prompt);
@@ -1105,9 +1171,24 @@ class ClientView {
     }
     const live: HTMLElement[] = [];
     const archived: HTMLElement[] = [];
+    const alerts = { code: 0, docs: 0 };
     for (const row of rows) {
+      const mode = this.work.mode(row.sessionId);
+      if (mode !== this.work.selected) {
+        if (row.status !== "archived") {
+          alerts[mode] += activity.waiting(row.sessionId) || (activity.web?.(row.sessionId)?.action ? 1 : 0);
+        }
+        continue;
+      }
       const item = this.sessionItem(row, activeSessionId, activity);
       (row.status === "archived" ? archived : live).push(item);
+    }
+    for (const [mode, button] of this.modeButtons) {
+      const count = alerts[mode];
+      button.setAttribute("aria-pressed", String(mode === this.work.selected));
+      button.setAttribute("aria-label", count ? `${MODE_NAMES[mode]}. Ждут ответа: ${count}` : MODE_NAMES[mode]);
+      button.textContent = count ? `${MODE_NAMES[mode]} · ${count}` : MODE_NAMES[mode];
+      button.title = count ? `Ждут ответа: ${count}` : MODE_NAMES[mode];
     }
     this.projectCount.textContent = live.length === 0 ? "" : String(live.length);
     if (live.length === 0) {
@@ -1191,7 +1272,10 @@ class ClientView {
       return held;
     }
     const item = this.createElement("li");
-    if (active && this.sessionMenu !== null) item.append(marks, controls);
+    if (active) {
+      if (this.sessionMenu !== null) item.append(marks, controls);
+      item.append(this.sessionNav);
+    }
     return item;
   }
 
@@ -1302,8 +1386,9 @@ class ClientView {
       more.setAttribute("aria-label", `Управление сессией ${row.title}`);
       more.setAttribute("aria-haspopup", "menu");
       more.setAttribute("aria-expanded", String(menu.openFor === row.sessionId));
-      more.title = "Запустить или остановить агента, переименовать, архивировать или удалить";
+      more.title = "Управление агентом, режимом и сессией";
       const target = {
+        documentation: this.work.mode(row.sessionId) === "docs",
         sessionId: row.sessionId, title: row.title, archived: row.status === "archived",
         running: agent !== undefined, profile: agent?.profile, web: row.web, item, anchor: more,
       };
@@ -1327,6 +1412,7 @@ class ClientView {
 
   dispose(): void {
     this.stopPrefs();
+    this.stopModeThumb();
     this.sessionMenu?.dispose();
     this.selectHandler = null;
     this.openDialogHandler = null;
@@ -1337,7 +1423,7 @@ class ClientView {
   private enableDialog(where: HTMLElement, focus: () => HTMLElement): void {
     this.addButton.hidden = false;
     this.openDialogHandler = (): void => {
-      where.textContent = `в проекте ${this.projectName.textContent}`;
+      where.textContent = `${MODE_NAMES[this.work.selected]} · ${this.projectName.textContent}`;
       if (typeof this.dialog.showModal === "function") {
         if (!this.dialog.open) this.dialog.showModal();
       } else {

@@ -102,7 +102,7 @@ class LivePanel {
     host: HTMLElement,
     private readonly client: WsClient,
     private readonly scope: WorkspaceKey,
-    private readonly panel: Exclude<WorkspacePanelId, "web" | "tokens">,
+    private readonly panel: Exclude<WorkspacePanelId, "web" | "tokens" | "document">,
     private readonly hooks: SearchHooks | null = null,
   ) {
     const doc = host.ownerDocument;

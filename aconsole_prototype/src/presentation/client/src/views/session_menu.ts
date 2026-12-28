@@ -1,5 +1,6 @@
 /** Commands the session menu can run; each rejects with a readable error. */
 export interface SessionActions {
+  moveMode?(id: string): void;
   start(sessionId: string, profile: string): void;
   rename(sessionId: string, title: string): Promise<void>;
   stop(sessionId: string): Promise<void>;
@@ -9,6 +10,7 @@ export interface SessionActions {
 }
 
 export interface SessionMenuTarget {
+  readonly documentation?: boolean;
   readonly sessionId: string;
   readonly title: string;
   readonly archived: boolean;
@@ -132,6 +134,13 @@ export class SessionMenu {
     const rename = this.item("Переименовать", () => { this.close(); this.rename(target); });
     if (items.length > 0) rename.classList.add("session-menu-split");
     items.push(rename);
+    if (this.actions.moveMode) {
+      const destination = target.documentation ? "Код" : "Документация";
+      items.push(this.item(`Перенести в «${destination}»`, () => {
+        this.leave();
+        this.actions.moveMode?.(target.sessionId);
+      }));
+    }
     items.push(target.archived
       ? this.item("Восстановить", () => this.run(() => this.actions.restore(target.sessionId)))
       : this.item("В архив", () => this.run(() => this.actions.archive(target.sessionId))));

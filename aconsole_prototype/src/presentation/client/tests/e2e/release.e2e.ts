@@ -114,7 +114,7 @@ test("installed-shape client loads a snapshot and every work panel", async ({
   await expect(page.locator('[data-role="connection"]')).toHaveText(
     "Связь: Готово",
   );
-  const sessionButtons = page.locator('[data-role="session-list"] button');
+  const sessionButtons = page.locator('[data-role="session-list"] .client-session-button');
   await expect(sessionButtons).toHaveCount(2);
   await expect(sessionButtons.first()).toHaveText("Alpha");
 
@@ -155,7 +155,7 @@ test("installed-shape client loads a snapshot and every work panel", async ({
   await expect
     .poll(() => sockets.length, { timeout: 5_000 })
     .toBeGreaterThanOrEqual(2);
-  await expect(page.locator('[data-role="session-list"] button')).toHaveCount(2);
+  await expect(page.locator('[data-role="session-list"] .client-session-button')).toHaveCount(2);
   await expect(
     page.getByRole("button", { name: "Alpha updated", exact: true }),
   ).toBeVisible();

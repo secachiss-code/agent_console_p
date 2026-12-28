@@ -1,6 +1,7 @@
 /** Line pictograms of one weight: 16 px, 1.75 px stroke, drawn in currentColor. */
 const PATHS = {
   prompt: "M3 4l4 4-4 4M9 12h4",
+  document: "M3 1.5h6l4 4v9H3zM9 2v4h4M5.5 9h5M5.5 11.5H9",
   terminal: "M2 3h12v10H2zM4.5 6l2 2-2 2M8.5 10h3",
   web: "M14 8a6 6 0 1 1-12 0 6 6 0 1 1 12 0ZM2 8h12M8 2c-3.5 3-3.5 9 0 12 3.5-3 3.5-9 0-12",
   plan: "M2 4l1.2 1.2L5.7 2.7M8 4h6M2 9l1.2 1.2L5.7 7.7M8 9h6M8 13h4",
