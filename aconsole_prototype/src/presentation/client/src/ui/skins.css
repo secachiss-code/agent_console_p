@@ -77,15 +77,10 @@
 :root[data-theme] .client[data-skin="cards"] .shell-panels {
   border-top-color: color-mix(in srgb, var(--c-accent) 40%, transparent);
 }
-:root[data-theme] .client-session[data-active="true"] {
-  background: color-mix(in srgb, var(--c-accent) 12%, transparent);
-  box-shadow: inset 3px 0 0 var(--c-accent);
-}
 :root[data-theme] .project-pane[data-active="true"] .project-pane-head {
   box-shadow: inset 0 -2px 0 var(--c-accent);
 }
 :root[data-theme] .project-pane-head { background: var(--sidebar-bg); }
-:root[data-theme] .sidebar-brand::before { box-shadow: 0 0 9px color-mix(in srgb, var(--c-accent) 30%, transparent); }
 :root[data-theme] :focus-visible { outline-color: var(--c-accent); }
 :root[data-mode="light"] ::selection { background: color-mix(in srgb, var(--c-accent) 22%, transparent); }
 :root[data-mode="light"] .segmented-thumb {

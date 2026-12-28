@@ -796,6 +796,7 @@ class ClientView {
     const brand = this.createElement("span");
     brand.className = "sidebar-brand";
     brand.textContent = "AConsole";
+    if (typeof this.documentValue.createElementNS === "function") brand.prepend(glyph(this.documentValue, "prompt"));
     this.headActions = this.createElement("span");
     this.headActions.className = "sidebar-head-actions";
     // The layout is chosen in Settings → Appearance, for every project of the window.

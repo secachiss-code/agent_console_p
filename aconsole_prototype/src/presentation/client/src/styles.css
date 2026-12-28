@@ -925,19 +925,6 @@ button.session-mark:hover { background: var(--panel-strong); }
 .client-sidebar-limits[data-collapsed="false"] .agent-limits-summary,
 .agent-limits-summary:empty { display: none; }
 
-.agent-limits-gear {
-  flex: 0 0 auto;
-  width: 1.5rem;
-  height: 1.5rem;
-  border: 0;
-  border-radius: 0.35rem;
-  background: transparent;
-  color: var(--muted);
-  cursor: pointer;
-}
-
-.agent-limits-gear:hover, .agent-limits-gear[aria-expanded="true"] { color: var(--text); background: var(--panel-strong); }
-
 .agent-limit-chip {
   padding: 0.05rem 0.4rem;
   border-radius: 999px;

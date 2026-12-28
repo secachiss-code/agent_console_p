@@ -408,12 +408,14 @@ dialog[open]:is(.glass-dialog, .settings-dialog, .session-dialog, .workbench-con
 }
 .sidebar-head { background: transparent; }
 .sidebar-brand { display: inline-flex; align-items: center; gap: var(--s-2); }
-.sidebar-brand::before {
-  content: "";
-  width: 14px;
-  height: 14px;
-  border-radius: 5px;
-  background: linear-gradient(135deg, var(--c-accent), var(--c-accent-2));
+.sidebar-brand .icon {
+  width: 1.85rem;
+  height: 1.85rem;
+  padding: .25rem;
+  border-radius: .55rem;
+  color: var(--text);
+  background: var(--frost), var(--selection);
+  box-shadow: var(--rim), 0 2px 5px rgb(0 0 0 / 8%);
 }
 .shell-panels { background: var(--console-bg); border-color: var(--c-glass-border); }
 
@@ -780,7 +782,6 @@ dialog[open]:is(.glass-dialog, .settings-dialog, .session-dialog, .workbench-con
 /* Limits: glass meters. */
 .client-sidebar-limits { border-top: 1px solid var(--c-glass-border); }
 .agent-limit-chip { border-radius: var(--r-pill); }
-.agent-limits-gear { border-radius: 50%; }
 
 /* ==== adaptive layout ===================================================== */
 

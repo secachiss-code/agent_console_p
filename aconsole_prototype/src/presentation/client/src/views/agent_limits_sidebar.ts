@@ -1,4 +1,3 @@
-import { iconButton } from "../ui/icons";
 import type { CliQuotaWindow, RunningCliLimits } from "../contracts/cli_limits";
 import type { WsClient } from "../transport/ws_client";
 
@@ -24,7 +23,7 @@ export const DEFAULT_LIMIT_DISPLAY: LimitDisplay = {
   counter: "remaining",
   warnAt: 75,
   criticalAt: 90,
-  colors: { normal: "#4fce8f", warning: "#f0b429", critical: "#ff6b6b" },
+  colors: { normal: "#989da6", warning: "#f0b429", critical: "#ff6b6b" },
   pulse: true,
 };
 
@@ -141,7 +140,6 @@ export class AgentLimitsSidebar {
   private readonly content: HTMLElement;
   private readonly summary: HTMLButtonElement;
   private readonly toggle: HTMLButtonElement;
-  private readonly gear: HTMLButtonElement;
   private readonly settings: HTMLFormElement;
   private readonly follow: () => void;
   private readonly timer: ReturnType<typeof setInterval>;
@@ -187,12 +185,7 @@ export class AgentLimitsSidebar {
       this.toggle.focus({ preventScroll: true });
     });
 
-    // The display form lives in Settings → Limits; the gear here only opens that section.
-    this.gear = iconButton(this.doc, "gear", "Настройки лимитов", "agent-limits-gear");
-    this.gear.addEventListener("click", () => {
-      host.dispatchEvent(new CustomEvent("aconsole:settings", { detail: "limits", bubbles: true }));
-    });
-    head.append(this.toggle, this.gear, this.summary);
+    head.append(this.toggle, this.summary);
 
     this.settings = this.el("form", "agent-limits-settings");
     this.buildSettings();
