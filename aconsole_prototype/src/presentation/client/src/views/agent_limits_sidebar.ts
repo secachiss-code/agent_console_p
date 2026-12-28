@@ -140,6 +140,7 @@ export class AgentLimitsSidebar {
   private readonly content: HTMLElement;
   private readonly summary: HTMLButtonElement;
   private readonly toggle: HTMLButtonElement;
+  private readonly counterLabel: HTMLElement;
   private readonly settings: HTMLFormElement;
   private readonly follow: () => void;
   private readonly timer: ReturnType<typeof setInterval>;
@@ -173,7 +174,8 @@ export class AgentLimitsSidebar {
     this.summary.title = "Развернуть лимиты";
     this.summary.setAttribute("aria-label", this.summary.title);
     this.summary.setAttribute("aria-controls", body);
-    this.toggle.append(this.el("span", "agent-limits-chevron"), title);
+    this.counterLabel = this.el("span", "agent-limits-counter");
+    this.toggle.append(title, this.counterLabel, this.el("span", "agent-limits-chevron"));
     const flip = (): void => {
       this.fold.all = !this.fold.all;
       this.saveFold();
@@ -282,6 +284,7 @@ export class AgentLimitsSidebar {
 
   private message(text: string): void {
     if (this.rendered === text) return;
+    this.counterLabel.hidden = true;
     this.summary.replaceChildren();
     this.summary.setAttribute("aria-label", this.summary.title);
     this.host.dataset.severity = "normal";
@@ -291,14 +294,16 @@ export class AgentLimitsSidebar {
     this.content.replaceChildren(state);
   }
 
-  /** Header line shown when the whole card is folded: the tightest window per agent. */
   private sessionsText(row: AgentLimits): string | undefined {
     if (row.session_ids.length > 1) return `Сессий · ${row.session_ids.length}`;
     const id = row.session_ids[0];
     return id === undefined ? undefined : this.sessionTitle(id);
   }
 
+  /** Show the tightest window per agent when the whole card is folded. */
   private renderSummary(rows: readonly AgentLimits[]): void {
+    this.counterLabel.textContent = this.modeLabel;
+    this.counterLabel.hidden = !rows.some((row) => row.windows.length > 0);
     const chips: HTMLElement[] = [];
     let top: LimitSeverity = "normal";
     for (const row of rows) {
@@ -311,7 +316,9 @@ export class AgentLimitsSidebar {
       chip.dataset.severity = severity;
       const profile = this.el("span");
       profile.textContent = row.profile_id;
-      chip.append(profile, ` · ${this.valueText(tight)}`);
+      const amount = this.el("strong");
+      amount.textContent = this.percent(tight);
+      chip.append(profile, amount);
       chip.title = `${row.profile_id}: ${tight.label} ${this.valueText(tight)}`;
       chips.push(chip);
     }
@@ -320,9 +327,16 @@ export class AgentLimitsSidebar {
     this.host.dataset.severity = top;
   }
 
+  private get modeLabel(): string {
+    return this.display.counter === "used" ? "Потрачено" : "Осталось";
+  }
+
+  private percent(window: CliQuotaWindow): string {
+    return `${shown(window, this.display.counter).toLocaleString("ru")}%`;
+  }
+
   private valueText(window: CliQuotaWindow): string {
-    const value = shown(window, this.display.counter).toLocaleString("ru");
-    return this.display.counter === "used" ? `Потрачено ${value}%` : `Осталось ${value}%`;
+    return `${this.modeLabel} ${this.percent(window)}`;
   }
 
   private renderAgent(row: AgentLimits, title: string | undefined): HTMLElement {
@@ -360,7 +374,8 @@ export class AgentLimitsSidebar {
       }
       const value = this.el("span", "agent-limit-chip");
       value.dataset.severity = severityOf(tight.used_percent, this.display);
-      value.textContent = this.valueText(tight);
+      value.textContent = this.percent(tight);
+      value.title = `${tight.label}: ${this.valueText(tight)}`;
       minis.append(value);
       head.append(minis);
     }
@@ -399,7 +414,10 @@ export class AgentLimitsSidebar {
     label.textContent = window.label;
     label.title = window.label;
     const value = this.el("span", "agent-limit-value");
-    value.textContent = this.valueText(window);
+    // Each number retains its meaning when read independently of the column header.
+    const mode = this.el("span", "sr-only");
+    mode.textContent = `${this.modeLabel} `;
+    value.append(mode, this.percent(window));
     const bar = this.el("div", "agent-limit-bar");
     const fill = this.el("span");
     fill.style.width = `${shown(window, this.display.counter)}%`;
@@ -422,7 +440,7 @@ export class AgentLimitsSidebar {
         });
       }
     }
-    item.append(label, value, bar, reset);
+    item.append(label, reset, value, bar);
     return item;
   }
 

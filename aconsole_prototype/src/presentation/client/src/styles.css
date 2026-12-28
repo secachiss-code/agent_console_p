@@ -989,7 +989,6 @@ button.session-mark:hover { background: var(--panel-strong); }
 .agent-limit[data-severity="none"] .agent-limit-dot { background: var(--muted); }
 .agent-limit[data-severity="warning"] .agent-limit-dot { background: var(--limit-warning); }
 .agent-limit[data-severity="critical"] .agent-limit-dot { background: var(--limit-critical); }
-.agent-limit[data-severity="critical"] .agent-limit-head strong { color: var(--limit-critical); }
 .agent-limit[data-severity="critical"][data-pulse="true"] .agent-limit-dot { animation: limit-pulse 1.6s ease-out infinite; }
 
 @keyframes limit-pulse {
@@ -1060,8 +1059,6 @@ button.session-mark:hover { background: var(--panel-strong); }
   font-size: 0.7rem;
 }
 .agent-limit-value { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
-.agent-limit-window[data-severity="warning"] .agent-limit-value { color: var(--limit-warning); }
-.agent-limit-window[data-severity="critical"] .agent-limit-value { color: var(--limit-critical); font-weight: 600; }
 
 .agent-limit-bar {
   grid-column: 1 / -1;
