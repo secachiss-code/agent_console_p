@@ -16,7 +16,7 @@ input to a CLI.
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Iterable, Iterator
+from collections.abc import Generator, Iterable
 from contextlib import contextmanager
 
 _HELD: dict[str, Counter[str]] = {}
@@ -24,7 +24,7 @@ _CLAIMED: dict[str, frozenset[str]] = {}
 
 
 @contextmanager
-def holding(project: str, profile: str) -> Iterator[None]:
+def holding(project: str, profile: str) -> Generator[None]:
     """Hold ``profile`` busy in ``project`` while the block runs."""
     if not project or not profile:
         yield

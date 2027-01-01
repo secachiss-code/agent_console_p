@@ -120,14 +120,16 @@ class PtyManager:
 
     async def _stop(self, session_id: str, entry: _Entry) -> int:
         startup = entry.startup
-        assert startup is not None
+        if startup is None:
+            raise RuntimeError("The terminal was never started")
         try:
             _ = await asyncio.shield(startup)
         except Exception:
             self._forget(session_id, entry)
             raise
         child = entry.session.child
-        assert child is not None
+        if child is None:
+            raise RuntimeError("The terminal has no process")
         entry.session.close()
         if child.returncode is None:
             await terminate_and_reap(child)

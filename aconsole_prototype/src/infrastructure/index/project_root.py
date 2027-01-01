@@ -13,7 +13,7 @@ import errno
 import os
 import stat
 import weakref
-from collections.abc import Iterator
+from collections.abc import Generator
 from pathlib import Path, PurePosixPath
 from typing import final
 
@@ -71,7 +71,7 @@ class ProjectRoot:
             os.unlink(name, dir_fd=here)
 
     @contextlib.contextmanager
-    def _folder_of(self, relative: str, *, make: bool = False) -> Iterator[tuple[int, str]]:
+    def _folder_of(self, relative: str, *, make: bool = False) -> Generator[tuple[int, str]]:
         *folders, name = PurePosixPath(relative).parts or ("",)
         if relative.startswith("/") or not name or ".." in (*folders, name):
             raise OSError(errno.EINVAL, "The path leaves the project")

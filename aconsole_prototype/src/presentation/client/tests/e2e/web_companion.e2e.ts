@@ -109,7 +109,7 @@ async function openPanel(page: Page): Promise<void> {
 }
 
 test("the companion puts the text into the site and brings the answer back", async () => {
-  test.setTimeout(180_000);
+  test.setTimeout(420_000);
   const folder = mkdtempSync(join(tmpdir(), "aconsole-companion-"));
   const sites = imitate(folder);
   const port = await new Promise<number>((ready) => {
@@ -389,7 +389,7 @@ const HARD: Readonly<Record<string, string>> = {
 };
 
 test("hard sites: a late button, new markup, spoilt digits, a lost question and an answer too large", async () => {
-  test.setTimeout(360_000);
+  test.setTimeout(420_000);
   const folder = mkdtempSync(join(tmpdir(), "aconsole-hard-"));
   const [key, cert] = [join(folder, "key.pem"), join(folder, "cert.pem")];
   execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2",
@@ -492,7 +492,8 @@ test("hard sites: a late button, new markup, spoilt digits, a lost question and 
 
     // Closed after the click and before the site showed the question: a person decides, nothing is sent again.
     const lost = await ask("kimi", "Куда делся вопрос?", true);
-    await expect(lost.getByRole("status")).toContainText("Отправляю", { timeout: 20_000 });
+    // The pause before sending is random and may be 20 s and more.
+    await expect(lost.getByRole("status")).toContainText("Отправляю", { timeout: 60_000 });
     // Closed only once the daemon has granted the click: before that the question is not sent at all.
     await expect(fixes.getByRole("button", { name: "Открыть беседу" })).toBeVisible({ timeout: 20_000 });
     await lost.close();

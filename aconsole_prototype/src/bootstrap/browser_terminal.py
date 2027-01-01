@@ -22,7 +22,7 @@ from bootstrap.terminal_exits import TerminalExits
 from contracts import command_dto as dto
 from contracts.cli_limits_dto import RunningCliLimits
 from contracts.pty_frame import MAX_PAYLOAD_BYTES, PtyFrame, PtyFrameKind
-from infrastructure.agents.dialog_state import dialog_path, read_dialog_cached
+from infrastructure.agents.dialog_files import dialog_path, read_dialog_cached
 from infrastructure.pty.pty_error import PtyError
 from infrastructure.pty.pty_manager import PtyManager
 from infrastructure.runtime.execution_services import ExecutionServices

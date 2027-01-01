@@ -148,7 +148,12 @@ def test_io_failure_keeps_the_previous_inventory(tmp_path: Path) -> None:
 
     listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     try:
-        listener.bind(str(root / "broken.py"))
+        # Through the descriptor: the full path may be longer than a socket address allows.
+        folder = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            listener.bind(f"/proc/self/fd/{folder}/broken.py")
+        finally:
+            os.close(folder)
         with pytest.raises(AconsoleError) as caught:
             _ = scan(root, previous)
     finally:

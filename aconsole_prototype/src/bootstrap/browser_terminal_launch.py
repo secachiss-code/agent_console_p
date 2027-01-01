@@ -21,8 +21,9 @@ from contracts import command_dto as dto
 from core.errors.aconsole_error import AconsoleError
 from infrastructure.agents.approval_hook_launch import agent_kind
 from infrastructure.agents.claude_quota_capture import ClaudeQuotaCapture, prepare_claude_capture
+from infrastructure.agents.dialog_files import dialog_path, read_dialog
 from infrastructure.agents.dialog_launch import DialogLaunch
-from infrastructure.agents.dialog_state import dialog_path, read_dialog, text
+from infrastructure.agents.dialog_values import text
 from infrastructure.pty.local_pty_launch import LocalPtyLaunch
 from infrastructure.pty.pty_manager import PtyManager
 from infrastructure.pty.pty_session import PtySession

@@ -26,7 +26,7 @@ def forget_texts(connection: sqlite3.Connection, paths: Sequence[str], for_s: fl
         for rowid in _by_path(connection, "rowid", path, "AND content_snippet != ''"):
             connection.execute("DELETE FROM files_fts WHERE rowid = ?", (rowid,)).close()
             connection.execute("INSERT INTO files_fts (rowid, path, content_snippet) "
-                               "VALUES (?, ?, '')", (rowid, path)).close()
+                               + "VALUES (?, ?, '')", (rowid, path)).close()
         if time.monotonic() >= end:
             return count
     return len(paths)

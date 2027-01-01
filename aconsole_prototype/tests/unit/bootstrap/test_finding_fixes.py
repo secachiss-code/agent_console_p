@@ -30,7 +30,8 @@ _CLAUDE = """
 import json, os, pathlib, sys
 for path, text in json.loads(os.environ.get("FAKE_EDITS", "{}")).items():
     pathlib.Path(path).write_text(text)
-pathlib.Path(os.environ["FAKE_SEEN"]).write_text(json.dumps([os.getcwd(), sys.argv[1:], sys.stdin.read()]))
+pathlib.Path(os.environ["FAKE_SEEN"]).write_text(json.dumps(
+    [os.getcwd(), sys.argv[1:], sys.stdin.read()]))
 print(json.dumps({"type": "result", "result": "Removed the unused variable", "is_error": False,
                   "total_cost_usd": 0.01, "usage": {"input_tokens": 10, "output_tokens": 5,
                   "cache_read_input_tokens": 3}}))

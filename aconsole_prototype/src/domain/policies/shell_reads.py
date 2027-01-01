@@ -23,7 +23,10 @@ _GIT = frozenset(("status", "diff", "log", "show", "rev-parse", "ls-files", "bla
 _GIT_REFUSED = ("--output", "--ext-diff", "--textconv", "--no-index", "--contents",
                 "--open-files-in-pager")
 _REFUSED: dict[str, tuple[str, ...]] = {
-    "sort": ("-o", "--output", "--compress-program", "-T", "--temporary-directory"),
+    "sort": ("-o", "--output", "--compress-program", "-T", "--temporary-directory",
+             "--files0-from"),
+    "wc": ("--files0-from",),
+    "du": ("--files0-from",),
     "tree": ("-o", "--output"),
     "rg": ("--pre", "--hostname-bin", "--search-zip", "-z"),
     "file": ("-C", "--compile", "-m", "--magic-file"),

@@ -167,7 +167,12 @@ def test_search_in_all_projects_separates_equal_paths(tmp_path: Path) -> None:
     asyncio.run(scenario())
 
 
-def test_usage_report_adds_up_to_the_totals_and_keeps_deleted_sessions(tmp_path: Path) -> None:
+@pytest.mark.parametrize("zone", ["Pacific/Kiritimati", "Etc/GMT+12"])
+def test_usage_report_adds_up_to_the_totals_and_keeps_deleted_sessions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, zone: str,
+) -> None:
+    monkeypatch.setenv("TZ", zone)  # These two never share a date.
+
     async def scenario() -> None:
         async with WorkspaceRig(tmp_path) as rig:
             _ = rig.profile("codex", "")
@@ -276,7 +281,9 @@ def test_a_slow_search_does_not_hold_the_daemon(
     asyncio.run(scenario())
 
 
-def test_the_server_of_a_failed_launch_is_stopped_before_the_daemon_ends(tmp_path: Path) -> None:
+def test_the_server_of_a_failed_launch_is_stopped_before_the_daemon_ends(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
     async def scenario() -> None:
         async with WorkspaceRig(tmp_path) as rig:
             agent = rig.approvals.register(rig.project, "s", "opencode", str(tmp_path), None, None)
@@ -287,8 +294,7 @@ def test_the_server_of_a_failed_launch_is_stopped_before_the_daemon_ends(tmp_pat
                     await asyncio.sleep(0.1)
                     ended.append(True)
 
-            servers = browser_terminal_approvals.__dict__["_servers"]
-            servers[agent.token] = Server()
+            monkeypatch.setattr(browser_terminal_approvals, "_servers", {agent.token: Server()})
             browser_terminal_approvals.abandon(rig.approvals, agent, None, None)
             await rig.terminals.close_before(asyncio.get_running_loop().time() + 5)
             assert ended == [True]

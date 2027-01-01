@@ -9,7 +9,8 @@ class IViewChannel(Protocol):
 
 
 class IPresenter(Protocol):
-    def render(self, snapshot_json: str) -> None: ...
+    def render(self, snapshot_json: str) -> None:
+        del snapshot_json  # Protocol stub: the name is part of the contract.
 
 
 class IMcpTool(Protocol):

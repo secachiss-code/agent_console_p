@@ -107,7 +107,7 @@ class CacheDb:
         try:
             with connection, closing(connection.execute(
                 "INSERT INTO cache_entries VALUES (?, ?) "
-                "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                + "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                 (key, value),
             )):
                 pass

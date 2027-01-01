@@ -36,7 +36,7 @@ import pytest
 
 _APP = Path(__file__).resolve().parents[3]
 _REPO = _APP.parent
-_VERSION = "0.2.40"
+_VERSION = "0.2.41"
 _WHEEL = f"aconsole-{_VERSION}-py3-none-any.whl"
 _PACKAGES = (
     "application",

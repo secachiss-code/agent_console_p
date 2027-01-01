@@ -27,10 +27,10 @@ GUARD_DESCRIPTIONS = (
     "dd or redirects to /dev/sd*, /dev/nvme* are refused",
     "secrets (.env, ~/.ssh, keys, tokens) ask, except in the allow mode",
     "agent settings and hooks (.claude/, .codex/, .mcp.json, .husky/, .git/) ask, except in the "
-    "allow mode",
+    + "allow mode",
     "edits outside the project ask, except in the allow mode",
     "hidden commands ($(...), backticks, heredocs, eval) ask; the allow mode runs them unread, so "
-    "the refusals above do not see what is inside",
+    + "the refusals above do not see what is inside",
 )
 
 
@@ -83,13 +83,23 @@ def _shell_guard(plan: ShellPlan, bases: tuple[str, ...], root: str) -> Verdict:
             return _deny("Force push rewrites shared history")
         if name == "dd" and any(arg.startswith("of=/dev/") for arg in segment):
             return _deny("dd writes to a device")
-        if name in _DOWNLOADERS and index in plan.piped and index + 1 < len(plan.segments):
-            if command_name(plan.segments[index + 1]) in _INTERPRETERS:
-                return _deny("Downloaded code is piped into an interpreter")
+        if name in _DOWNLOADERS and any(
+                command_name(plan.segments[later]) in _INTERPRETERS
+                for later in _fed_by(plan, index)):
+            return _deny("Downloaded code is piped into an interpreter")
     if any(target.startswith("/dev/") and target not in ("/dev/null", "/dev/stdout",
                                                          "/dev/stderr") for target in plan.writes):
         return _deny("Redirect writes to a device")
     return Verdict(None)
+
+
+def _fed_by(plan: ShellPlan, index: int) -> list[int]:
+    """The commands after ``index`` in the same pipeline."""
+    found: list[int] = []
+    while index in plan.piped and index + 1 < len(plan.segments):
+        index += 1
+        found.append(index)
+    return found
 
 
 def _path_guard(paths: tuple[str, ...], root: str, *, writing: bool) -> Verdict:

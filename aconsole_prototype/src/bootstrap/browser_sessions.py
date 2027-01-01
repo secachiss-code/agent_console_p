@@ -19,7 +19,7 @@ from bootstrap.settings_lease import SettingsLease
 from bootstrap.web_delivery_coordinator import coordinator
 from contracts import browser_command_dto as dto
 from domain.entities.work_session import WorkSession
-from infrastructure.agents.dialog_state import forget_dialogs as forget_agent_dialogs
+from infrastructure.agents.dialog_files import forget_dialogs as forget_agent_dialogs
 from infrastructure.persistence.browser_session_store import (
     delete_session,
     set_status,

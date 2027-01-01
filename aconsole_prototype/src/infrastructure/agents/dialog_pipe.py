@@ -14,7 +14,8 @@ from core.errors.aconsole_error import AconsoleError
 from core.tools.json_serializer import JsonSerializer
 from core.tools.json_text_parser import JsonValue
 from infrastructure.agents.dialog_provider import DialogProvider
-from infrastructure.agents.dialog_state import DialogState, obj
+from infrastructure.agents.dialog_state import DialogState
+from infrastructure.agents.dialog_values import obj
 
 # Colour and cursor sequences of CLI logs: the reason is shown as plain text.
 _ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
@@ -47,7 +48,8 @@ class PipeDialog(DialogProvider, ABC):
         return self.reader is not None and not self.reader.done()
 
     async def read_stderr(self) -> None:
-        assert self.child is not None and self.child.stderr is not None
+        if self.child is None or self.child.stderr is None:
+            raise OSError("CLI is unavailable")
         while chunk := await self.child.stderr.read(4096):
             self.stderr_tail = (self.stderr_tail + chunk)[-4096:]
 
@@ -70,7 +72,8 @@ class PipeDialog(DialogProvider, ABC):
         task.add_done_callback(self.tasks.discard)
 
     async def read(self) -> None:
-        assert self.child is not None and self.child.stdout is not None
+        if self.child is None or self.child.stdout is None:
+            raise OSError("CLI is unavailable")
         try:
             while line := await self.child.stdout.readline():
                 try:

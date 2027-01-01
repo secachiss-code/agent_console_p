@@ -75,7 +75,7 @@ def test_agents_wait_for_a_slot_and_a_grown_limit_applies() -> None:
         assert most[0] == 1 and seen == [0, 0]
         limit[0] = 3
         most[0] = 0
-        await asyncio.gather(agent(), agent(), agent())
+        _ = await asyncio.gather(agent(), agent(), agent())
         assert most[0] == 3
 
     asyncio.run(body())

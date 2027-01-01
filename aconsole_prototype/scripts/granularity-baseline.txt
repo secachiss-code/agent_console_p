@@ -22,7 +22,7 @@ infrastructure/persistence/code_index_store.py: FORBIDDEN cast
 infrastructure/persistence/code_index_store.py: FORBIDDEN cast
 infrastructure/persistence/code_index_store.py: FORBIDDEN cast
 infrastructure/persistence/code_index_store.py: FORBIDDEN cast
-infrastructure/persistence/code_index_store.py: MAX_FILE_LINES 1188 > 200
+infrastructure/persistence/code_index_store.py: MAX_FILE_LINES 1185 > 200
 infrastructure/persistence/code_index_store.py: ONE_CLASS_PER_FILE CodeSymbol, CodeEdge, FileIndex, CodeSearchHit, CodeIndexStore, ProjectCodeIndex
 infrastructure/persistence/migrations/state/knowledge_ddl.py: MAX_FILE_LINES 205 > 200
 presentation/transport/rpc_router.py: FORBIDDEN cast

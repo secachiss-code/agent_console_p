@@ -48,8 +48,7 @@ class FindingFixes(FixQueueCommands):
         usage: Callable[[], FixUsage | None] = lambda: None,
         model_limit: Callable[[], int] = lambda: 2, project: str = "",
     ) -> None:
-        """``agent`` finds the CLI of a registered profile; ``model_limit`` says how many
-        agents may work at once."""
+        """``agent`` finds the CLI of a profile; ``model_limit``: agents at once."""
         super().__init__(FixHistory(folder), FixEventLog(folder))
         self._notify = notify
         self._notice: asyncio.TimerHandle | None = None

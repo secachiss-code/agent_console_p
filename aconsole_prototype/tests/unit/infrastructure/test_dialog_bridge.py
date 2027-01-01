@@ -10,19 +10,19 @@ from pathlib import Path
 import pytest
 
 from core.tools.json_serializer import JsonSerializer
+from core.tools.json_text_parser import JsonValue
+from infrastructure.agents.dialog_files import read_dialog, read_dialog_cached
 from infrastructure.agents.dialog_launch import DialogLaunch
-from infrastructure.agents.dialog_state import (
-    DialogState,
-    items,
-    obj,
-    read_dialog,
-    read_dialog_cached,
-    text,
-)
+from infrastructure.agents.dialog_state import DialogState
+from infrastructure.agents.dialog_values import items, obj, text
 from infrastructure.pty.pty_session import PtySession
 from infrastructure.runtime.process_wait import terminate_and_reap
 
 pytestmark = pytest.mark.thread_unsafe
+
+
+def _dialog(reply: dict[str, object]) -> dict[str, JsonValue]:
+    return obj(JsonSerializer.loads(json.dumps(reply["dialog"], default=str)))
 
 _CODEX = """
 import json, sys
@@ -156,7 +156,7 @@ def test_dialog_activity_timestamps(tmp_path: Path, monkeypatch: pytest.MonkeyPa
 def test_dialog_bridge(tmp_path: Path, kind: str, script: str, provider: str) -> None:
     async def run() -> None:
         executable = tmp_path / kind
-        executable.write_text(f"#!{sys.executable}\n" + script)
+        _ = executable.write_text(f"#!{sys.executable}\n" + script)
         executable.chmod(0o700)
         history = tmp_path / "history.json"
         launch = DialogLaunch(tmp_path, executable, kind=kind, history=history)
@@ -225,10 +225,10 @@ def test_opencode_dialog_bridge(tmp_path: Path) -> None:
     from infrastructure.agents.dialog_opencode import OpenCodeDialog
 
     class Server(BaseHTTPRequestHandler):
-        submitted = False
+        submitted: bool = False
         variants: list[str] = []
         agents: list[str] = []
-        catalog_reads = 0
+        catalog_reads: int = 0
 
         def respond(self, value: object) -> None:
             raw = json.dumps(value).encode()
@@ -384,8 +384,7 @@ def test_browser_session_launches_unified_and_native_modes(tmp_path: Path) -> No
             async with asyncio.timeout(10):
                 while True:
                     reply = await rig.terminals.status(rig.who, PtyStatusParams(session_id=session))
-                    projection = reply["dialog"]
-                    if isinstance(projection, dict) and projection.get("ready"):
+                    if _dialog(reply).get("ready"):
                         break
                     await asyncio.sleep(0.02)
                 rig.terminals.write(
@@ -393,8 +392,7 @@ def test_browser_session_launches_unified_and_native_modes(tmp_path: Path) -> No
                 )
                 while True:
                     reply = await rig.terminals.status(rig.who, PtyStatusParams(session_id=session))
-                    projection = reply["dialog"]
-                    if isinstance(projection, dict) and len(projection.get("entries", [])) == 3:
+                    if len(items(_dialog(reply).get("entries"))) == 3:
                         break
                     await asyncio.sleep(0.02)
             await rig.terminals.stop_sessions(rig.project, session)
@@ -442,9 +440,9 @@ def test_cli_that_exits_at_start_reports_its_reason(tmp_path: Path, kind: str) -
 
     async def run() -> None:
         executable = tmp_path / kind
-        executable.write_text(
+        _ = executable.write_text(
             f"#!{sys.executable}\nimport sys\n"
-            "sys.stderr.write('Error: bad setting\\n')\nsys.exit(2)\n"
+            + "sys.stderr.write('Error: bad setting\\n')\nsys.exit(2)\n"
         )
         executable.chmod(0o700)
         history = tmp_path / "dead.json"

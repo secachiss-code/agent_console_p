@@ -9,7 +9,7 @@ from __future__ import annotations
 import asyncio
 import os
 from collections.abc import Iterable
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -35,7 +35,7 @@ async def usage_panel(
     if scope not in ("session", "project", "all"):
         raise invalid("Unknown token usage scope.")
     zone = local_zone()
-    query = UsageQuery(tz=zone, start=_EPOCH, end=date.today() + timedelta(days=2),
+    query = UsageQuery(tz=zone, start=_EPOCH, end=_today(zone) + timedelta(days=2),
                        bucket="year", session_id=session_id if scope == "session" else None)
     if scope == "all":
         answer = await _all(services, query)
@@ -52,6 +52,11 @@ def local_zone() -> ZoneInfo:
         link = str(Path("/etc/localtime").resolve())
         candidates.append(link.split("zoneinfo/", 1)[1] if "zoneinfo/" in link else "")
     except OSError:
+        pass
+    try:
+        # /etc/localtime of a container is often a plain file without the name.
+        candidates.append(Path("/etc/timezone").read_text(encoding="utf-8").strip())
+    except (OSError, UnicodeError):
         pass
     for name in candidates:
         try:
@@ -81,7 +86,7 @@ def _one(resources: ProjectResources, query: UsageQuery, scope: str) -> dict[str
     data = {**_counters(summary, resources.project_id), "session_id": query.session_id}
     return {"data": data if known else None,
             "report": _report(day_rows((part,), query, owner_is_project=False),
-                              dict(part.names), "session"),
+                              dict(part.names), "session", query.tz),
             "notice": " ".join(notes), "empty": empty}
 
 
@@ -106,15 +111,21 @@ async def _all(services: WorkspaceServices, query: UsageQuery) -> dict[str, obje
         for part, summary in spent))
     names = {project.project_id: project.name for project in projects}
     return {"data": rows if spent else None,
-            "report": _report(day_rows(found, query, owner_is_project=True), names, "project"),
+            "report": _report(day_rows(found, query, owner_is_project=True), names, "project",
+                              query.tz),
             "notice": " ".join(notes),
             "empty": " ".join(notes) or "There are no projects in the list."}
 
 
 def _report(rows: tuple[dict[str, object], ...], names: dict[str, str],
-            owner: str) -> dict[str, object]:
+            owner: str, zone: ZoneInfo) -> dict[str, object]:
     """``owner`` says what ``rows[i]["owner"]`` names: a session or a project."""
-    return {"rows": rows, "names": names, "owner": owner, "today": date.today().isoformat()}
+    return {"rows": rows, "names": names, "owner": owner, "today": _today(zone).isoformat()}
+
+
+def _today(zone: ZoneInfo) -> date:
+    """The day in the zone of the rows: the process may have another one."""
+    return datetime.now(zone).date()
 
 
 def describe_missing(missing: Iterable[MissingProject]) -> str:

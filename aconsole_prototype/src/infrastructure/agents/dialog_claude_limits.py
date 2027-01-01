@@ -16,7 +16,7 @@ from tempfile import NamedTemporaryFile
 from core.errors.aconsole_error import AconsoleError
 from core.tools.json_serializer import JsonSerializer
 from core.tools.json_text_parser import JsonValue
-from infrastructure.agents.dialog_state import obj, text
+from infrastructure.agents.dialog_values import obj, text
 
 _WINDOWS = (("five_hour", "5h"), ("seven_day", "7d"), ("spend_limit", "Spend"))
 

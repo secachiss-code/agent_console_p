@@ -12,7 +12,8 @@ from core.tools.json_serializer import JsonSerializer
 from infrastructure.agents.dialog_claude import ClaudeDialog
 from infrastructure.agents.dialog_codex import CodexDialog
 from infrastructure.agents.dialog_opencode import OpenCodeDialog
-from infrastructure.agents.dialog_state import DialogState, items, obj, text
+from infrastructure.agents.dialog_state import DialogState
+from infrastructure.agents.dialog_values import items, obj, text
 
 
 async def main() -> None:

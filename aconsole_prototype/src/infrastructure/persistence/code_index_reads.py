@@ -62,13 +62,6 @@ def line_hits(
     return tuple(hits)
 
 
-def _rows(connection: sqlite3.Connection, query: str) -> tuple[dict[str, object], ...]:
-    with closing(connection.execute(query)) as cursor:
-        names = [column[0] for column in cursor.description]
-        rows: list[tuple[object, ...]] = cursor.fetchall()
-    return tuple(dict(zip(names, row, strict=True)) for row in rows)
-
-
 def _substring_files(connection: sqlite3.Connection, query: str) -> list[tuple[str, str]]:
     escaped = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
     with closing(connection.execute(

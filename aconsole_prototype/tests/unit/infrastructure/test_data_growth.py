@@ -10,7 +10,7 @@ from pathlib import Path
 import msgspec
 
 from contracts.finding_fix_dto import FixItem, FixTarget, TrendPoint
-from infrastructure.agents.dialog_state import dialog_path, forget_dialogs, read_dialog_cached
+from infrastructure.agents.dialog_files import dialog_path, forget_dialogs, read_dialog_cached
 from infrastructure.persistence.code_change_reads import local_patch
 from infrastructure.persistence.code_facts_store import note_change
 from infrastructure.persistence.database_compaction import compact
@@ -39,10 +39,10 @@ def test_only_large_data_files_lose_their_text(tmp_path: Path) -> None:
                                    (name, text))
             _ = connection.execute(
                 "INSERT INTO code_files (path, language, interface_hash, body_hash, loc, "
-                "last_indexed_epoch_ms) VALUES (?, '', '', 'old', 1, 1)", (name,))
+                + "last_indexed_epoch_ms) VALUES (?, '', '', 'old', 1, 1)", (name,))
             _ = connection.execute(
                 "INSERT INTO file_inventory (path, digest, size, state, error, revision) "
-                "VALUES (?, 'old', ?, 'text', '', 1)", (name, len(text)))
+                + "VALUES (?, 'old', ?, 'text', '', 1)", (name, len(text)))
         assert forget_texts(connection, ("data/big.json", "gone.json"), 5) == 2
         assert [stored_text(connection, name) for name in ("data/big.json", "a.py", "+", "no")] \
             == ["", "needle", "x", None]
@@ -87,7 +87,7 @@ def test_history_keeps_the_newest_and_skips_damaged_lines(tmp_path: Path) -> Non
     events.mkdir()
     for name in ("fix_1_1.jsonl", "fix_229_1.jsonl"):
         (events / name).touch()
-    (tmp_path / "trend.jsonl").write_bytes(
+    _ = (tmp_path / "trend.jsonl").write_bytes(
         b'{"broken\n' + msgspec.json.encode(TrendPoint(at_ms=5, errors=1, warnings=2)) + b"\n")
     again = FixHistory(tmp_path)
     assert len(again.items) == 201 and "fix_0" in again.items and "fix_29" not in again.items

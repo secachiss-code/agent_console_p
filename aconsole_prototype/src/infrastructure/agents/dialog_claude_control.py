@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from core.tools.json_text_parser import JsonValue
 from infrastructure.agents.dialog_pipe import PipeDialog
-from infrastructure.agents.dialog_state import obj, text
+from infrastructure.agents.dialog_values import obj, text
 
 
 async def control(dialog: PipeDialog, event: dict[str, JsonValue]) -> None:

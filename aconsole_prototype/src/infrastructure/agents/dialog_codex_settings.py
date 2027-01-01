@@ -5,7 +5,8 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 
 from core.tools.json_text_parser import JsonValue
-from infrastructure.agents.dialog_state import DialogState, items, obj, text
+from infrastructure.agents.dialog_state import DialogState
+from infrastructure.agents.dialog_values import items, obj, text
 
 
 async def load_efforts(

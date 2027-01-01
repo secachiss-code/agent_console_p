@@ -4,7 +4,7 @@
 
 ## 1. Что за проект
 
-AConsole 0.2.40 — прототип демона `aconsoled` с веб-клиентом для нескольких локальных проектов. Код приложения лежит в `../aconsole_prototype/`, досье и планы — в `.project/`, постоянные базы — в `../data/`.
+AConsole 0.2.41 — прототип демона `aconsoled` с веб-клиентом для нескольких локальных проектов. Код приложения лежит в `../aconsole_prototype/`, досье и планы — в `.project/`, постоянные базы — в `../data/`.
 
 Код разделён на слои Clean Architecture:
 
@@ -46,21 +46,23 @@ No module named pytest
 cd /run/host/home/sas/Projects/sp_aconsole_prototype
 source .venv/bin/activate
 cd aconsole_prototype
-python -m pytest tests/acceptance/g7/test_i08.py -q
+python -m pytest tests/acceptance/g7/test_i01.py -q
 ```
 
 Из каталога `aconsole_prototype/` то же самое:
 
 ```bash
 source ../.venv/bin/activate
-python -m pytest tests/acceptance/g7/test_i08.py -q
+python -m pytest tests/acceptance/g7/test_i01.py -q
 ```
 
 Либо без активации — явным интерпретатором:
 
 ```bash
-../.venv/bin/python -m pytest tests/acceptance/g7/test_i08.py -q
+../.venv/bin/python -m pytest tests/acceptance/g7/test_i01.py -q
 ```
+
+Проверенные версии зависимостей записаны в `aconsole_prototype/requirements.lock`; после обновления пакета перезапиши файл: `.venv/bin/python aconsole_prototype/scripts/lock_requirements.py`.
 
 Не создавай второй `.venv` и не устанавливай зависимости проекта в системный Python. Скрипты `scripts/ci.sh` и `scripts/build.sh` сами обращаются к `../.venv/bin/...`, но прямые команды `python -m pytest`, `ruff` и `basedpyright` требуют активированного окружения или явного пути.
 
@@ -70,7 +72,7 @@ python -m pytest tests/acceptance/g7/test_i08.py -q
 
 ```bash
 # один независимый приёмочный тест из карточки
-python -m pytest tests/acceptance/g7/test_i08.py -q
+python -m pytest tests/acceptance/g7/test_i01.py -q
 
 # весь набор ворот
 python -m pytest tests/acceptance/g7 -q
@@ -79,14 +81,14 @@ python -m pytest tests/acceptance/g7 -q
 python -m pytest tests/acceptance -q
 
 # линтер и типы по изменённым файлам
-ruff check src/path/to/file.py tests/acceptance/g7/test_i08.py
-basedpyright src/path/to/file.py tests/acceptance/g7/test_i08.py
+ruff check src/path/to/file.py tests/acceptance/g7/test_i01.py
+basedpyright src/path/to/file.py tests/acceptance/g7/test_i01.py
 ```
 
 Полный прогон и сборка:
 
 ```bash
-scripts/ci.sh       # ruff, basedpyright, import-linter, granularity, SQL, JS, tsc, pytest
+scripts/ci.sh       # ruff, basedpyright, import-linter, granularity, достижимость, lock, SQL, JS, tsc, pytest, e2e, сборка
 scripts/check.sh    # ci.sh + обновление .project/docs/iterations/ITER-F1.md
 scripts/build.sh    # wheel и production-сборка клиента в pack/
 ```
@@ -96,6 +98,7 @@ scripts/build.sh    # wheel и production-сборка клиента в pack/
 - Соблюдай направление зависимостей: `domain` не импортирует другие слои и сторонние библиотеки; `presentation` и `infrastructure` не импортируют друг друга.
 - Новые файлы и классы делай по стилю соседних модулей: краткий module docstring, `from __future__ import annotations`, явные типы, публичные контракты в `__all__` при необходимости.
 - `scripts/check_granularity.py` требует один публичный класс на файл и не более 200 строк Python-исходника. Не разрастай модуль без нужды.
+- `scripts/check_reachable.py` не пропускает модуль, до которого не доходят ни демон, ни запускаемые им процессы: код и его подключение идут одним изменением.
 - Сырой SQL допустим только в `infrastructure/persistence/`.
 - В `presentation/client/src` не должно быть `.js`, `.jsx` и `.tsx`.
 - Ruff настроен на длину строки 100 и Python 3.15. Basedpyright работает в режиме `all`.

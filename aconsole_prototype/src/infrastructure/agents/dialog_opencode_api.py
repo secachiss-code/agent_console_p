@@ -9,7 +9,7 @@ import msgspec
 
 from core.tools.json_serializer import JsonSerializer
 from core.tools.json_text_parser import JsonValue
-from infrastructure.agents.dialog_state import items, obj, text
+from infrastructure.agents.dialog_values import items, obj, text
 
 
 def request_sync(

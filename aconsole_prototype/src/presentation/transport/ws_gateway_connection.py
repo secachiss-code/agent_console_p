@@ -118,8 +118,6 @@ class Connection:
                     ),
                 )
             return
-        if not isinstance(decoded, RpcRequest):
-            return
         if self.router.is_control(decoded.method):
             task = asyncio.create_task(self._answer(decoded))
             self._control.add(task)
@@ -189,10 +187,12 @@ async def _await(value: Awaitable[object]) -> object:
 
 
 def _text_of(frame: OutboundFrame) -> str:
-    assert isinstance(frame.data, str)
+    if not isinstance(frame.data, str):
+        raise TypeError("A text frame holds bytes")
     return frame.data
 
 
 def _bytes_of(frame: OutboundFrame) -> bytes:
-    assert isinstance(frame.data, bytes)
+    if not isinstance(frame.data, bytes):
+        raise TypeError("A binary frame holds text")
     return frame.data

@@ -27,12 +27,12 @@
 Слои:
 
 - `core/` — ядро без бизнес-сценариев. `errors/` — AconsoleError, ErrorCategory, ErrorCode (AIP-193). `tools/` — IdGenerator, PathSanitizer, JsonSerializer, JsonTextParser.
-- `domain/` — домен без внешних библиотек и без импорта остальных слоёв. `enums/domain_enums.py` — общий словарь статусов. `entities/` — WorkSession, PlanTopology, PlanNode, NodeAttempt, ApprovalRecord и связанные StateBlock, FreezeContractItem, SessionApprovalRule. `graph/` — алгоритмы H-DAG. `analysis/` — типы живого состояния, ключи целей проверок и сравнение с точкой сессии. `policies/` — ApprovalPolicy (режимы, риски, правила), ScopePolicy, GateProfileValidator, QuotaPolicy, PaceVerdict. `quality/` — ActionableFinding.
-- `application/` — сценарии. `interfaces/inbound/` и `interfaces/outbound/` — порты, включая установку расширений и чтение состояния проекта. `use_cases/` — по одному классу на сценарий, в том числе `manage_extensions`, `read_project_state` и `project_state_summary`. `context/` — AST-сжатие, бюджеты токенов, стабилизация prompt cache, редакция секретов.
-- `infrastructure/` — реализации исходящих портов: `agents`, `ast`, `attachments`, `extensions` (встроенный каталог, внешний TUF, пакеты и песочница), `git`, `index`, `persistence`, `pty`, `quality`, `research`, `runtime`, `security`, `vault`.
+- `domain/` — домен без внешних библиотек и без импорта остальных слоёв. `enums/domain_enums.py` — общий словарь статусов. `entities/` — WorkSession, PlanTopology, PlanNode, PlanAggregate и связанные FreezeContractItem, SessionApprovalRule. `graph/` — алгоритмы H-DAG. `analysis/` — типы живого состояния, ключи целей проверок и сравнение с точкой сессии. `policies/` — ApprovalPolicy (режимы, риски, правила), ScopePolicy, GateProfileValidator, QuotaPolicy, PaceVerdict. `quality/` — ActionableFinding.
+- `application/` — сценарии. `interfaces/outbound/` — порты, включая установку расширений и чтение состояния проекта. `use_cases/` — по одному классу на сценарий, в том числе `manage_extensions`, `read_project_state` и `project_state_summary`. `context/` — разбор Python и единые правила маскировки секретов.
+- `infrastructure/` — реализации исходящих портов: `agents`, `extensions` (встроенный каталог, внешний TUF, пакеты и песочница), `git`, `index`, `persistence`, `pty`, `quality`, `runtime`, `security`, `web`.
 - `contracts/` — схемы msgspec и каталоги RPC/MCP, включая команды анализа, расширений и состояния проекта. Из этих файлов `scripts/gen_ts_contracts.py` пишет TypeScript в клиент.
 - `bootstrap/` — корень композиции: `daemon`, `app_container`, `wire_core`, реестр эшелонов E0–E3, браузерные сервисы, `extension_services`, очередь анализа `project_analysis`/`analysis_coordinator`, доступ агентов `project_access`, реестр открытых проектов `browser_projects` с закрытием `project_closing` и простоем `project_idle`.
-- `presentation/` — граница MVP. `interfaces/` — протоколы IViewChannel, IPresenter, IMcpTool, IEventRing. `transport/` — WebSocket, RPC, PTY-мультиплексор и приём hook-событий. `mcp/` — Lean MCP. `client/` — бывший каталог `ui/`: Vite, `allowJs: false`, экраны в `src/{contracts,transport,store,presenters,views}`; в store — сессия, очередь запросов разрешений и подписчик состояния проекта, в views — оболочка с вкладками проектов (`workbench`), проект, сессии, терминал, панели рабочей зоны, «Расширения», «Диагностика» и маячки сессии.
+- `presentation/` — граница MVP. `interfaces/` — протоколы IViewChannel, IPresenter, IMcpTool, IEventRing. `transport/` — WebSocket, RPC и PTY-мультиплексор. `client/` — бывший каталог `ui/`: Vite, `allowJs: false`, экраны в `src/{contracts,transport,store,presenters,views}`; в store — сессия, очередь запросов разрешений и подписчик состояния проекта, в views — оболочка с вкладками проектов (`workbench`), проект, сессии, терминал, панели рабочей зоны, «Расширения», «Диагностика» и маячки сессии.
 
 Зависимости идут к `domain` и `core`. `presentation` и `infrastructure` друг друга не импортируют. `domain` не импортирует внешние слои и сторонние библиотеки. `bootstrap` собирает граф объектов.
 
@@ -50,7 +50,9 @@
 
 Скрипты разработки. `clear_cache.py` запускается вручную. Тесты импортируют модули проверок из этого каталога.
 
-- `ci.sh` — прогон CI. Шаги те же, что у задания GitHub Actions, и журнал размечен командами `::group::` и `::error::`: asyncio-preflight, GIL, ruff, basedpyright, import-linter, гранулярность, запрет сырого SQL, запрет JS в клиенте, `tsc --noEmit --strict`, pytest, клиентские тесты и e2e, сборка со стартовыми пакетами, проверка стартовых пакетов, e2e собранного кандидата и релизные ворота G0–G10.
+- `ci.sh` — прогон CI в формате журнала GitHub Actions. Выполняет все проверки, даже если одна упала, независимые — одновременно, и заканчивает сводкой.
+- `check_reachable.py` — до каждого модуля `src` доходит демон или запускаемый им процесс.
+- `lock_requirements.py` — `requirements.lock` из проверенного окружения, `--check` сверяет их.
 - `check.sh` — локальные ворота. Вызывает `ci.sh` и при успехе перезаписывает `.project/docs/iterations/ITER-F1.md`.
 - `check_granularity.py` — один публичный класс на файл и потолок 200 строк в Python-исходниках `src`.
 - `check_no_raw_sql.py` — сырой SQL только вне этого правила; каталог `persistence/` пропускается.

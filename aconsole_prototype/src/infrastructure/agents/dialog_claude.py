@@ -7,56 +7,19 @@ from typing import final, override
 
 from core.tools.json_text_parser import JsonValue
 from infrastructure.agents.dialog_claude_control import control
+from infrastructure.agents.dialog_claude_entries import ClaudeEntries
 from infrastructure.agents.dialog_claude_limits import save_limits, statusline_file
 from infrastructure.agents.dialog_context import claude_context
 from infrastructure.agents.dialog_pipe import PipeDialog
-from infrastructure.agents.dialog_state import DialogState, detail, items, new_id, obj, text
-
-
-def tool_text(name: str, value: dict[str, JsonValue]) -> str:
-    """The input of a Claude tool as a person reads it; JSON for the rest."""
-    path = text(value.get("file_path")) or text(value.get("notebook_path"))
-    if name == "Bash" and text(value.get("command")):
-        return text(value.get("command"))
-    if name == "Write" and path:
-        return f"{path}\n{text(value.get('content'))}"
-    if name == "Edit" and path:
-        old, new = text(value.get("old_string")), text(value.get("new_string"))
-        return (
-            f"{path}\n"
-            + "".join(f"-{line}\n" for line in old.splitlines())
-            + "".join(f"+{line}\n" for line in new.splitlines())
-        )
-    if name in ("Agent", "Task") and text(value.get("prompt")):
-        return f"{text(value.get('description'))}: {text(value.get('prompt'))}"
-    if name in ("Read", "NotebookEdit") and path:
-        return path
-    for key in ("pattern", "url", "query"):
-        if name in ("Grep", "Glob", "WebFetch", "WebSearch") and text(value.get(key)):
-            return text(value.get(key)) + (
-                f"  ({text(value.get('path'))})" if value.get("path") else ""
-            )
-    return detail(value)
-
-
-def result_text(content: JsonValue) -> str:
-    """A tool result is a string or a list of content blocks: show their text."""
-    if not isinstance(content, list):
-        return detail(content)
-    parts = [
-        text(row.get("text")) if row.get("type") == "text" else f"[{text(row.get('type'))}]"
-        for value in content
-        if (row := obj(value))
-    ]
-    return "\n".join(parts)[:16000]
+from infrastructure.agents.dialog_state import DialogState
+from infrastructure.agents.dialog_values import detail, items, new_id, obj, text
 
 
 @final
 class ClaudeDialog(PipeDialog):
     def __init__(self, state: DialogState, command: tuple[str, ...], args: tuple[str, ...]) -> None:
         super().__init__(state, command, args)
-        self.message = ""
-        self.parts: dict[int, str] = {}
+        self.shown = ClaudeEntries(state)
         self.last_usage: dict[str, JsonValue] = {}
         self.settings: dict[str, asyncio.Future[None]] = {}
         self.effort_applied: str | None = None
@@ -153,17 +116,17 @@ class ClaudeDialog(PipeDialog):
             self.state.model = text(event.get("model")) or self.state.model
             self.state.save()
         elif kind == "stream_event":
-            self.partial(obj(event.get("event")))
+            self.shown.partial(obj(event.get("event")))
         elif kind in ("assistant", "user"):
             message = obj(event.get("message"))
-            ident = text(message.get("id")) or self.message or new_id()
+            ident = text(message.get("id")) or self.shown.message or new_id()
             if kind == "assistant":
                 self.state.model = text(message.get("model")) or self.state.model
                 self.last_usage = obj(message.get("usage")) or self.last_usage
             for index, value in enumerate(items(message.get("content"))):
                 block = obj(value)
                 if kind == "assistant" or block.get("type") == "tool_result":
-                    self.block(ident, index, block)
+                    self.shown.block(ident, index, block)
         elif kind == "result":
             limit = obj(obj(event.get("modelUsage")).get(self.state.model)).get("contextWindow")
             self.state.context = claude_context(self.last_usage, limit)
@@ -190,86 +153,3 @@ class ClaudeDialog(PipeDialog):
                     future.set_result(None)
                 else:
                     future.set_exception(ValueError(detail(response.get("error"))))
-
-    def partial(self, event: dict[str, JsonValue]) -> None:
-        kind = event.get("type")
-        index = event.get("index")
-        if kind == "message_start":
-            self.message = text(obj(event.get("message")).get("id")) or new_id()
-            self.parts.clear()
-        elif kind == "content_block_start" and isinstance(index, int):
-            if obj(event.get("content_block")).get("type") in ("thinking", "redacted_thinking"):
-                self.state.thinking()
-            self.block(self.message, index, obj(event.get("content_block")), running=True)
-        elif kind == "content_block_delta" and isinstance(index, int):
-            delta = obj(event.get("delta"))
-            if delta.get("type") == "thinking_delta":
-                self.state.thinking()
-            elif delta.get("type") == "text_delta":
-                self.state.put(
-                    f"{self.message}:{index}",
-                    "assistant",
-                    text(delta.get("text")),
-                    status="running",
-                    append=True,
-                )
-            elif delta.get("type") == "input_json_delta" and index in self.parts:
-                ident = self.parts[index]
-                row = self.state.entries.get(ident, {})
-                self.state.put(
-                    ident,
-                    "tool",
-                    text(delta.get("partial_json")),
-                    name=text(row.get("name")),
-                    status="running",
-                    append=True,
-                )
-
-    def streamed(self, message: str, index: int, block: dict[str, JsonValue]) -> str:
-        """The streamed entry of a final text block.
-
-        Claude sends a final message per block, so its list position is not the stream index
-        (thinking blocks come first in the stream).
-        """
-        value, prefix, running = text(block.get("text")), message + ":", ""
-        for ident, row in self.state.entries.items():
-            if not ident.startswith(prefix) or row.get("kind") != "assistant":
-                continue
-            if row.get("text") == value:
-                return ident
-            if row.get("status") == "running":
-                running = running or ident
-        return running or f"{message}:{index}"
-
-    def block(
-        self, message: str, index: int, block: dict[str, JsonValue], *, running: bool = False
-    ) -> None:
-        kind = block.get("type")
-        if kind == "text":
-            self.state.put(
-                f"{message}:{index}" if running else self.streamed(message, index, block),
-                "assistant",
-                text(block.get("text")),
-                status="running" if running else "completed",
-            )
-        elif kind == "tool_use":
-            ident = text(block.get("id")) or f"{message}:{index}"
-            self.parts[index] = ident
-            self.state.put(
-                ident,
-                "tool",
-                "" if running else tool_text(text(block.get("name")), obj(block.get("input"))),
-                name=text(block.get("name")),
-                status="running",
-            )
-        elif kind == "tool_result":
-            ident = text(block.get("tool_use_id"))
-            old = self.state.entries.get(ident, {})
-            self.state.put(
-                ident,
-                "tool",
-                text(old.get("text")),
-                name=text(old.get("name")),
-                status="failed" if block.get("is_error") else "completed",
-                output=result_text(block.get("content")),
-            )

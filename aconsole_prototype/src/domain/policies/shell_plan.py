@@ -75,6 +75,8 @@ class _Draft:
             # A lone assignment may change PATH for everything after it.
             self.compound = self.compound or assigns
             return
+        # ``f() {`` may give a known name another meaning, so nothing here is plain any more.
+        self.compound = self.compound or any(word.endswith(")") for word in before)
         if opened.script is not None:
             inner = _parse(opened.script, depth + 1)
             start = len(self.segments)

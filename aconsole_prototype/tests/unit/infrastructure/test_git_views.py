@@ -25,7 +25,7 @@ def test_empty_repository(tmp_path: Path) -> None:
     assert found["empty"] is True and found["branch"] == "main" and found["history"] == []
     _ = (tmp_path / "a.txt").write_text("x\n")
     listed = asyncio.run(change_list(tmp_path, "worktree"))
-    assert [(f["status"], f["path"]) for f in listed["files"]] == [("?", "a.txt")]  # pyright: ignore[reportIndexIssue, reportGeneralTypeIssues, reportUnknownVariableType, reportArgumentType]
+    assert [(f["status"], f["path"]) for f in listed["files"]] == [("?", "a.txt")]  # pyright: ignore[reportGeneralTypeIssues, reportUnknownVariableType]
 
 
 def test_history_and_comparisons(tmp_path: Path) -> None:

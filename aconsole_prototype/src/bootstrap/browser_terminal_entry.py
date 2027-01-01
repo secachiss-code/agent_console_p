@@ -6,7 +6,7 @@ from pathlib import Path
 from uuid import UUID
 
 from infrastructure.agents.claude_quota_capture import ClaudeQuotaCapture
-from infrastructure.agents.dialog_state import read_dialog_cached
+from infrastructure.agents.dialog_files import read_dialog_cached
 from infrastructure.pty.local_pty_launch import LocalPtyLaunch
 from infrastructure.pty.pty_session import PtySession
 

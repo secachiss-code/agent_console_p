@@ -66,6 +66,11 @@ def unwrap(words: list[str]) -> Unwrapped:
         name = head.rsplit("/", 1)[-1]
         if not head or head in _KEYWORDS or ASSIGNMENT.match(head):
             rest = rest[1:]
+        elif head == "case" and "in" in rest:
+            rest = rest[rest.index("in") + 1:]
+        elif head == "function" or (len(rest) > 1 and head.endswith(")")):
+            # The body of ``f() {`` or of the branch ``x)`` follows.
+            rest = rest[2 if head == "function" else 1:]
         elif name == "command" and len(rest) > 1 and rest[1] in ("-v", "-V"):
             return Unwrapped(("which", *rest[2:]), fed)
         elif name in _WRAPPERS:

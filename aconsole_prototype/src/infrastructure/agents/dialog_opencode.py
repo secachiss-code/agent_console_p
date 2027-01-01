@@ -18,14 +18,10 @@ from infrastructure.agents.dialog_opencode_api import (
     primary_agents,
     request_sync,
 )
+from infrastructure.agents.dialog_opencode_messages import project_messages
 from infrastructure.agents.dialog_provider import DialogProvider
-from infrastructure.agents.dialog_state import (
-    DialogState,
-    detail,
-    items,
-    obj,
-    text,
-)
+from infrastructure.agents.dialog_state import DialogState
+from infrastructure.agents.dialog_values import items, obj, text
 
 
 @final
@@ -152,38 +148,7 @@ class OpenCodeDialog(DialogProvider):
 
     async def refresh_messages(self) -> None:
         page = obj(await self.request("GET", self.path + "/message?limit=100&order=desc"))
-        for value in reversed(items(page.get("data"))):
-            row = obj(value)
-            ident = text(row.get("id"))
-            if not ident or row.get("type") != "assistant":
-                continue
-            model = obj(row.get("model"))
-            # Old replies name the model they used, not the one chosen for the next turn:
-            # the context window below reports the current one.
-            if model and not self.state.model:
-                self.state.model = "/".join(
-                    filter(None, (text(model.get("providerID")), text(model.get("id"))))
-                )
-            for index, part in enumerate(items(row.get("content"))):
-                block = obj(part)
-                kind = block.get("type")
-                if kind == "text":
-                    self.state.put(f"{ident}:{index}", "assistant", text(block.get("text")))
-                elif kind == "tool":
-                    state = obj(block.get("state"))
-                    status = text(state.get("status"))
-                    self.state.put(
-                        text(block.get("id")) or f"{ident}:{index}",
-                        "tool",
-                        detail(state.get("input")),
-                        name=text(block.get("name")),
-                        status="running"
-                        if status in ("streaming", "running")
-                        else "failed"
-                        if status == "error"
-                        else "completed",
-                        output=detail(state.get("content") or state.get("error")),
-                    )
+        project_messages(self.state, page)
 
     async def refresh_context(self) -> None:
         try:
@@ -229,9 +194,6 @@ class OpenCodeDialog(DialogProvider):
     @override
     async def close(self) -> None:
         await super().close()
-        for task in self.form_tasks:
-            _ = task.cancel()
-        if self.models is not None:
-            _ = self.models.cancel()
-        if self.task is not None and not self.task.done():
-            _ = self.task.cancel()
+        for task in (*self.form_tasks, self.models, self.task):
+            if task is not None:
+                _ = task.cancel()
