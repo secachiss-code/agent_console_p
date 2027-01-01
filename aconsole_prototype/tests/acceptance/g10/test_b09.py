@@ -38,7 +38,7 @@ def test_browser_test_commands_are_declared_in_the_manifest() -> None:
     assert manifest.dependencies == {"@xterm/xterm": "5.5.0"}
     assert manifest.devDependencies == {
         "typescript": "5.9.3",
-        "vite": "6.4.1",
+        "vite": "6.4.6",
         "vitest": "5.1.2",
         "@playwright/test": "1.65.1",
         "happy-dom": "21.0.4",

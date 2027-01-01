@@ -17,7 +17,7 @@ _NPM_VERSION = re.compile(r"\d+\.\d+\.\d+")
 _RUNTIME = {"@xterm/xterm": "5.5.0"}
 _DEV = {
     "typescript": "5.9.3",
-    "vite": "6.4.1",
+    "vite": "6.4.6",
     "vitest": "5.1.2",
     "@playwright/test": "1.65.1",
     "happy-dom": "21.0.4",
