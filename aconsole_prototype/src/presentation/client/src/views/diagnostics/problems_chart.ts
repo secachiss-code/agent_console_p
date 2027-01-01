@@ -1,6 +1,6 @@
 import type { FindingGroup, GroupsPage } from "../../contracts/finding_group";
 import type { CheckStatus } from "../../contracts/project_state";
-import type { DiagnosticsStore, GroupBy } from "../../store/diagnostics_store";
+import { NO_FILTERS, type DiagnosticsStore, type GroupBy } from "../../store/diagnostics_store";
 import { messageOf } from "../../store/project_state_follower";
 import type { JsonValue, WsClient } from "../../transport/ws_client";
 import { segmented } from "../../ui/glass";
@@ -11,7 +11,7 @@ import { findings, ruleTitle } from "./labels";
 import { markSegment } from "./problems_view";
 import type { FixGroup } from "./problems_list";
 
-const PREVIEW = 7;
+const PREVIEW = 8;
 const SVG = "http://www.w3.org/2000/svg";
 
 /** A severity summary and ranked groups. Only the selected group loads a preview. */
@@ -44,6 +44,8 @@ export class ProblemsChart {
       [["rule", "Правила"], ["file", "Файлы"], ["check", "Анализаторы"]], store.groupBy,
       (by) => { this.chosen = ""; store.setGroupBy(by); }));
     this.bars = el(doc, "ol", "diag-chart-bars");
+    this.title.setAttribute("role", "status");
+    this.title.setAttribute("aria-atomic", "true");
     this.bars.setAttribute("aria-label", "Группы замечаний");
     this.more = button(doc, "", () => {
       this.expanded = !this.expanded;
@@ -64,6 +66,7 @@ export class ProblemsChart {
 
   async reload(): Promise<void> {
     const request = ++this.request;
+    if (!this.page) this.title.textContent = "Загрузка замечаний…";
     markSegment(this.by, this.store.groupBy);
     let page: GroupsPage;
     try {
@@ -74,9 +77,11 @@ export class ProblemsChart {
       if (request !== this.request) return;
       this.page = null;
       this.ring.hidden = true;
-      this.title.textContent = "Замечания";
+      this.title.textContent = "Не удалось загрузить замечания";
       this.more.hidden = true;
-      this.bars.replaceChildren(el(this.doc, "li", "diag-reason", messageOf(error)));
+      const failure = el(this.doc, "li", "diag-reason", messageOf(error));
+      failure.append(button(this.doc, "Повторить", () => { void this.reload(); }, "diag-more"));
+      this.bars.replaceChildren(failure);
       this.showPick();
       return;
     }
@@ -95,16 +100,20 @@ export class ProblemsChart {
     const { errors = 0, warnings = 0, notes = 0 } = page.totals;
     this.title.textContent = page.total ? findings(page.total)
       : this.store.active().length || this.store.filters.role ? "По этим фильтрам замечаний нет" : "Замечаний нет";
-    this.ring.replaceChildren(this.donut(errors, warnings, notes), this.legend(errors, warnings, notes));
+    this.ring.replaceChildren();
+    if ([errors, warnings, notes].filter(Boolean).length > 1) {
+      this.ring.append(this.donut(errors, warnings, notes));
+    }
+    this.ring.append(this.legend(errors, warnings, notes));
     this.ring.hidden = !page.total && !this.store.filters.severity;
     const max = page.items.reduce((most, group) => Math.max(most, group.count), 0);
     const rows = page.items.map((group) => {
       const row = el(doc, "li", "diag-chart-row");
-      const pick = button(doc, "", () => { this.choose(group.key); }, "diag-chart-pick");
+      const pick = button(doc, "", () => { this.store.setFilters(groupFilter(group, this.store.groupBy), true); }, "diag-chart-pick");
       pick.dataset.key = group.key;
       pick.dataset.level = worst(group.errors, group.warnings);
       const fill = el(doc, "span", "diag-chart-fill");
-      fill.style.width = `${max ? Math.max(3, Math.round((group.count / max) * 100)) : 0}%`;
+      fill.style.width = `${max ? (group.count / max) * 100 : 0}%`;
       const track = el(doc, "span", "diag-chart-track");
       track.append(fill);
       const name = this.name(group);
@@ -121,11 +130,22 @@ export class ProblemsChart {
       pick.title = title === name ? name : `${title} · ${name}`;
       pick.append(label, track,
         el(doc, "span", "diag-chart-count", group.count.toLocaleString("ru")));
-      pick.setAttribute("aria-label", `${pick.title}: ${findings(group.count)}`);
-      pick.setAttribute("aria-pressed", String(group.key === this.chosen));
-      row.append(pick);
+      pick.setAttribute("aria-label", `${pick.title}: ${findings(group.count)}. Показать в списке.`);
+      const preview = button(doc, "Предпросмотр", () => { this.choose(group.key); }, "diag-chart-preview");
+      preview.dataset.key = group.key;
+      preview.title = "Просмотреть группу и выбрать замечания для исправления";
+      preview.setAttribute("aria-label", `Предпросмотр: ${pick.title}`);
+      preview.setAttribute("aria-pressed", String(group.key === this.chosen));
+      row.append(pick, preview);
       return row;
     });
+    if (!page.total) {
+      const empty = el(doc, "li", "diag-empty", "Проблем по этому фильтру нет");
+      if (this.store.active().length || this.store.filters.role) {
+        empty.append(button(doc, "Сбросить фильтр", () => { this.store.setFilters(NO_FILTERS); }, "diag-more"));
+      }
+      rows.push(empty);
+    }
     if (page.groups > page.items.length) {
       const rest = el(doc, "li", "diag-all-groups");
       rest.append(button(doc, `Открыть все группы в списке (${page.groups})`, () => {
@@ -154,12 +174,12 @@ export class ProblemsChart {
   private choose(key: string): void {
     const previous = this.chosen;
     this.chosen = key === previous ? "" : key;
-    for (const pick of Array.from(this.bars.querySelectorAll<HTMLElement>(".diag-chart-pick"))) {
+    for (const pick of Array.from(this.bars.querySelectorAll<HTMLElement>(".diag-chart-preview"))) {
       pick.setAttribute("aria-pressed", String(pick.dataset.key === this.chosen));
     }
     this.showPick();
     if (!this.chosen) {
-      const rows = Array.from(this.bars.querySelectorAll<HTMLElement>("li:not([hidden]) .diag-chart-pick"));
+      const rows = Array.from(this.bars.querySelectorAll<HTMLElement>("li:not([hidden]) .diag-chart-preview"));
       (rows.find((row) => row.dataset.key === previous) ?? rows[0])?.focus();
     }
   }

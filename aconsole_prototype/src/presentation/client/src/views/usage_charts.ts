@@ -34,21 +34,20 @@ export class UsageCharts {
   private chart(title: string, state: UsageViewState, series: Series, height: number): HTMLElement {
     const buckets = state.base.series;
     const figure = this.el("figure", "usage-chart");
-    const caption = this.el("figcaption", "", state.selected === null ? title : `${title} за весь период`);
-    if (series.length > 1) {
-      const legend = this.el("span", "usage-legend");
-      for (const [key, name, color] of series) {
-        const item = this.el("span", "", name);
-        item.style.setProperty("--mark", color);
-        const { summary, coverage } = state.base;
-        const value = this.el("strong", "", tokens(summary[key], summary, coverage));
-        value.title = tokens(summary[key], summary, coverage, false);
-        item.append(value);
-        legend.append(item);
-      }
-      caption.append(legend);
+    const { from, to } = state.base.period;
+    const caption = this.el("figcaption", "", `${title} · ${from} — ${to}`);
+    const legend = this.el("span", "usage-legend");
+    for (const [key, name, color] of series) {
+      const item = this.el("span", "", name);
+      item.style.setProperty("--mark", color);
+      const { summary, coverage } = state.base;
+      const value = this.el("strong", "", tokens(summary[key], summary, coverage));
+      value.title = tokens(summary[key], summary, coverage, false);
+      item.append(value);
+      legend.append(item);
     }
-    const total = (bucket: UsageInterval) => series.reduce((sum, [key]) => sum + bucket[key], 0);
+    caption.append(legend);
+    const total = (bucket: UsageInterval) => bucket.known ? series.reduce((sum, [key]) => sum + bucket[key], 0) : 0;
     const top = ceiling(Math.max(0, ...buckets.map(total)));
     const base = height - 24;
     const scale = (base - 12) / top;
@@ -76,7 +75,10 @@ export class UsageCharts {
       const picked = state.selected === bucket.key;
       const dim = state.selected !== null && !picked;
       let y = base;
-      const shown = series.filter(([key]) => bucket[key] * scale >= 0.5);
+      if (!bucket.known) {
+        bars.append(this.svg("text", { x: x + bar / 2, y: base - 5, "text-anchor": "middle" }, "×"));
+      }
+      const shown = !bucket.known ? [] : series.filter(([key]) => bucket[key] * scale >= 0.5);
       shown.forEach(([key, , color], position) => {
         const size = bucket[key] * scale;
         const last = position === shown.length - 1;
@@ -99,7 +101,7 @@ export class UsageCharts {
           "text-anchor": end ? "end" : "middle", class: `usage-date usage-date-${density}` },
           bucket.key.length === 10 ? periodName(bucket.key).replace(/ \d{4}$/, "") : periodName(bucket.key)));
       }
-      const values = [...series.map(([key, name]) => `${name}: ${tokens(bucket[key], bucket, state.base.coverage, false)}`),
+      const values = !bucket.known ? ["Нет данных"] : [...series.map(([key, name]) => `${name}: ${tokens(bucket[key], bucket, state.base.coverage, false)}`),
         `Запросов: ${requests(bucket)}`];
       const hit = this.svg("rect", { x: `${index * 100 / buckets.length}%`, y: 0, width: `${100 / buckets.length}%`, height: base,
         class: picked ? "usage-hit usage-picked" : "usage-hit", tabindex: index === Math.max(0, active) ? 0 : -1, role: "button",

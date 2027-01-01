@@ -1,0 +1,331 @@
+<!doctype html>
+<html lang="ru" data-mode="light" data-glass="reduced">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AConsole · Terra 6.1 — макет</title>
+<style>
+/* Derived from @atlaskit/tokens 20.18.0, Copyright 2019 Atlassian Pty Ltd, Apache-2.0. See LICENSE-atlaskit.txt */
+:root[data-mode="light"] {
+  --ac-canvas: #F8F8F8;
+  --ac-surface: #FFFFFF;
+  --ac-raised: #FFFFFF;
+  --ac-overlay: #FFFFFF;
+  --ac-hover: #F0F1F2;
+  --ac-pressed: #DDDEE1;
+  --ac-text: #292A2E;
+  --ac-muted: #505258;
+  --ac-line: #0B120E24;
+  --ac-edge: #8C8F97;
+  --ac-focus: #4688EC;
+  --ac-action: #1868DB;
+  --ac-actionHover: #1558BC;
+  --ac-actionPress: #144794;
+  --ac-onAction: #FFFFFF;
+  --ac-selected: #E9F2FE;
+  --ac-selectedText: #1868DB;
+  --ac-warning: #9E4C00;
+  --ac-warningBg: #FFF5DB;
+  --ac-danger: #AE2E24;
+  --ac-dangerBg: #FFECEB;
+  --ac-success: #4C6B1F;
+  --ac-successBg: #EFFFD6;
+  --ac-info: #1558BC;
+  --ac-infoBg: #E9F2FE;
+  --ac-chart: #357DE8;
+  --ac-chartHover: #1868DB;
+  --ac-series2: #82B536;
+  --ac-series3: #BF63F3;
+}
+:root[data-mode="dark"] {
+  --ac-canvas: #18191A;
+  --ac-surface: #1F1F21;
+  --ac-raised: #242528;
+  --ac-overlay: #2B2C2F;
+  --ac-hover: #242528;
+  --ac-pressed: #2B2C2F;
+  --ac-text: #CECFD2;
+  --ac-muted: #A9ABAF;
+  --ac-line: #E3E4F21F;
+  --ac-edge: #7E8188;
+  --ac-focus: #8FB8F6;
+  --ac-action: #669DF1;
+  --ac-actionHover: #8FB8F6;
+  --ac-actionPress: #ADCBFB;
+  --ac-onAction: #1F1F21;
+  --ac-selected: #1C2B42;
+  --ac-selectedText: #669DF1;
+  --ac-warning: #FBC828;
+  --ac-warningBg: #3A2C1F;
+  --ac-danger: #FD9891;
+  --ac-dangerBg: #42221F;
+  --ac-success: #B3DF72;
+  --ac-successBg: #28311B;
+  --ac-info: #8FB8F6;
+  --ac-infoBg: #1C2B42;
+  --ac-chart: #4688EC;
+  --ac-chartHover: #669DF1;
+  --ac-series2: #94C748;
+  --ac-series3: #C97CF4;
+}
+
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.45 system-ui,sans-serif;color:var(--ac-text);background:var(--ac-canvas);--panel:var(--ac-surface);--nav:var(--ac-surface);--radius:6px;--gap:0px;--blur:none;--row:40px}
+[data-mode=dark]{color-scheme:dark}
+[data-glass=full] body{
+ --panel:color-mix(in srgb,var(--ac-surface) 84%,transparent);
+ --nav:color-mix(in srgb,var(--ac-surface) 86%,transparent);
+ --radius:14px;--gap:12px;--blur:blur(18px);
+ background:radial-gradient(ellipse at 4% 75%,#42b2d78a,transparent 55%),radial-gradient(ellipse at 94% 18%,#c97cf48a,transparent 56%),linear-gradient(122deg,var(--ac-canvas),color-mix(in srgb,var(--ac-chart) 42%,var(--ac-canvas))) fixed;
+ min-height:100dvh;padding:12px
+}
+button,select,textarea{font:inherit;color:inherit}
+button,select{background:transparent;border:1px solid transparent;border-radius:5px;min-height:34px;padding:5px 10px;font-weight:550;cursor:pointer}
+button:hover{background:var(--ac-hover)}
+[aria-pressed=true]:hover{background:var(--ac-selected)}
+button:active{background:var(--ac-pressed)}
+:focus-visible{outline:2px solid var(--ac-selectedText);outline-offset:2px}
+[aria-pressed=true],[aria-current=page]{background:var(--ac-selected);color:var(--ac-selectedText);box-shadow:inset 0 -2px var(--ac-selectedText)}
+button.primary{background:var(--ac-action);color:var(--ac-onAction)}
+.primary:hover{background:var(--ac-actionHover)}
+.primary:active{background:var(--ac-actionPress)}
+select,textarea,.outline{border-color:var(--ac-edge);background:var(--ac-surface)}
+[data-glass=reduced] aside,[data-glass=reduced] main{border-radius:0}
+#notice:not(:empty){position:fixed;bottom:8px;left:8px;padding:10px;background:var(--ac-infoBg);color:var(--ac-info);max-width:90vw}
+header,aside,main{border:1px solid var(--ac-line);background:var(--panel);backdrop-filter:var(--blur);border-radius:var(--radius);min-width:0}
+header,.line,nav,.group,.tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+header{background:var(--nav);padding:8px 16px;gap:16px;border-radius:var(--gap);margin-bottom:var(--gap)}
+.logo{font-size:17px;letter-spacing:-.5px;display:flex;gap:9px;align-items:center}
+.logo i{background:var(--ac-action);color:var(--ac-onAction);font:700 16px/30px monospace;text-align:center;width:30px;border-radius:8px}
+.spacer{flex:1}
+small,.muted,.path{color:var(--ac-muted);font-size:13px}
+.layout{display:grid;grid-template-columns:238px minmax(0,1fr);gap:var(--gap);min-height:calc(100dvh - 54px - var(--gap)*3)}
+aside{padding:14px 12px}
+[data-glass=full] aside{background:color-mix(in srgb,var(--ac-surface) 90%,transparent)}
+aside button{width:100%;text-align:left;min-height:var(--row);display:flex;align-items:center;gap:10px}
+aside [aria-pressed=true]{box-shadow:inset 3px 0 var(--ac-selectedText)}
+aside h3{margin:20px 10px 6px;color:var(--ac-muted);font-size:12px}
+aside .primary{justify-content:center;margin-top:16px}
+aside p{margin:4px 10px 18px}
+main{padding:20px 24px;container-type:inline-size}
+h1,h2,p{margin:0}
+h1{font-size:23px;letter-spacing:-.5px}
+h2{font-size:16px;margin:16px 0 8px}
+nav{margin:12px 0 20px;border-bottom:1px solid var(--ac-line);gap:4px}
+nav button{border-radius:4px 4px 0 0;min-height:40px}
+.badge{border-radius:10px;padding:1px 7px;font-size:12px;background:var(--ac-hover);color:var(--ac-text)}
+.tag{font-size:12px;border-radius:4px;padding:3px 7px;color:var(--ac-warning);background:var(--ac-warningBg);font-weight:600;display:inline-block}
+.ok{color:var(--ac-success);background:var(--ac-successBg)}
+.tools{margin:16px 0}
+.group{border:1px solid var(--ac-line);padding:3px;border-radius:7px;gap:3px;background:var(--ac-surface)}
+.summary{display:grid;grid-template-columns:1fr 1fr 1.2fr;gap:12px}
+.metric{padding:12px 16px;border:1px solid var(--ac-line);border-radius:var(--radius);background:var(--ac-raised)}
+.metric strong{display:block;font-size:24px;font-variant-numeric:tabular-nums}
+.rule{display:grid;width:100%;grid-template-columns:120px 1fr 44px;gap:14px;align-items:center;text-align:left;min-height:var(--row)}
+.track{background:var(--ac-hover);height:12px;border-radius:3px;overflow:hidden}
+.track i{display:block;height:100%;background:var(--ac-chart);border:1px solid var(--ac-selectedText)}
+.rule:hover i{background:var(--ac-chartHover)}
+.row{display:grid;text-align:left;width:100%;grid-template-columns:142px 1fr 104px;align-items:center;gap:12px;border:0;border-bottom:1px solid var(--ac-line);border-radius:0;padding:9px 8px;min-height:var(--row)}
+.row span{min-width:0;overflow-wrap:anywhere}
+.row small{display:block;padding-top:3px;font-weight:400}
+code,pre{font:13px/1.65 ui-monospace,monospace}
+pre{overflow:auto;background:var(--ac-surface);padding:16px;border:1px solid var(--ac-line);border-radius:6px}
+mark{display:block;background:var(--ac-warningBg);color:var(--ac-warning)}
+textarea{display:block;width:100%;min-height:108px;padding:12px;border-radius:6px;margin-top:10px}
+dialog{color:inherit;background:var(--ac-overlay);border:1px solid var(--ac-line);border-radius:12px;padding:24px;width:min(470px,95vw)}
+dialog::backdrop{background:#10182855}
+dialog label{display:block;margin-top:20px;font-weight:600}
+dialog select{width:100%;margin-top:6px}
+dialog p{margin:12px 0}
+[hidden]{display:none!important}
+@container (width < 645px){.row{grid-template-columns:1fr}.summary{grid-template-columns:1fr 1fr}.metric:last-child{grid-column:1/-1}.rule{grid-template-columns:90px 1fr 32px}}
+@media(max-width:880px){.layout{grid-template-columns:1fr}aside{display:flex;align-items:center;flex-wrap:wrap;gap:4px}aside h3,aside p{display:none}aside button{width:auto}aside .primary{margin:0}main{padding:14px}header{gap:6px;padding:8px}header .muted{display:none}}
+@media(max-width:500px){[data-glass=full] body{padding:4px}.metric{padding:8px}button{padding:5px 7px}.summary{gap:6px}header .spacer{display:none}nav{gap:0}h1{font-size:20px}}
+@media(pointer:coarse){button,select,aside button{min-height:44px}}
+@media(forced-colors:active){[aria-pressed=true],[aria-current=page]{outline:2px solid Highlight;outline-offset:-3px}.track i{background:CanvasText}}
+</style>
+<header>
+ <strong class="logo"><i>›_</i>AConsole</strong>
+ <span class="muted">Макет · Terra 6.1</span>
+ <span class="spacer"></span>
+ <div class="group" role="group" aria-label="Дизайн">
+  <button data-choice="full">Стекло</button><button data-choice="reduced">Матовый</button>
+ </div>
+ <select id="mode" aria-label="Цветовая схема"><option value="light">Светлая</option><option value="dark">Тёмная</option><option value="system">Как в системе</option></select>
+ <button id="settings" class="outline">Внешний вид</button>
+</header>
+<div class="layout">
+ <aside>
+  <h3>Проект</h3>
+  <strong style="padding:10px">▣　 AConsole</strong>
+  <p>sp_aconsole_prototype</p>
+  <h3>Рабочая область</h3>
+  <button data-page="problems">☷　Диагностика <span class="badge">148</span></button>
+  <button data-page="code">‹ ›　Код</button>
+  <h3>Сессии</h3>
+  <button data-page="session">◉　Terra 6.1</button>
+  <p>Аудит клиента</p>
+  <h3>Проверки</h3>
+  <p>2 252 из 2 252 актуальны</p>
+ </aside>
+ <main>
+  <div class="line"><small>AConsole　/　Проект</small><div class="spacer"></div><span class="tag ok">✓ Подключено</span></div>
+  <section id="problems">
+   <div class="line"><h1>Диагностика</h1></div>
+   <nav aria-label="Диагностика"><button data-tab="overview">Обзор</button><button data-tab="list">Список <span class="badge" id="num">148</span></button></nav>
+   <div id="overview">
+    <div class="summary">
+     <div class="metric">Предупреждения<strong>148</strong></div>
+     <div class="metric">Ошибки<strong>0</strong></div>
+     <div class="metric">Файлы в индексе<strong>1 576</strong></div>
+    </div>
+    <h2>Предупреждения по правилам</h2>
+    <p class="muted">Выберите правило, чтобы открыть список. Распределение условное.</p>
+    <div id="bars"></div>
+   </div>
+   <div id="list" hidden>
+    <div class="tools"><strong id="filter"></strong><button class="outline" id="reset">Сбросить фильтр</button></div>
+    <div id="rows"></div>
+   </div>
+  </section>
+  <section id="code" hidden>
+   <h1>Код</h1>
+   <div class="tools"><button class="outline" id="back">← К списку</button><code id="path"></code></div>
+   <p><span class="tag" id="rule"></span> <span id="issue"></span></p>
+   <pre tabindex="0" id="snippet"></pre>
+   <p class="muted">Условный фрагмент для проверки навигации.</p>
+  </section>
+  <section id="session" hidden>
+   <h1>Аудит клиента</h1>
+   <h2>Terra 6.1</h2>
+   <pre>Проверки завершены.
+Ошибки          0
+Предупреждения  148</pre>
+   <button class="outline" id="jump">Открыть диагностику</button>
+   <h2><label for="draft">Сообщение агенту</label></h2>
+   <textarea id="draft" placeholder="Введите текст и переключите дизайн…"></textarea>
+   <small>Черновик для проверки переключения. Отправка отключена.</small>
+  </section>
+ </main>
+</div>
+<dialog aria-labelledby="title">
+ <div class="line"><h1 id="title">Внешний вид</h1><span class="spacer"></span><button id="close">Закрыть</button></div>
+ <p>Выбор применяется сразу ко всем проектам в этом браузере.</p>
+ <div role="group" aria-label="Поверхности" class="group"><button data-choice="full">Стекло</button><button data-choice="reduced">Матовый</button></div>
+ <p class="muted">Стекло пропускает цвет фона. Матовые панели полностью непрозрачны.</p>
+ <label>Цветовая схема<select id="scheme"><option value="light">Светлая</option><option value="dark">Тёмная</option><option value="system">Как в системе</option></select></label>
+ <label>Плотность<select id="density"><option value="normal">Обычная</option><option value="compact">Компактная</option></select></label>
+ <p><button class="outline" id="undo">Вернуть исходный вид</button></p>
+</dialog>
+<div id="notice" role="status"></div>
+<script>
+const $=id=>document.getElementById(id)
+const all=s=>document.querySelectorAll(s)
+const root=document.documentElement
+const key='aconsole.demo.terra.v1'
+const light=matchMedia('(prefers-color-scheme: light)')
+const reduce=matchMedia('(prefers-reduced-transparency: reduce)')
+const forced=matchMedia('(forced-colors: active)')
+const blurOK=CSS.supports('backdrop-filter','blur(1px)')||CSS.supports('-webkit-backdrop-filter','blur(1px)')
+function read(){
+ let raw
+ try{raw=JSON.parse(localStorage.getItem(key))}catch{}
+ return {glass:raw?.glass==='full'?'full':'reduced',mode:['dark','system'].includes(raw?.mode)?raw.mode:'light',density:raw?.density==='compact'?'compact':'normal'}
+}
+let prefs=read(), initial
+function apply(){
+ const safe=reduce.matches||forced.matches||!blurOK
+ root.dataset.glass=safe?'reduced':prefs.glass
+ root.dataset.mode=prefs.mode==='system'?(light.matches?'light':'dark'):prefs.mode
+ root.style.setProperty('--row',prefs.density==='compact'?'32px':'40px')
+ for(const b of all('[data-choice]'))b.setAttribute('aria-pressed',b.dataset.choice===prefs.glass)
+ $('mode').value=$('scheme').value=prefs.mode
+ $('density').value=prefs.density
+ $('notice').textContent=safe&&prefs.glass==='full'?'Стекло временно отключено настройками системы или браузера.':''
+}
+function save(patch){
+ prefs={...prefs,...patch}
+ apply()
+ try{localStorage.setItem(key,JSON.stringify(prefs))}catch{$('notice').textContent='Настройки действуют до закрытия окна.'}
+}
+for(const query of [light,reduce,forced])query.onchange=apply
+window.onstorage=e=>{if(e.key===key){prefs=read();initial=null;apply();$('undo').disabled=true}}
+for(const b of all('[data-choice]'))b.onclick=()=>save({glass:b.dataset.choice})
+for(const id of ['mode','scheme'])$(id).onchange=e=>save({mode:e.target.value})
+$('density').onchange=e=>save({density:e.target.value})
+$('settings').onclick=()=>{initial={...prefs};$('undo').disabled=false;document.querySelector('dialog').showModal()}
+$('undo').onclick=()=>{if(initial)save(initial)}
+$('close').onclick=()=>document.querySelector('dialog').close()
+const data=[
+ ['F401',62,'Неиспользуемый импорт','config.py','import pathlib'],
+ ['E501',41,'Слишком длинная строка','report.py','title = "Длинное название проекта для отчёта"'],
+ ['F841',27,'Неиспользуемая переменная','loader.py','index = 0'],
+ ['B006',12,'Изменяемое значение по умолчанию','cache.py','def load(items=[]):'],
+ ['E712',6,'Сравнение с True','checks.py','if ready == True:']
+]
+let filter='',selected=0,position=0
+function show(page){
+ for(const id of ['problems','code','session'])$(id).hidden=id!==page
+ for(const b of all('[data-page]'))b.setAttribute('aria-pressed',b.dataset.page===page)
+}
+function tab(name){
+ show('problems')
+ for(const b of all('[data-tab]'))b.setAttribute('aria-pressed',b.dataset.tab===name)
+ $('overview').hidden=name!=='overview'
+ $('list').hidden=name!=='list'
+ $('reset').hidden=!filter
+ $('filter').textContent=filter?'Правило · '+filter:'Все правила'
+ $('num').textContent=filter?data.find(r=>r[0]===filter)[1]:148
+ for(const b of $('rows').children)b.hidden=!!filter&&b.dataset.rule!==filter
+}
+function openCode(index){
+ selected=index
+ position=scrollY
+ const [rule,count,title,file,line]=data[index%data.length]
+ const number=12+index
+ $('path').textContent='src/'+file+':'+number
+ $('issue').textContent=title
+ $('rule').textContent=rule
+ $('snippet').innerHTML=(number-1)+'   # '+file+'<mark>'+number+'   '+line+'</mark>'+(number+1)+'   # …'
+ show('code')
+ $('back').focus()
+}
+for(const [rule,count] of data){
+ const b=document.createElement('button')
+ b.className='rule'
+ b.innerHTML='<code>'+rule+'</code><span class="track"><i style="width:'+count/62*100+'%"></i></span><strong>'+count+'</strong>'
+ b.onclick=()=>{filter=rule;tab('list');$('reset').focus()}
+ $('bars').append(b)
+}
+let n=0
+for(const [rule,count,title,file] of data){
+ for(let i=0;i<count;i++){
+  const index=n++
+  const b=document.createElement('button')
+  b.dataset.rule=rule
+  b.className='row'
+  b.innerHTML='<span><span class="tag">△ Внимание</span></span><span>'+title+'<small>src/'+file+':'+(12+index)+'</small></span><code>'+rule+'　→</code>'
+  b.onclick=()=>openCode(index)
+  $('rows').append(b)
+ }
+}
+function back(){
+ tab('list')
+ $('rows').children[selected].focus({preventScroll:true})
+ scrollTo(0,position)
+}
+$('back').onclick=back
+$('reset').onclick=()=>{filter='';tab('list');document.querySelector('[data-tab=list]').focus()}
+$('jump').onclick=()=>tab('overview')
+for(const b of all('[data-page]'))b.onclick=()=>{
+ if(b.dataset.page==='code')openCode(selected)
+ else if(b.dataset.page==='problems'&&!$('code').hidden)back()
+ else show(b.dataset.page)
+}
+for(const b of all('[data-tab]'))b.onclick=()=>tab(b.dataset.tab)
+document.addEventListener('keydown',e=>{
+ if(e.key==='Escape'&&!$('code').hidden&&!document.querySelector('dialog').open)back()
+})
+apply()
+tab('overview')
+</script>
+</html>

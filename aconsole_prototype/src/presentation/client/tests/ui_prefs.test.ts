@@ -72,6 +72,8 @@ describe("skins", () => {
 
   it("offer every theme once and give the console its background and accent", () => {
     expect(new Set(UI_THEMES).size).toBe(SKINS.length);
+    expect(UI_THEMES).toHaveLength(9);
+    expect(parseUiPrefs({ theme: "ads" }).theme).toBe("ads");
     const graphite = terminalTheme("graphite", "dark");
     expect(graphite.background).toBe("#000000");
     expect(graphite.cursor).toBe("#ffa94d");

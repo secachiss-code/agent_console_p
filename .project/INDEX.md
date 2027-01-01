@@ -1,5 +1,8 @@
 # Индекс репозитория AConsole
 
+[Terra 6.1 · клиент 0.2.40](docs/20_DESIGN_TERRA/README.md) · [Реализация и приёмка](docs/20_DESIGN_TERRA/IMPLEMENTATION-REPORT.md)
+
+
 Единая карта. Что означает этот каталог — в [DESCRIPTION.md](DESCRIPTION.md). Устройство приложения — в [../aconsole_prototype/INDEX.md](../aconsole_prototype/INDEX.md). Как агенту работать с проектом — в [PROJECT.md](PROJECT.md): окружение, команды, правила и критерий готовности.
 
 ## Реализация 0.2.x

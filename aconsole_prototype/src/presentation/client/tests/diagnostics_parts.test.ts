@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 import { expect, test } from "vitest";
 import { DiagnosticsStore } from "../src/store/diagnostics_store";
 import { findings, plural, ruleTitle } from "../src/views/diagnostics/labels";
@@ -59,4 +60,12 @@ test("Russian numbers and rule titles", () => {
   expect(ruleTitle("S603")).toContain("subprocess");
   expect(ruleTitle("XYZ1", "Some message")).toBe("Some message");
   expect(ruleTitle("XYZ1")).toBe("XYZ1");
+});
+
+test("diagnostics starts in the list and restores an explicitly chosen chart", () => {
+  localStorage.removeItem("aconsole.diagnostics.mode");
+  expect(new DiagnosticsStore().mode).toBe("list");
+  localStorage.setItem("aconsole.diagnostics.mode", "chart");
+  expect(new DiagnosticsStore().mode).toBe("chart");
+  localStorage.removeItem("aconsole.diagnostics.mode");
 });

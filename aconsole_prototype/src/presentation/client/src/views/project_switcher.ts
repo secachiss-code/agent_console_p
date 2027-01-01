@@ -23,6 +23,7 @@ export class ProjectSwitcher {
   readonly element: HTMLElement;
   private readonly list: HTMLElement;
   private readonly error: HTMLElement;
+  private readonly notice: HTMLElement;
   private readonly input: HTMLInputElement;
   private readonly submit: HTMLButtonElement;
   private projects: readonly ProjectEntry[] = [];
@@ -66,6 +67,7 @@ export class ProjectSwitcher {
     this.input.setAttribute("aria-label", "Папка проекта");
     this.input.addEventListener("input", () => {
       this.error.textContent = "";
+      this.notice.textContent = "";
       this.filter();
     });
     this.submit = doc.createElement("button");
@@ -83,7 +85,19 @@ export class ProjectSwitcher {
     this.error = doc.createElement("p");
     this.error.className = "project-menu-error";
     this.error.setAttribute("role", "alert");
-    this.element.append(head, form, this.error, this.list);
+    this.notice = doc.createElement("p");
+    this.notice.className = "project-menu-notice";
+    this.notice.setAttribute("role", "status");
+    const appearance = doc.createElement("button");
+    appearance.type = "button";
+    appearance.className = "settings-link";
+    appearance.textContent = "Внешний вид…";
+    appearance.addEventListener("click", () => {
+      this.close();
+      this.anchor.focus();
+      this.anchor.dispatchEvent(new CustomEvent("aconsole:settings", { detail: "appearance", bubbles: true }));
+    });
+    this.element.append(head, form, this.error, this.notice, this.list, appearance);
     this.element.addEventListener("keydown", (event) => {
       if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
       const picks = Array.from(this.list.querySelectorAll<HTMLButtonElement>(".project-menu-pick:enabled"));
@@ -110,6 +124,7 @@ export class ProjectSwitcher {
     this.element.hidden = false;
     this.anchor.setAttribute("aria-expanded", "true");
     this.error.textContent = "";
+    this.notice.textContent = "";
     this.doc.addEventListener("mousedown", this.onDocument);
     this.doc.addEventListener("keydown", this.onKey);
     this.projects = [];
@@ -182,8 +197,11 @@ export class ProjectSwitcher {
     const name = this.doc.createElement("strong");
     name.textContent = label;
     const path = this.doc.createElement("span");
-    // The path is clipped from the left (rtl); the LRM keeps its slashes in place.
-    path.textContent = `\u200e${project.exists ? project.root : `${project.root} (папки нет)`}\u200e`;
+    const fullPath = project.root;
+    path.dir = "ltr";
+    path.textContent = fullPath.length > 48 ? `${fullPath.slice(0, 18)}…${fullPath.slice(-28)}` : fullPath;
+    if (!project.exists) path.append(" (папки нет)");
+    pick.setAttribute("aria-description", fullPath);
     pick.append(name, path);
     const state = this.state(project);
     if (state !== null) pick.append(state);
@@ -195,6 +213,23 @@ export class ProjectSwitcher {
       this.actions.select(project.project_id);
     });
     item.append(pick);
+    const copy = this.doc.createElement("button");
+    copy.type = "button";
+    copy.className = "project-copy";
+    copy.textContent = "⧉";
+    copy.title = "Копировать путь";
+    copy.setAttribute("aria-label", `Копировать путь проекта ${label}`);
+    copy.addEventListener("click", async () => {
+      try {
+        await this.doc.defaultView!.navigator.clipboard.writeText(fullPath);
+        this.error.textContent = "";
+        this.notice.textContent = "Путь скопирован";
+      } catch {
+        this.notice.textContent = "";
+        this.error.textContent = `Скопируйте путь вручную: ${fullPath}`;
+      }
+    });
+    item.append(copy);
     if (project.state === "warning") {
       item.append(this.action("project-keep", "Оставить открытым",
         `Оставить открытым ${label}`, () => this.actions.keepOpen(project)));
@@ -261,6 +296,7 @@ export class ProjectSwitcher {
   private run(action: () => Promise<void>): void {
     if (this.element.hasAttribute("aria-busy")) return;
     this.error.textContent = "";
+    this.notice.textContent = "";
     this.element.setAttribute("aria-busy", "true");
     void action().catch(async (cause: unknown) => {
       try {

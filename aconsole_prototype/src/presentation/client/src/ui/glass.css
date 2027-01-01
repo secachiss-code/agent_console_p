@@ -48,6 +48,11 @@
   --blur-3: 24px;
   --blur-4: 30px;
   --glass-sat: 150%;
+  --filter-1: blur(var(--blur-1)) saturate(var(--glass-sat));
+  --filter-2: blur(var(--blur-2)) saturate(var(--glass-sat));
+  --filter-3: blur(var(--blur-3)) saturate(var(--glass-sat));
+  --filter-4: blur(var(--blur-4)) saturate(var(--glass-sat));
+
   --glass-shine: inset 0 1px 0 rgb(255 255 255 / 7%), inset 0 0 0 1px rgb(255 255 255 / 2%);
   --glass-shine-hover: inset 0 1px 0 rgb(255 255 255 / 14%), inset 0 0 0 1px rgb(255 255 255 / 4%);
   --shadow-1: 0 6px 20px rgb(0 0 0 / 24%);
@@ -84,23 +89,6 @@
 
 @media (pointer: coarse) {
   :root { --hit: 44px; }
-}
-
-/* No backdrop-filter, a person who asked for less transparency, or «Стекло: уменьшенное». */
-@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  :root {
-    --opaque: 100%;
-  }
-}
-@media (prefers-reduced-transparency: reduce) {
-  :root {
-    --opaque: 100%;
-    --blur-1: 0px; --blur-2: 0px; --blur-3: 0px; --blur-4: 0px;
-  }
-}
-:root[data-glass="reduced"] {
-  --opaque: 100%;
-  --blur-1: 0px; --blur-2: 0px; --blur-3: 0px; --blur-4: 0px;
 }
 
 :root[data-motion="reduced"] *, :root[data-motion="reduced"] *::before, :root[data-motion="reduced"] *::after {
@@ -143,8 +131,8 @@ code, pre, kbd, samp, .xterm { font-family: var(--mono); }
 
 .glass-1 {
   background: var(--glass-1);
-  backdrop-filter: blur(var(--blur-1)) saturate(var(--glass-sat));
-  -webkit-backdrop-filter: blur(var(--blur-1)) saturate(var(--glass-sat));
+  backdrop-filter: var(--filter-1);
+  -webkit-backdrop-filter: var(--filter-1);
 }
 
 .glass-card {
@@ -152,8 +140,8 @@ code, pre, kbd, samp, .xterm { font-family: var(--mono); }
   border-radius: var(--r-card);
   background: var(--glass-2);
   box-shadow: var(--glass-shine), var(--shadow-1);
-  backdrop-filter: blur(var(--blur-2)) saturate(var(--glass-sat));
-  -webkit-backdrop-filter: blur(var(--blur-2)) saturate(var(--glass-sat));
+  backdrop-filter: var(--filter-2);
+  -webkit-backdrop-filter: var(--filter-2);
 }
 
 /* ---- controls everywhere ------------------------------------------------- */
@@ -318,8 +306,8 @@ dialog.glass-dialog, .settings-dialog, .session-dialog, .workbench-confirm {
   background: var(--glass-4);
   color: var(--c-text);
   box-shadow: var(--glass-shine), var(--shadow-3);
-  backdrop-filter: blur(var(--blur-4)) saturate(var(--glass-sat));
-  -webkit-backdrop-filter: blur(var(--blur-4)) saturate(var(--glass-sat));
+  backdrop-filter: var(--filter-4);
+  -webkit-backdrop-filter: var(--filter-4);
 }
 dialog[open]:is(.glass-dialog, .settings-dialog, .session-dialog, .workbench-confirm) {
   animation: dialog-in var(--t-settings) var(--ease);
@@ -347,8 +335,8 @@ dialog[open]:is(.glass-dialog, .settings-dialog, .session-dialog, .workbench-con
   border-radius: var(--r-card);
   background: var(--glass-3);
   box-shadow: var(--glass-shine), var(--shadow-2);
-  backdrop-filter: blur(var(--blur-3));
-  -webkit-backdrop-filter: blur(var(--blur-3));
+  backdrop-filter: var(--filter-3);
+  -webkit-backdrop-filter: var(--filter-3);
   font-size: 0.86rem;
   animation: note-in var(--t-menu) var(--ease);
 }
@@ -403,8 +391,8 @@ dialog[open]:is(.glass-dialog, .settings-dialog, .session-dialog, .workbench-con
 .client-sidebar {
   background: var(--sidebar-bg);
   border-right: 1px solid var(--c-glass-border);
-  backdrop-filter: blur(var(--blur-1)) saturate(var(--glass-sat));
-  -webkit-backdrop-filter: blur(var(--blur-1)) saturate(var(--glass-sat));
+  backdrop-filter: var(--filter-1);
+  -webkit-backdrop-filter: var(--filter-1);
 }
 .sidebar-head { background: transparent; }
 .sidebar-brand { display: inline-flex; align-items: center; gap: var(--s-2); }
@@ -432,8 +420,8 @@ dialog[open]:is(.glass-dialog, .settings-dialog, .session-dialog, .workbench-con
   border-radius: var(--r-big);
   background: var(--sidebar-bg);
   box-shadow: var(--glass-shine), var(--shadow-1);
-  backdrop-filter: blur(var(--blur-1)) saturate(var(--glass-sat));
-  -webkit-backdrop-filter: blur(var(--blur-1)) saturate(var(--glass-sat));
+  backdrop-filter: var(--filter-1);
+  -webkit-backdrop-filter: var(--filter-1);
 }
 .client[data-skin="cards"] .sidebar-head { border-radius: var(--r-big) var(--r-big) 0 0; }
 .client[data-skin="cards"] .shell-panels {
@@ -517,8 +505,8 @@ dialog[open]:is(.glass-dialog, .settings-dialog, .session-dialog, .workbench-con
   border-radius: var(--r-card);
   background: var(--glass-3);
   box-shadow: var(--glass-shine), var(--shadow-2);
-  backdrop-filter: blur(var(--blur-3)) saturate(var(--glass-sat));
-  -webkit-backdrop-filter: blur(var(--blur-3)) saturate(var(--glass-sat));
+  backdrop-filter: var(--filter-3);
+  -webkit-backdrop-filter: var(--filter-3);
   animation: menu-in var(--t-menu) var(--ease);
 }
 @keyframes menu-in { from { opacity: 0; transform: translateY(-4px) scale(0.98); } to { opacity: 1; transform: none; } }
@@ -674,8 +662,8 @@ dialog[open]:is(.glass-dialog, .settings-dialog, .session-dialog, .workbench-con
   border-radius: var(--r-big);
   background: var(--glass-2);
   box-shadow: var(--glass-shine), var(--shadow-2);
-  backdrop-filter: blur(var(--blur-2)) saturate(var(--glass-sat));
-  -webkit-backdrop-filter: blur(var(--blur-2)) saturate(var(--glass-sat));
+  backdrop-filter: var(--filter-2);
+  -webkit-backdrop-filter: var(--filter-2);
 }
 .workbench-recent > button {
   min-height: var(--hit);
@@ -768,8 +756,8 @@ dialog[open]:is(.glass-dialog, .settings-dialog, .session-dialog, .workbench-con
   border-radius: var(--r-big);
   background: var(--glass-3);
   box-shadow: var(--glass-shine), var(--shadow-2), 0 0 0 4px color-mix(in srgb, var(--c-warn) 6%, transparent);
-  backdrop-filter: blur(var(--blur-3)) saturate(var(--glass-sat));
-  -webkit-backdrop-filter: blur(var(--blur-3)) saturate(var(--glass-sat));
+  backdrop-filter: var(--filter-3);
+  -webkit-backdrop-filter: var(--filter-3);
   animation: card-open var(--t-expand) var(--ease);
 }
 .approval-panel-summary { border-radius: var(--r-ctl); background: var(--solid); font-family: var(--mono); }

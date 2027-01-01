@@ -155,14 +155,15 @@ test("day, model, events, sorting, refresh and reset", async ({ page }) => {
 });
 
 test("appearance previews follow the mode and the chosen skin survives reload", async ({ page }) => {
+  test.setTimeout(90_000);
   await page.goto(url);
   await expect(page.getByText("Готово", { exact: true })).toBeVisible();
   await createSession(page, "Palette");
   await page.getByRole("button", { name: "Настройки", exact: true }).click();
-  const picker = page.getByRole("radiogroup", { name: "Скин" });
+  const picker = page.getByRole("radiogroup", { name: "Цветовая схема" });
   const options = picker.getByRole("radio");
-  await expect(options).toHaveCount(8);
-  for (const mode of ["Светлая", "Тёмная"]) {
+  await expect(options).toHaveCount(9);
+  for (const mode of ["Светлый", "Тёмный"]) {
     await page.getByRole("radio", { name: mode, exact: true }).click();
     for (const option of await options.all()) {
       await option.click();
@@ -178,7 +179,7 @@ test("appearance previews follow the mode and the chosen skin survives reload", 
   await expect(page.locator("html")).toHaveAttribute("data-mode", "light");
   await page.emulateMedia({ colorScheme: "dark" });
   await expect(page.locator("html")).toHaveAttribute("data-mode", "dark");
-  await page.getByRole("radio", { name: "Уменьшенное", exact: true }).click();
+  await page.getByRole("radio", { name: "Матовый", exact: false }).click();
   await expect(page.locator(".settings-dialog")).toHaveCSS("backdrop-filter", /blur\(0px\)|none/);
 
   await page.setViewportSize({ width: 320, height: 760 });
@@ -187,6 +188,135 @@ test("appearance previews follow the mode and the chosen skin survives reload", 
   await options.last().press("Home");
   await options.first().press("ArrowRight");
   await expect(options.nth(1)).toHaveAttribute("aria-checked", "true");
+  await picker.getByRole("radio", { name: "Синий", exact: false }).click();
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "glass");
+});
+
+test("ADS materials preserve the workspace and render opaque matte surfaces", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 1366, height: 850 });
+  await page.goto(url);
+  await expect(page.getByText("Готово", { exact: true })).toBeVisible();
+  await createSession(page, "Terra");
+  await page.getByRole("button", { name: "Настройки", exact: true }).click();
+  const dialog = page.locator(".settings-dialog");
+  await dialog.getByRole("radio", { name: "ADS", exact: false }).click();
+  for (const [mode, modeLabel] of [["light", "Светлый"], ["dark", "Тёмный"]] as const) {
+    await dialog.getByRole("radio", { name: modeLabel, exact: true }).click();
+    for (const [material, materialLabel] of [["full", "Стекло"], ["reduced", "Матовый"]] as const) {
+      await dialog.getByRole("radio", { name: materialLabel, exact: false }).click();
+      await expect(page.locator("html")).toHaveAttribute("data-glass", material);
+      if (material === "reduced") {
+        await expect(dialog).toHaveCSS("backdrop-filter", "none");
+        await expect(page.locator("body")).toHaveCSS("background-image", "none");
+      }
+      await page.screenshot({ path: `test-results/terra-${mode}-${material}.png`, animations: "disabled" });
+      const hideDialog = await page.addStyleTag({ content: ".settings-dialog { visibility: hidden } .settings-dialog::backdrop { display: none }" });
+      await page.screenshot({ path: `test-results/terra-workspace-${mode}-${material}.png`, animations: "disabled" });
+      await hideDialog.evaluate((element) => element.remove());
+    }
+  }
+  const prefs = async () => page.evaluate(() => localStorage.getItem("aconsole.ui"));
+  await dialog.locator('[data-pref="glass"] [data-value="full"]').click();
+  const before = await prefs();
+  const session = await page.context().newCDPSession(page);
+  const system = async (value: string) => session.send("Emulation.setEmulatedMedia", {
+    features: [{ name: "prefers-reduced-transparency", value }],
+  });
+  await system("reduce");
+  await expect(dialog).toHaveCSS("backdrop-filter", "none");
+  await expect(dialog.locator("[data-transparency-reason]")).toContainText("систем");
+  expect(await prefs()).toBe(before);
+  await system("no-preference");
+  await expect(dialog).toHaveCSS("backdrop-filter", /blur/);
+  await page.emulateMedia({ forcedColors: "active" });
+  await expect(dialog).toHaveCSS("backdrop-filter", "none");
+  await expect(dialog.locator("[data-transparency-reason]")).toContainText("систем");
+  expect(await prefs()).toBe(before);
+  await page.emulateMedia({ forcedColors: "none" });
+  await expect(dialog).toHaveCSS("backdrop-filter", /blur/);
+  const chosen = dialog.locator('[data-pref="glass"] [aria-checked=true]');
+  await chosen.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(chosen).toHaveAttribute("data-value", "reduced");
+  const sizes = [390, 320, 683];
+  for (const width of sizes) {
+    await page.setViewportSize({ width, height: width === 683 ? 425 : 844 });
+    await expect.poll(() => dialog.evaluate((d) => d.scrollWidth - d.clientWidth)).toBeLessThanOrEqual(1);
+    if (width === 390) await page.screenshot({ path: "test-results/terra-settings-narrow.png" });
+  }
+  await dialog.getByRole("button", { name: "Вернуть исходный вид" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "graphite");
+  await expect(page.locator("html")).toHaveAttribute("data-glass", "full");
+  await dialog.getByRole("button", { name: "Закрыть", exact: true }).click();
+  await expect(page.locator(".client-session-button", { hasText: "Terra" })).toBeVisible();
+});
+
+test("Terra palette, system fallback, migration and workspace surfaces", async ({ page }) => {
+  test.setTimeout(120_000);
+  const key = "aconsole.ui";
+  await page.goto(url);
+  await expect(page.locator(".project-open").first()).toBeVisible();
+  const root = page.locator("html");
+  const context = await page.context().newCDPSession(page);
+  for (const [raw, expected] of [
+    ["{", "graphite"], ['{"theme":"removed"}', "graphite"], ['{"theme":"glass","glass":"reduced"}', "glass"],
+  ]) {
+    await page.evaluate(([key, raw]) => localStorage.setItem(key!, raw!), [key, raw]);
+    await page.reload();
+    await expect(root).toHaveAttribute("data-theme", expected!);
+  }
+  await expect(root).toHaveAttribute("data-material", "reduced");
+  await page.evaluate(() => {
+    localStorage.removeItem("aconsole.ui");
+    localStorage.setItem("aconsole.skin", "panels");
+  });
+  await page.reload();
+  await expect(root).toHaveAttribute("data-layout", "panels");
+  await createSession(page, "Matrix");
+  await page.locator(".project-open").first().click();
+  await page.locator(".project-menu:visible .settings-link").first().click();
+  const dialog = page.locator(".settings-dialog[open]");
+  await expect(dialog).toBeVisible();
+  const themes = dialog.locator(".skin-swatch");
+  await expect(themes).toHaveCount(9);
+  const values = await themes.evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-value")));
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  for (const mode of ["light", "dark"]) {
+    await dialog.locator(`[data-pref=mode] [data-value=${mode}]`).click();
+    for (const glass of ["full", "reduced"]) {
+      await dialog.locator(`[data-pref=glass] [data-value=${glass}]`).click();
+      for (const theme of values) {
+        await dialog.locator(`.skin-swatch[data-value=${theme}]`).click();
+        await expect(root).toHaveAttribute("data-theme", theme!);
+        const result = await page.evaluate(() => {
+          const preview = document.querySelector(".skin-swatch[aria-checked=true] .skin-preview")!;
+          const sidebar = document.querySelector(".client-sidebar")!;
+          const card = document.querySelector(".settings-dialog[open]")!;
+          return {
+            thumb: getComputedStyle(preview).backgroundColor,
+            surface: getComputedStyle(document.querySelector(".shell-panels")!).backgroundColor,
+            bg: getComputedStyle(sidebar).backgroundColor,
+            filter: getComputedStyle(card).backdropFilter,
+            image: getComputedStyle(document.body).backgroundImage,
+          };
+        });
+        expect(result.thumb).toBe(result.surface);
+        if (glass === "reduced") {
+          expect(result.filter).toBe("none");
+          expect(result.image).toBe("none");
+          expect(result.bg).not.toContain("rgba");
+        } else expect(result.filter).toContain("blur");
+      }
+    }
+  }
+  await dialog.locator('[data-pref=glass] [data-value=full]').click();
+  await context.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-transparency", value: "reduce" }] });
+  await expect(root).toHaveAttribute("data-material", "reduced");
+  await expect(root).toHaveAttribute("data-glass", "full");
+  await context.send("Emulation.setEmulatedMedia", { features: [] });
+  await expect(root).toHaveAttribute("data-material", "full");
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".project-open").first()).toBeFocused();
 });

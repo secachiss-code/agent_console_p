@@ -118,6 +118,7 @@ export class AgentDialogView {
   private readonly progressTime: HTMLElement;
   private readonly lastOutput: HTMLElement;
   private readonly requests: HTMLElement;
+  private readonly requestVersions = new WeakMap<HTMLElement, string>();
   private readonly fault: HTMLElement;
   private readonly input: HTMLTextAreaElement;
   private readonly model: HTMLSelectElement;
@@ -548,8 +549,12 @@ export class AgentDialogView {
       if (child instanceof HTMLElement && !live.has(child.dataset.request ?? "")) child.remove();
     }
     for (const [id, request] of Object.entries(pending)) {
-      if (this.requests.querySelector(`[data-request="${CSS.escape(id)}"]`)) continue;
+      const existing = this.requests.querySelector<HTMLElement>(`[data-request="${CSS.escape(id)}"]`);
+      const signature = JSON.stringify(request);
+      if (existing && this.requestVersions.get(existing) === signature) continue;
+      const focused = existing?.contains(this.element.ownerDocument.activeElement);
       const box = this.el("section", "agent-dialog-request");
+      this.requestVersions.set(box, signature);
       box.dataset.request = id;
       box.append(this.el("strong", "", REQUEST_TITLES.get(request.title) ?? request.title));
       const gist = requestGist(request.payload);
@@ -558,8 +563,9 @@ export class AgentDialogView {
       raw.append(this.el("summary", "", "Подробности"), this.el("pre", "", JSON.stringify(request.payload, null, 2)));
       box.append(raw);
       if (request.approval) {
-        box.append(this.button("Разрешить", () => { this.send({ type: "answer", id, value: "allow" }); }),
-          this.button("Отклонить", () => { this.send({ type: "answer", id, value: "deny" }); }));
+        const deny = this.button("Отклонить", () => { this.send({ type: "answer", id, value: "deny" }); });
+        deny.classList.add("agent-request-deny");
+        box.append(deny, this.button("Разрешить", () => { this.send({ type: "answer", id, value: "allow" }); }));
       } else if (!this.questions(box, id, request)) {
         const input = this.el("textarea");
         input.placeholder = "Ответ (JSON для структурированного запроса)";
@@ -569,7 +575,12 @@ export class AgentDialogView {
           this.send({ type: "answer", id, value });
         }));
       }
-      this.requests.append(box);
+      if (existing) existing.replaceWith(box);
+      else this.requests.append(box);
+      if (focused) {
+        const safe = box.querySelector<HTMLElement>(".agent-request-deny") ?? box.querySelector<HTMLElement>("textarea, input, summary");
+        safe?.focus();
+      }
     }
     this.updateControls();
   }

@@ -4,7 +4,8 @@ import type { ConceptState } from "../contracts/concept";
 import { segmented } from "../ui/glass";
 import { iconButton } from "../ui/icons";
 import { LEVEL_NAMES } from "./approval_panel";
-import { appearanceView } from "./appearance_settings";
+import { appearanceView, syncAppearance } from "./appearance_settings";
+import { setUiPrefs, transparencyReason, uiPrefs, watchUiPrefs, type UiPrefs } from "../store/ui_prefs";
 import { CacheSettingsView } from "./cache_settings_view";
 import { ExtensionsView } from "./extensions_view";
 import { fixParallelSetting } from "./fix_parallel_setting";
@@ -118,6 +119,10 @@ export class SettingsMenu {
   private extensions: ExtensionsView | null = null;
   private target: string | null = null;
   private back: (() => void) | null = null;
+  private appearanceSnapshot: UiPrefs | null = null;
+  private appearanceStale = false;
+  private readonly appearanceChanged = new Set<keyof UiPrefs>();
+  private unwatchAppearance: (() => void) | null = null;
 
   constructor(head: HTMLElement | null, root: HTMLElement, private readonly client: WsClient,
     private readonly project = "", private readonly session: () => string | undefined = () => undefined,
@@ -133,6 +138,9 @@ export class SettingsMenu {
     this.dialog.setAttribute("aria-label", "Настройки");
     this.dialog.addEventListener("close", () => {
       this.extensions?.dispose();
+      this.unwatchAppearance?.();
+      this.unwatchAppearance = null;
+      this.appearanceSnapshot = null;
       const back = this.back;
       this.back = null;
       back?.();
@@ -172,6 +180,8 @@ export class SettingsMenu {
   }
 
   dispose(): void {
+    this.unwatchAppearance?.();
+    this.unwatchAppearance = null;
     this.dialog.remove();
   }
 
@@ -198,11 +208,39 @@ export class SettingsMenu {
     this.picker.hidden = this.projects.length < 2;
     this.target = target?.extension ?? null;
     this.back = target?.back ?? null;
-    if (!this.dialog.open) this.dialog.showModal();
+    if (!this.dialog.open) {
+      this.appearanceSnapshot = { ...uiPrefs() };
+      this.appearanceStale = false;
+      this.appearanceChanged.clear();
+      this.dialog.showModal();
+      this.unwatchAppearance = watchUiPrefs((prefs, reason) => {
+        if (reason === "external") this.appearanceStale = true;
+        if (this.section === "appearance") {
+          syncAppearance(this.body, prefs);
+          const reset = this.body.querySelector<HTMLButtonElement>("[data-action=restore-appearance]");
+          if (reset) reset.disabled = this.appearanceStale;
+        }
+        if (reason === "external") this.say("Оформление изменено в другом окне");
+        if (reason === "storage-error") this.say("Настройки действуют до закрытия окна");
+        this.showTransparencyReason();
+      });
+    }
     await this.load();
   }
 
+  private showTransparencyReason(): void {
+    const reason = this.body.querySelector<HTMLElement>("[data-transparency-reason]");
+    if (!reason) return;
+    const text = uiPrefs().glass === "full" ? transparencyReason(this.doc.defaultView) : "";
+    if (reason.textContent !== text) reason.textContent = text;
+  }
+
   private async load(): Promise<void> {
+    if (this.section === "appearance") {
+      this.say("");
+      this.render();
+      return;
+    }
     try {
       const raw = await this.client.request("approval.config", {});
       if (!isConfig(raw)) throw new Error("Invalid settings response");
@@ -229,7 +267,21 @@ export class SettingsMenu {
     this.body.dataset.section = this.section;
     this.body.dataset.scope = SCOPES[this.section] ?? "";
     if (this.section === "appearance") {
-      this.body.replaceChildren(...appearanceView(this.doc));
+      this.body.replaceChildren(...appearanceView(this.doc, () => {
+        const snapshot = this.appearanceSnapshot;
+        if (snapshot === null || this.appearanceStale) return;
+        const current = uiPrefs();
+        const change: Partial<UiPrefs> = {};
+        for (const key of ["glass", "theme", "mode", "density", "layout", "motion"] as const) {
+          if (this.appearanceChanged.has(key) && current[key] !== snapshot[key]) Object.assign(change, { [key]: snapshot[key] });
+        }
+        if (Object.keys(change).length > 0) setUiPrefs(change);
+        this.appearanceChanged.clear();
+      }, (key) => { this.appearanceChanged.add(key); }));
+      syncAppearance(this.body, uiPrefs());
+      const reset = this.body.querySelector<HTMLButtonElement>("[data-action=restore-appearance]");
+      if (reset) reset.disabled = this.appearanceStale;
+      this.showTransparencyReason();
       return;
     }
     if (this.section === "agents") {

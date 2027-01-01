@@ -19,6 +19,7 @@ export class ApprovalPanel {
   private readonly element: HTMLElement;
   private readonly timer: ReturnType<typeof setInterval>;
   private readonly unsubscribe: () => void;
+  private returnTo: HTMLElement | null = null;
   private current: string | null = null;
   /** What the panel was built from; a rebuild would drop what the person typed. */
   private built = "";
@@ -37,6 +38,7 @@ export class ApprovalPanel {
     this.element = this.el("section", "approval-panel");
     this.element.setAttribute("aria-label", "Запрос разрешения агента");
     this.element.tabIndex = -1;
+    this.element.setAttribute("aria-live", "polite");
     this.element.hidden = true;
     host.append(this.element);
     this.unsubscribe = queue.subscribe(() => { this.render(); });
@@ -56,7 +58,14 @@ export class ApprovalPanel {
     if (request === undefined) return;
     this.current = request.id;
     this.render();
-    this.element.focus();
+    if (!this.element.contains(this.doc.activeElement) && this.doc.activeElement instanceof HTMLElement) {
+      this.returnTo = this.doc.activeElement;
+    }
+    this.focusSafe();
+  }
+
+  private focusSafe(): void {
+    (this.element.querySelector<HTMLElement>(".approval-deny:enabled") ?? this.element).focus({ preventScroll: true });
   }
 
   private render(): void {
@@ -68,7 +77,8 @@ export class ApprovalPanel {
       this.element.replaceChildren();
       this.current = null;
       this.built = "";
-      if (focused) (this.doc.activeElement as HTMLElement | null)?.blur();
+      if (focused && this.returnTo?.isConnected) this.returnTo.focus({ preventScroll: true });
+      this.returnTo = null;
       return;
     }
     this.current = request.id;
@@ -80,7 +90,7 @@ export class ApprovalPanel {
       this.built = signature;
       this.build(request, requests.length > 1);
       if (note) this.fail(note);
-      if (focused) this.element.focus();
+      if (focused) this.focusSafe();
     }
     this.element.hidden = false;
     if (this.position !== null) {
@@ -104,6 +114,9 @@ export class ApprovalPanel {
     level.title = "Критичность действия";
     this.clock = this.el("span", "approval-panel-timer");
     this.clock.title = "Осталось времени на ответ";
+    // The panel is a live region; a countdown in it would be read out every second.
+    this.clock.setAttribute("role", "timer");
+    this.clock.setAttribute("aria-live", "off");
     head.append(who, agent, level, this.clock);
     this.position = null;
     if (several) head.append(this.walker());
@@ -146,7 +159,11 @@ export class ApprovalPanel {
     }
     const foot = this.el("div", "approval-panel-foot");
     foot.append(remember, actions);
-    this.element.replaceChildren(head, summary, reason, this.alert, foot);
+    const detail = this.el("details", "approval-panel-details");
+    const data = this.text("pre", JSON.stringify(request, null, 2), "approval-panel-summary");
+    data.tabIndex = 0;
+    detail.append(this.text("summary", "Запрос целиком"), data);
+    this.element.replaceChildren(head, summary, reason, detail, this.alert, foot);
   }
 
   private walker(): HTMLElement {

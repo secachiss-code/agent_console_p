@@ -88,8 +88,9 @@ test("catalog, installation, changed file, beacon, finding", async ({ page }) =>
   // Without analyzers nothing claims that the project is clean.
   await page.locator('.shell-tab[data-panel="index"]').click();
   const tab = page.locator('[data-tab="diagnostics"]');
-  await expect(tab).toContainText("Нет включённых проверок");
+  await expect(tab).toHaveAttribute("title", /Нет включённых проверок/);
   await tab.click();
+  await expect(page.getByRole("button", { name: "Открыть расширения" })).toBeVisible();
   await page.getByRole("button", { name: "Открыть расширения" }).click();
 
   await expect(card(page, "marks")).toContainText("Tests · 1.0.0");
@@ -102,11 +103,34 @@ test("catalog, installation, changed file, beacon, finding", async ({ page }) =>
   await page.getByRole("button", { name: "Закрыть настройки" }).click();
   await expect(page.locator(".diag-item")).toHaveCount(1, { timeout: 15_000 });
   await expect(page.locator(".diag-list")).toContainText("app.py:1");
+  const first = page.locator(".diag-item-open").first();
+  await first.press("Enter");
+  const inspector = page.locator(".diag-inspector:visible");
+  await expect(inspector).toContainText("app.py");
+  await page.getByRole("button", { name: "Настройки", exact: true }).click();
+  await page.locator(".settings-dialog .settings-nav-item[data-section=appearance]").click();
+  await page.locator(".settings-dialog [data-pref=theme] [data-value=ads]").click();
+  await page.locator(".settings-dialog [data-pref=glass] [data-value=reduced]").click();
+  await page.keyboard.press("Escape");
+  await inspector.getByRole("button", { name: "Открыть код" }).click();
+  const back = page.getByRole("button", { name: "‹ К замечанию" });
+  await expect(back).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(inspector.locator("h3")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(first).toBeFocused();
+  await page.getByRole("radio", { name: "Диаграмма" }).click();
+  await expect(page.locator(".diag-chart-pick").first()).toBeVisible();
+  await page.locator(".diag-chart-pick").first().press("Enter");
+  await expect(page.getByRole("radio", { name: "Список", exact: true })).toBeChecked();
+  await expect(page.locator(".diag-chips")).toBeVisible();
+  await page.locator(".diag-chip-clear").click();
+  await expect(first).toBeVisible();
   await page.getByRole("radio", { name: "Анализаторы" }).click();
   await page.locator(".diag-extra > summary").click();
   await page.getByRole("button", { name: "Сбросить точку сравнения" }).click();
-  await expect(page.locator(".diag-mark")).toHaveCount(0);
   await page.getByRole("radio", { name: "Проблемы" }).click();
+  await expect(page.locator(".diag-mark")).toHaveCount(0);
   await page.locator('.shell-tab[data-panel="terminal"]').click();
   await expect(beacon(page, "problems")).toBeHidden();
 
@@ -130,14 +154,16 @@ test("catalog, installation, changed file, beacon, finding", async ({ page }) =>
   await expect(beacon(page, "problems")).toBeVisible();
   await beacon(page, "problems").focus();
   await page.keyboard.press("Enter");
+  // The chart chosen above is the remembered view.
+  await page.getByRole("radio", { name: "Список", exact: true }).click();
   await expect(page.locator(".diag-item")).toHaveCount(1);
   await expect(page.locator(".diag-list")).toContainText("new.py:1");
-  await expect(tab).toContainText("Диагностика · 2");
+  await expect(tab).toHaveAttribute("title", /^Диагностика: 2\./);
   await page.screenshot({ path: "test-results/diagnostics.png" });
 
   writeFileSync(join(root, "new.py"), "y = 1\n");
   await expect(page.locator(".diag-item")).toHaveCount(0, { timeout: 15_000 });
-  await expect(tab).toContainText("Диагностика · 1");
+  await expect(tab).toHaveAttribute("title", /^Диагностика: 1\./);
 });
 
 test("the terminal fills the workspace; the agent is run from the session row and its menu", async ({ page }) => {
@@ -187,7 +213,7 @@ test("a broken analyzer has its own beacon and a retry", async ({ page }) => {
   await beacon(page, "failures").click();
   const list = page.locator(".diag-analyzers");
   await expect(list).toContainText("no licence");
-  await expect(page.locator('[data-tab="diagnostics"]')).toContainText("Часть файлов не проверена");
+  await expect(page.locator('[data-tab="diagnostics"]')).toHaveAttribute("title", /Часть файлов не проверена/);
   await list.getByRole("button", { name: /Повторить/ }).first().click();
   await expect(list).toContainText("no licence");
 });
@@ -197,10 +223,15 @@ test("a check opens the card of its extension; closing returns to the check", as
   await openPage(page);
   await page.locator(".client-session-button", { hasText: "Second" }).click();
   await beacon(page, "failures").click();
-  const diagnostics = page.locator(".diagnostics");
-  await diagnostics.getByLabel("Показать").selectOption("all");
+  const diagnostics = page.locator(".diagnostics:visible");
+  const problems = page.getByRole("radio", { name: "Проблемы", exact: true });
+  const analyzers = page.getByRole("radio", { name: "Анализаторы", exact: true });
+  await problems.click();
+  await diagnostics.getByRole("radio", { name: "Все", exact: true }).click();
+  await diagnostics.locator(".diag-filters summary").click();
   await diagnostics.getByLabel("Важность").selectOption("error");
   await diagnostics.getByLabel("Файл или папка").fill("src");
+  await analyzers.click();
   const source = diagnostics.getByRole("button", { name: "Расширение broken в настройках" });
   await source.click();
   const dialog = page.getByRole("dialog", { name: "Настройки" });
@@ -212,10 +243,11 @@ test("a check opens the card of its extension; closing returns to the check", as
   await expect(dialog).toBeHidden();
   await expect(source).toBeFocused();
   // The view kept what the person had chosen; a retry is still at hand.
-  await expect(diagnostics.getByLabel("Показать")).toHaveValue("all");
+  await expect(diagnostics.getByRole("button", { name: /Повторить: Scan/ }).first()).toBeVisible();
+  await problems.click();
+  await expect(diagnostics.getByRole("radio", { name: "Все", exact: true })).toBeChecked();
   await expect(diagnostics.getByLabel("Важность")).toHaveValue("error");
   await expect(diagnostics.getByLabel("Файл или папка")).toHaveValue("src");
-  await expect(diagnostics.getByRole("button", { name: /Повторить: broken/ }).first()).toBeVisible();
   await diagnostics.getByLabel("Файл или папка").fill("");
   await diagnostics.getByLabel("Важность").selectOption("");
 });

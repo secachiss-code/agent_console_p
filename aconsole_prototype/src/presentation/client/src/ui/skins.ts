@@ -35,7 +35,18 @@ export const SKINS = [
     },
   },
   {
-    id: "glass", label: "Синее стекло",
+    id: "ads", label: "ADS",
+    dark: {
+      base: "#18191A", surface: "#1F1F21", raised: "#242528", sidebar: "#1F1F21", background: "#1F1F21",
+      text: "#CECFD2", muted: "#A9ABAF", accent: "#669DF1", secondary: "#8FB8F6",
+    },
+    light: {
+      base: "#F8F8F8", surface: "#FFFFFF", raised: "#FFFFFF", sidebar: "#FFFFFF", background: "#FFFFFF",
+      text: "#292A2E", muted: "#505258", accent: "#1868DB", secondary: "#1558BC",
+    },
+  },
+  {
+    id: "glass", label: "Синий",
     dark: {
       base: "#091322", surface: "#132236", raised: "#1d3048", sidebar: "#102039", background: "#0d131c",
       text: "#eff7ff", muted: "#afc3db", accent: "#7cb9ff", secondary: "#73d9f7",

@@ -3,7 +3,7 @@ import { segmented } from "../ui/glass";
 import { applySkin, SKINS } from "../ui/skins";
 
 /** Appearance applies to every project in this browser. */
-export function appearanceView(doc: Document): HTMLElement[] {
+export function appearanceView(doc: Document, restore?: () => void, changed?: (key: keyof UiPrefs) => void): HTMLElement[] {
   const prefs = uiPrefs();
   const field = <K extends keyof UiPrefs>(
     key: K, title: string, choices: readonly (readonly [UiPrefs[K], string])[], hint?: string,
@@ -20,34 +20,90 @@ export function appearanceView(doc: Document): HTMLElement[] {
       description.textContent = hint;
       text.append(description);
     }
-    row.append(text, segmented(doc, title, choices, prefs[key],
-      (value) => { setUiPrefs({ [key]: value }); }));
+    const control = segmented(doc, title, choices, prefs[key],
+      (value) => { if (uiPrefs()[key] !== value) changed?.(key); setUiPrefs({ [key]: value }); });
+    control.dataset.pref = key;
+    row.append(text, control);
     return row;
   };
-  return [
-    field("mode", "Тема", [["dark", "Тёмная"], ["light", "Светлая"], ["system", "Как в системе"]]),
-    skinRow(doc, prefs.theme),
+  const material = doc.createElement("section");
+  material.className = "skin-picker material-picker";
+  const heading = doc.createElement("strong");
+  heading.textContent = "Дизайн";
+  const group = doc.createElement("div");
+  group.className = "material-options";
+  group.dataset.pref = "glass";
+  group.setAttribute("role", "radiogroup");
+  group.setAttribute("aria-label", "Дизайн");
+  for (const [value, label, description] of [
+    ["full", "Стекло", "Цвет фона виден сквозь панели."],
+    ["reduced", "Матовый", "Сплошные поверхности и чёткие границы."],
+  ] as const) {
+    const button = doc.createElement("button");
+    button.type = "button";
+    button.className = "material-option";
+    button.dataset.value = value;
+    button.setAttribute("role", "radio");
+    const preview = doc.createElement("span");
+    preview.className = `material-preview material-preview-${value}`;
+    preview.setAttribute("aria-hidden", "true");
+    const name = doc.createElement("strong"); name.textContent = label;
+    const detail = doc.createElement("small"); detail.textContent = description;
+    const check = doc.createElement("span"); check.className = "material-check"; check.textContent = "✓"; check.setAttribute("aria-hidden", "true");
+    button.append(preview, name, detail, check);
+    button.addEventListener("click", () => { if (uiPrefs().glass !== value) changed?.("glass"); setUiPrefs({ glass: value }); });
+    group.append(button);
+  }
+  group.addEventListener("keydown", (event) => {
+    if (!["ArrowRight", "ArrowLeft", "ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+    const buttons = Array.from(group.querySelectorAll<HTMLButtonElement>("button"));
+    const index = buttons.indexOf(doc.activeElement as HTMLButtonElement);
+    if (index < 0) return;
+    event.preventDefault();
+    const step = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : -1;
+    const next = event.key === "Home" ? buttons[0] : event.key === "End" ? buttons[buttons.length - 1]
+      : buttons[(index + step + buttons.length) % buttons.length];
+    next?.focus(); next?.click();
+  });
+  const reason = doc.createElement("p");
+  reason.dataset.transparencyReason = "";
+  reason.setAttribute("role", "status");
+  material.append(heading, group, reason);
+  const note = doc.createElement("p"); note.className = "settings-hint";
+  note.textContent = "Изменения сразу видны во всех проектах этого браузера";
+  const actions = doc.createElement("div"); actions.className = "appearance-actions";
+  const reset = doc.createElement("button"); reset.type = "button"; reset.textContent = "Вернуть исходный вид";
+  reset.dataset.action = "restore-appearance";
+  reset.addEventListener("click", () => { restore?.(); });
+  const close = doc.createElement("button"); close.type = "button"; close.textContent = "Закрыть";
+  close.addEventListener("click", () => { close.closest<HTMLDialogElement>("dialog")?.close(); });
+  actions.append(reset, close);
+  const rows = [
+    material, skinRow(doc, prefs.theme, changed),
+    field("mode", "Режим", [["light", "Светлый"], ["dark", "Тёмный"], ["system", "Как в системе"]]),
     field("layout", "Компоновка", [["cards", "Карточки"], ["panels", "Панели"]]),
     field("density", "Плотность", [["normal", "Обычная"], ["compact", "Компактная"]]),
-    field("glass", "Стекло", [["full", "Полное"], ["reduced", "Уменьшенное"]],
-      "В уменьшенном режиме фон панелей становится непрозрачным."),
     field("motion", "Анимации", [["system", "Системные"], ["reduced", "Уменьшенные"]]),
     field("cliInterface", "Интерфейс CLI", [["unified", "Единый"], ["native", "Штатный"]],
-      "Выбор диалога или терминала действует со следующего запуска агента."),
+      "Выбор диалога или терминала действует со следующего запуска агента."), note, actions,
   ];
+  for (const row of rows) syncAppearance(row, prefs);
+  return rows;
+
 }
 
-function skinRow(doc: Document, chosen: UiPrefs["theme"]): HTMLElement {
+function skinRow(doc: Document, chosen: UiPrefs["theme"], changed?: (key: keyof UiPrefs) => void): HTMLElement {
   const box = doc.createElement("section");
   box.className = "skin-picker";
   const heading = doc.createElement("strong");
-  heading.textContent = "Скин";
+  heading.textContent = "Цветовая схема";
   const hint = doc.createElement("p");
   hint.textContent = "Выбор сохраняется для всех проектов в этом браузере.";
   const group = doc.createElement("div");
   group.className = "skin-swatches";
   group.setAttribute("role", "radiogroup");
-  group.setAttribute("aria-label", "Скин");
+  group.setAttribute("aria-label", "Цветовая схема");
+  group.dataset.pref = "theme";
   const buttons = SKINS.map((skin) => {
     const button = doc.createElement("button");
     button.type = "button";
@@ -72,7 +128,7 @@ function skinRow(doc: Document, chosen: UiPrefs["theme"]): HTMLElement {
     check.textContent = "✓";
     label.append(check);
     button.append(preview, label);
-    button.addEventListener("click", () => { choose(skin.id); setUiPrefs({ theme: skin.id }); });
+    button.addEventListener("click", () => { choose(skin.id); if (uiPrefs().theme !== skin.id) changed?.("theme"); setUiPrefs({ theme: skin.id }); });
     return button;
   });
   const choose = (id: UiPrefs["theme"]): void => {
@@ -101,4 +157,17 @@ function skinRow(doc: Document, chosen: UiPrefs["theme"]): HTMLElement {
   choose(chosen);
   box.append(heading, hint, group);
   return box;
+}
+
+/** Update existing controls without replacing the focused element. */
+export function syncAppearance(root: HTMLElement, prefs: UiPrefs): void {
+  const groups = root.matches("[data-pref]") ? [root] : Array.from(root.querySelectorAll<HTMLElement>("[data-pref]"));
+  for (const group of groups) {
+    const key = group.dataset.pref as keyof UiPrefs;
+    for (const button of Array.from(group.querySelectorAll<HTMLButtonElement>("button[data-value]"))) {
+      const selected = button.dataset.value === prefs[key];
+      button.setAttribute("aria-checked", String(selected));
+      button.tabIndex = selected ? 0 : -1;
+    }
+  }
 }

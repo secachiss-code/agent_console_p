@@ -2,6 +2,7 @@
 :root:not([data-mode]) { color-scheme: light dark; background: Canvas; }
 :root:not([data-mode]) body { visibility: hidden; }
 :root[data-mode="dark"] { color-scheme: dark; }
+
 :root[data-mode="light"] { color-scheme: light; }
 
 :root[data-theme] {
@@ -23,10 +24,53 @@
   --console-bg: var(--solid);
   --sidebar-bg: color-mix(in srgb, var(--skin-sidebar) var(--opaque, var(--sidebar-opacity, 90%)), transparent);
   --glass-1: color-mix(in srgb, var(--c-surface) var(--opaque, var(--nav-opacity, 86%)), transparent);
-  --glass-2: color-mix(in srgb, var(--c-raised) var(--opaque, var(--card-opacity, 72%)), transparent);
-  --glass-3: color-mix(in srgb, var(--c-raised) var(--opaque, var(--menu-opacity, 97%)), transparent);
-  --glass-4: color-mix(in srgb, var(--c-surface) var(--opaque, var(--dialog-opacity, 96%)), transparent);
+  --glass-2: color-mix(in srgb, var(--c-surface) var(--opaque, var(--card-opacity, 72%)), transparent);
+  --glass-3: color-mix(in srgb, var(--ac-overlay, var(--c-raised)) var(--opaque, var(--menu-opacity, 97%)), transparent);
+  --glass-4: color-mix(in srgb, var(--ac-overlay, var(--c-surface)) var(--opaque, var(--dialog-opacity, 96%)), transparent);
   --button-highlight: color-mix(in srgb, var(--c-accent) 94%, white);
+}
+/* ADS roles are scoped to the selected skin, including local previews. */
+:root[data-theme="ads"], [data-theme="ads"]:not(:root) {
+  --ac-canvas: light-dark(#F8F8F8, #18191A);
+  --ac-surface: light-dark(#FFFFFF, #1F1F21);
+  --ac-raised: light-dark(#FFFFFF, #242528);
+  --ac-overlay: light-dark(#FFFFFF, #2B2C2F);
+  --ac-hover: light-dark(#F0F1F2, #242528);
+  --ac-pressed: light-dark(#DDDEE1, #2B2C2F);
+  --ac-text: light-dark(#292A2E, #CECFD2);
+  --ac-muted: light-dark(#505258, #A9ABAF);
+  --ac-line: light-dark(#0B120E24, #E3E4F21F);
+  --ac-edge: light-dark(#8C8F97, #7E8188);
+  --ac-focus: light-dark(#4688EC, #8FB8F6);
+  --ac-action: light-dark(#1868DB, #669DF1);
+  --ac-action-hover: light-dark(#1558BC, #8FB8F6);
+  --ac-action-press: light-dark(#144794, #ADCBFB);
+  --ac-on-action: light-dark(#FFFFFF, #1F1F21);
+  --ac-selected: light-dark(#E9F2FE, #1C2B42);
+  --ac-selected-text: light-dark(#1868DB, #669DF1);
+  --ac-warning: light-dark(#9E4C00, #FBC828);
+  --ac-warning-bg: light-dark(#FFF5DB, #3A2C1F);
+  --ac-danger: light-dark(#AE2E24, #FD9891);
+  --ac-danger-bg: light-dark(#FFECEB, #42221F);
+  --ac-success: light-dark(#4C6B1F, #B3DF72);
+  --ac-success-bg: light-dark(#EFFFD6, #28311B);
+  --ac-info: light-dark(#1558BC, #8FB8F6);
+  --ac-info-bg: light-dark(#E9F2FE, #1C2B42);
+  --ac-chart: light-dark(#357DE8, #4688EC);
+  --ac-chart-hover: light-dark(#1868DB, #669DF1);
+  --ac-series2: light-dark(#82B536, #94C748);
+  --ac-series3: light-dark(#BF63F3, #C97CF4);
+  --c-on-accent: var(--ac-on-action);
+  --c-ok: var(--ac-success);
+  --c-warn: var(--ac-warning);
+  --c-error: var(--ac-danger);
+  --c-glass-border: var(--ac-line);
+  --line: var(--ac-line);
+  --button-highlight: var(--ac-action-hover);
+  --nav-opacity: 86%; --sidebar-opacity: 90%; --card-opacity: 84%;
+  --menu-opacity: 97%; --dialog-opacity: 96%;
+  --r-big: 14px; --r-ctl: 5px;
+  --blur-1: 18px; --blur-2: 18px; --blur-3: 18px; --blur-4: 18px;
 }
 :root[data-mode="light"] {
   --glass-shine: inset 0 1px 0 rgb(255 255 255 / 70%), inset 0 0 0 1px rgb(0 0 0 / 3%);
@@ -235,4 +279,238 @@
   .settings-dialog:has(.skin-picker) .settings-head { padding: var(--s-3); flex-wrap: wrap; }
   .settings-dialog:has(.skin-picker) .settings-head h2 { min-width: 0; overflow-wrap: anywhere; }
   .settings-dialog:has(.skin-picker) .settings-project { min-width: 0; max-width: 38%; }
+}
+
+/* Matte material also applies when the platform cannot provide transparency. */
+:root[data-material="reduced"] {
+  --opaque: 100%; --glass-sat: 100%;
+  --filter-1: none; --filter-2: none; --filter-3: none; --filter-4: none;
+  --glass-shine: 0 0 transparent; --glass-shine-hover: 0 0 transparent;
+  --r-big: 6px; --r-card: 6px; --r-ctl: 6px;
+}
+:root[data-theme][data-material="reduced"] body { background: var(--c-base); }
+:root[data-theme][data-material="reduced"] .client[data-skin="panels"] .shell-panels { border-image: none; border-top-color: var(--line); }
+:root[data-material="reduced"] .segmented-thumb { background: var(--c-raised); box-shadow: inset 0 0 0 1px var(--line); }
+:root[data-material="reduced"] :is(.settings-dialog, .session-dialog, .workbench-confirm)::backdrop { backdrop-filter: none; -webkit-backdrop-filter: none; }
+:root[data-material="reduced"] .client-sidebar { --rim: 0 0 transparent; }
+:root[data-material="reduced"] .client[data-skin="cards"] :is(.client-sidebar-content, .sidebar-workspace, .client-sidebar-limits) { background: var(--c-surface); }
+:root[data-material="reduced"] .settings-nav-item[aria-current="true"] { background: color-mix(in srgb, var(--c-accent) 12%, var(--c-surface)); box-shadow: inset 0 0 0 1px var(--c-accent); }
+@media (forced-colors: active) {
+  :root[data-theme] { --c-base: Canvas; --c-surface: Canvas; --c-raised: Canvas; --c-text: CanvasText; --c-accent: Highlight; --line: CanvasText; --c-glass-border: CanvasText; }
+  :root[data-theme] :focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
+}
+.material-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-3); margin-top: var(--s-3); }
+.material-option { position: relative; min-width: 0; display: grid; gap: 4px; text-align: left; padding: 8px; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--c-raised); color: var(--c-text); font: inherit; cursor: pointer; }
+.material-option[aria-checked="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.material-option small { color: var(--muted); line-height: 1.4; }
+.material-check { position: absolute; top: 10px; right: 10px; color: var(--accent); font-weight: bold; }
+.material-option[aria-checked="false"] .material-check { visibility: hidden; }
+.material-preview { display: block; height: 54px; border: 1px solid var(--line); border-radius: 6px; background: linear-gradient(90deg, var(--sidebar-bg) 28%, var(--glass-2) 28%), var(--c-base); }
+.material-preview-reduced { background: linear-gradient(90deg, var(--c-surface) 28%, var(--c-raised) 28%); border-radius: 3px; }
+.appearance-actions { display: flex; justify-content: space-between; flex-wrap: wrap; gap: var(--s-2); padding: var(--s-3) 0; }
+@container appearance (max-width: 359px) { .material-options { grid-template-columns: 1fr; } }
+
+:root[data-theme="ads"] .diag-chart-pick .diag-chart-fill { background: var(--ac-chart); }
+:root[data-theme="ads"] .diag-chart-pick:hover .diag-chart-fill { background: var(--ac-chart-hover); }
+:root[data-theme="ads"] .shell-panel[data-panel="tokens"] {
+  --usage-fresh: var(--ac-chart);
+  --usage-write: var(--ac-series2);
+  --usage-output: var(--ac-series3);
+  --usage-read: var(--ac-info);
+}
+:root[data-theme="ads"] :is(.settings-primary, .session-dialog-submit, .workspace-setup button[type="submit"], .web-primary, .diag-primary) { background: var(--ac-action); color: var(--ac-on-action); }
+:root[data-theme="ads"] :is(.settings-primary, .session-dialog-submit, .workspace-setup button[type="submit"], .web-primary, .diag-primary):hover { background: var(--ac-action-hover); filter: none; }
+:root[data-theme="ads"] :is(.settings-primary, .session-dialog-submit, .workspace-setup button[type="submit"], .web-primary, .diag-primary):active { background: var(--ac-action-press); }
+.material-preview { position: relative; overflow: hidden; }
+.material-preview::before, .material-preview::after { content: ""; position: absolute; top: 8px; bottom: 8px; border-radius: 3px; }
+.material-preview::before { left: 8px; width: 22%; background: linear-gradient(var(--c-text-2) 0 3px, transparent 3px 9px, var(--c-accent) 9px 12px, transparent 12px 18px, var(--c-text-2) 18px 21px, transparent 21px); opacity: .65; }
+.material-preview::after { left: 34%; right: 10px; background: linear-gradient(var(--c-text) 0 3px, transparent 3px 10px, var(--c-accent) 10px 13px, transparent 13px 20px, var(--c-text-2) 20px 23px, transparent 23px); opacity: .7; }
+
+/* A pane can be half the viewport. Keep both launchers reachable in that case. */
+.project-pane-body { container: workspace / inline-size; min-width: 0; }
+@container workspace (width >= 761px) {
+  .project-pane .client { grid-template-columns: clamp(200px, 24cqi, 224px) minmax(0, 1fr); }
+}
+@container workspace (width >= 1024px) {
+  .project-pane .client { grid-template-columns: 240px minmax(0, 1fr); }
+}
+@container workspace (width <= 760px) {
+  .project-pane .client:has(.workspace-toggle) {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto auto minmax(0, 1fr);
+  }
+  .project-pane .client .client-sidebar { max-height: 42dvh; overflow: auto; }
+  .project-pane .client .client-sidebar > * { flex: none; }
+  .project-pane .client .client-sidebar[data-folded="true"] { display: none; }
+  .project-pane .client .client-main { grid-column: 1; grid-row: 4; min-height: 0; }
+}
+.workspace-toggle { display: none; }
+@container workspace (width <= 1023px) {
+  .client .workspace-toggle {
+    display: block;
+    grid-column: 1 / -1;
+    grid-row: 2;
+    width: 100%;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    text-align: left;
+    border: 1px solid var(--line);
+    background: var(--c-surface);
+    color: var(--c-text);
+    border-radius: var(--r-ctl);
+    min-height: var(--hit);
+  }
+  .client:has(.workspace-toggle) { grid-template-rows: auto auto minmax(0, 1fr); }
+  .client .client-sidebar, .client .client-main { grid-row: 3; }
+  .client:has(.client-sidebar[data-folded="true"]) { grid-template-columns: minmax(0, 1fr); }
+  .client .client-sidebar[data-folded="true"] { display: none; }
+  .client:has(.client-sidebar[data-folded="true"]) .client-main { grid-column: 1; grid-row: 3; }
+}
+:root[data-material="reduced"] .client[data-skin="cards"] :is(.client-sidebar-content, .sidebar-workspace, .client-sidebar-limits) {
+  box-shadow: none;
+  border: 1px solid var(--line);
+}
+:root[data-material="reduced"] :is(.shell-panels, .project-menu, .session-menu, .settings-dialog) { box-shadow: none; }
+:root[data-material="reduced"] .client-sidebar :is(.project-current, .client-session, .client-session-button, .sidebar-workspace) {
+  background-image: none;
+}
+:root[data-material="reduced"] .client-sidebar .client-session[aria-current="true"],
+:root[data-theme="ads"] :is(.shell-tab, .client-session-button, .settings-nav-item):is([aria-current="true"], [aria-pressed="true"]) {
+  color: var(--ac-selected-text, var(--accent));
+  background: var(--ac-selected, var(--panel-strong));
+  box-shadow: inset 3px 0 var(--accent);
+}
+:root[data-theme="ads"] .approval-panel-actions .approval-allow { color: var(--ac-on-action); background: var(--ac-action); }
+:root[data-theme="ads"] .approval-panel-level { color: var(--ac-warning); background: var(--ac-warning-bg); }
+:root[data-theme="ads"] .approval-panel[data-level="high"] .approval-panel-level { color: var(--ac-danger); background: var(--ac-danger-bg); }
+:root[data-theme="ads"] .shell-panel[data-panel="tokens"] .usage-chart path {
+  stroke: var(--ac-muted); stroke-width: .6; vector-effect: non-scaling-stroke;
+}
+:root[data-theme] .approval-panel { background: var(--solid); backdrop-filter: none; -webkit-backdrop-filter: none; }
+.approval-panel-summary, .approval-panel-reason, .approval-panel-who, .settings-card, .extension-card dd,
+.web-message, .diag-message-full, .diag-reason, .diag-empty, .plan-item, .concept-document, .code-empty {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+:root[data-theme] :is(.approval-panel-summary, .diag-original) { white-space: pre-wrap; overflow-wrap: anywhere; }
+:root[data-theme] :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+:root[data-theme] .settings-body :is(button, select, input:not([type=checkbox], [type=radio])),
+:root[data-theme] :is(.project-menu, .approval-panel, .diag-tools, .appearance-actions) button {
+  min-height: var(--hit);
+  min-width: var(--hit);
+}
+.material-preview-full {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--c-surface) 68%, transparent) 28%, transparent 28%),
+    radial-gradient(ellipse at 15% 22%, color-mix(in srgb, var(--accent) 38%, var(--c-base)), var(--c-base));
+}
+.material-preview-reduced { background: linear-gradient(90deg, var(--c-surface) 28%, var(--line) 28% 28.5%, var(--c-raised) 28.5%); }
+
+@container workspace (width <= 760px) {
+  .project-pane .client:has(.client-sidebar[data-folded="true"]) { grid-template-rows: auto auto minmax(0, 1fr); }
+  .project-pane .client:has(.client-sidebar[data-folded="true"]) .client-main { grid-row: 3; }
+}
+:root[data-material="reduced"] .client-sidebar :is(.project-own, .session-more, .session-mode, .shell-tab, .client-session, .client-session-button) { background-image: none; }
+
+
+.project-copy { flex: none; color: var(--muted); background: transparent; border: 1px solid var(--line); }
+.project-menu-pick span[dir="ltr"] { direction: ltr; white-space: normal; overflow-wrap: anywhere; }
+:root[data-theme="ads"] .client-sidebar .client-session[data-active="true"] {
+  background: var(--ac-selected);
+  box-shadow: inset 3px 0 var(--ac-selected-text);
+}
+:root[data-theme="ads"] .client-session[data-active="true"] .client-session-button {
+  color: var(--ac-selected-text);
+  font-weight: 600;
+}
+:root[data-theme="ads"] .diag-chart-pick:is(:hover, :focus-visible) .diag-chart-fill { background: var(--ac-chart-hover); }
+:root[data-theme="ads"] .diag-item[data-severity="error"] .diag-dot { background: var(--ac-danger); }
+:root[data-theme="ads"] .diag-item[data-severity="warning"] .diag-dot { background: var(--ac-warning); }
+:root[data-theme="ads"] .usage-hit:focus-visible { stroke: var(--ac-selected-text); stroke-width: 2; }
+:root[data-theme="ads"] .usage-tip { background: var(--ac-overlay); color: var(--ac-text); }
+:root[data-theme="ads"] .usage-legend span::before { outline: 1px solid var(--ac-muted); }
+:root[data-theme] :is(.agent-dialog-request, .approval-panel, .agent-dialog-request pre, .approval-panel-summary) {
+  background: var(--solid);
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+:root[data-theme] .agent-dialog-request pre { white-space: pre-wrap; max-height: 14rem; overflow: auto; }
+:root[data-theme] :is(.plan-view, .concept-work, .index-code, .document-panel, .extensions-view,
+  .settings-body, .web-panel, .diag-fixes) :is(h2, h3, h4, p, dd, summary, li, label, .workspace-status) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+:root[data-theme] :is(.plan-view, .concept-work, .index-code, .document-panel,
+  .settings-body, .web-panel, .diag-fixes) :is(input, select, textarea, pre) {
+  max-width: 100%;
+  min-width: 0;
+}
+:root[data-theme] :is(.diag-reason, .diag-warning, .workspace-status, .settings-status, .web-error, .extension-error):not(:empty) {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+:root[data-theme="ads"] :is(.diag-warning, .diag-reason, .approval-panel-error, .web-error, .extension-error):not(:empty) {
+  background: var(--ac-danger-bg);
+  color: var(--ac-danger);
+  padding: var(--s-2);
+  border-inline-start: 3px solid currentColor;
+}
+:root[data-theme="ads"] .diag-warning:not(:empty) { background: var(--ac-warning-bg); color: var(--ac-warning); }
+:root[data-theme="ads"] .diag-result-count { color: var(--ac-muted); font-variant-numeric: tabular-nums; }
+@media (pointer: coarse) {
+  :root[data-theme] :is(.diag-tools, .settings-dialog, .web-panel, .approval-panel, .project-menu, .client-sidebar) button {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+
+:root[data-material="reduced"] .client-sidebar {
+  --frost: none;
+  --subtle: color-mix(in srgb, var(--c-ink) 5%, var(--c-surface));
+  --selection: color-mix(in srgb, var(--c-ink) 10%, var(--c-surface));
+}
+:root[data-theme="ads"] .sidebar-brand .icon { background: var(--ac-action); color: var(--ac-on-action); box-shadow: none; }
+:root[data-theme="ads"] .client-sidebar :is(.sidebar-head, .sidebar-workspace) { border-color: var(--ac-line); }
+:root[data-theme="ads"] :is(.diag-problems, .diag-analyzers, .usage-chart, .diag-fixes) {
+  --c-work: var(--ac-info);
+}
+:root[data-theme="ads"] :is(.diag-chart-card, .diag-overview > .diag-ring-row, .diag-pick, .usage-tile) {
+  background: var(--ac-raised);
+  border: 1px solid var(--ac-line);
+  border-radius: var(--r-big);
+}
+:root[data-theme="ads"] :is(.diag-chart-main, .diag-chart-count, .usage-tip, .diag-tabs, .diag-more) {
+  font-size: .875rem;
+  line-height: 1.25rem;
+}
+:root[data-theme="ads"] .diag-chart-heading h3 { font-size: 1rem; line-height: 1.5rem; font-weight: 600; }
+:root[data-theme="ads"] .diag-chart-track { height: 12px; border-radius: 3px; }
+:root[data-theme="ads"] .diag-chart-fill { border-radius: 3px; box-shadow: inset 0 0 0 1px var(--ac-chart-hover); }
+:root[data-theme="ads"] .diag-chart-pick:hover { background: var(--ac-hover); }
+:root[data-theme="ads"] .diag-chart-pick:active { background: var(--ac-pressed); }
+:root[data-theme="ads"] .diag-chart-count { font-variant-numeric: tabular-nums; }
+:root[data-theme="ads"] .diag-chart-title { overflow-wrap: anywhere; }
+:root[data-theme="ads"] .diag-chart-row:not([hidden]) { min-height: 40px; }
+:root[data-theme="ads"][data-density="compact"] .diag-chart-row:not([hidden]) { min-height: 32px; }
+:root[data-theme="ads"] :is(.diag-chart-preview, .diag-chart-pick) { min-height: var(--hit); }
+:root[data-theme="ads"] .diag-chart-pick { padding-block: var(--s-1); }
+:root[data-theme="ads"] .diag-dot { outline: 1px solid var(--ac-muted); }
+:root[data-theme="ads"] .usage-chart .usage-hit:focus-visible { stroke: var(--ac-selected-text); }
+:root[data-theme="ads"] .diag-inspector :focus-visible { outline: 2px solid var(--ac-selected-text); }
+:root[data-theme="ads"] .diag-item-open[aria-current="true"] { box-shadow: inset 3px 0 var(--ac-action); background: var(--ac-selected); }
+:root[data-material="reduced"] :is(.client-session, .client-sidebar-content, .sidebar-workspace, .shell-panels) { border-radius: 6px; }
+:root[data-material="reduced"] .project-pane[data-active="true"] .project-pane-head {
+  box-shadow: none;
+  border-bottom: 2px solid var(--accent);
+}
+:root[data-material="reduced"] :is(.settings-dialog, .session-dialog, .workbench-confirm)::backdrop { background: rgb(0 0 0 / 32%); }
+:root[data-material="reduced"] .client[data-skin="panels"] .shell-panels { border-top: 1px solid var(--line); }
+:root[data-material="reduced"] :is(.segmented-control, .segmented-thumb, .client-session, .glass-card, .settings-dialog) {
+  background-image: none;
+  box-shadow: none;
+}
+:root[data-material="reduced"] .segmented-thumb { border: 1px solid var(--accent); }
+:root[data-theme] :is(.settings-primary, .diag-primary, .approval-allow, .web-primary):disabled {
+  cursor: default;
+  opacity: .58;
 }

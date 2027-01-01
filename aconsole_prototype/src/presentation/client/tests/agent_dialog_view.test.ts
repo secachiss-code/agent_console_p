@@ -100,3 +100,29 @@ describe("AgentDialogView", () => {
     dialog.dispose();
   });
 });
+
+it("keeps a draft and a pending decision through appearance changes, then updates a revised command", async () => {
+  const { watchUiPrefs, applyUiPrefs, setUiPrefs } = await import("../src/store/ui_prefs");
+  const { dialog, sent } = view();
+  const stop = watchUiPrefs((prefs) => applyUiPrefs(document.documentElement, prefs));
+  const command = "echo " + "Ж".repeat(2500);
+  const pending = { title: "item/commandExecution/requestApproval", payload: { command }, approval: true };
+  dialog.render({ ready: true, entries: [], pending: { one: pending } });
+  const draft = dialog.element.querySelector("form textarea")!;
+  draft.value = "Черновик";
+  draft.focus();
+  draft.setSelectionRange(1, 4);
+  const box = dialog.element.querySelector(".agent-dialog-request")!;
+  for (let i = 0; i < 20; i++) setUiPrefs({ glass: i % 2 ? "full" : "reduced", theme: "ads" });
+  expect(box.isConnected).toBe(true);
+  expect(box.textContent).toContain(command);
+  expect(document.activeElement).toBe(draft);
+  expect([draft.value, draft.selectionStart, draft.selectionEnd]).toEqual(["Черновик", 1, 4]);
+  box.querySelector<HTMLButtonElement>("button")!.focus();
+  dialog.render({ ready: true, entries: [], pending: { one: { ...pending, payload: { command: "echo updated" } } } });
+  expect(dialog.element.querySelector(".agent-dialog-request")?.textContent).toContain("echo updated");
+  expect(document.activeElement?.textContent).toBe("Отклонить");
+  expect(sent).toHaveLength(0);
+  stop();
+  dialog.dispose();
+});

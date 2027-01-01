@@ -36,6 +36,8 @@ export class ProblemsView {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private checks: readonly CheckStatus[] = [];
   private total = 0;
+  private readonly result: HTMLElement;
+  private findingOrigin: HTMLElement | null = null;
 
   constructor(
     doc: Document, client: WsClient, sessionId: string, private readonly store: DiagnosticsStore,
@@ -45,6 +47,9 @@ export class ProblemsView {
     this.doc = doc;
     this.element = el(doc, "section", "diag-problems");
     this.element.setAttribute("aria-label", "Проблемы");
+    this.result = el(doc, "span", "diag-result-count");
+    this.result.setAttribute("role", "status");
+    this.result.setAttribute("aria-atomic", "true");
     const tools = el(doc, "div", "diag-tools");
     this.modeHost = el(doc, "div");
     this.modeHost.append(segmented<ProblemsMode>(doc, "Представление",
@@ -87,8 +92,9 @@ export class ProblemsView {
     this.bulk = button(doc, "Исправить…", () => {
       this.fixGroup({}, this.total, store.active().length || store.filters.role ? "Все замечания фильтра" : "Все замечания");
     }, "diag-bulk");
-    tools.append(this.modeHost, this.search, more, this.bulk);
+    tools.append(this.result, this.modeHost, this.search, more, this.bulk);
     this.chips = el(doc, "div", "diag-chips");
+    this.chips.setAttribute("aria-live", "polite");
     this.chips.setAttribute("aria-label", "Активные фильтры");
     this.groupRow = el(doc, "div", "diag-groupby");
     this.groupRow.append(segmented<GroupBy>(doc, "Группировка",
@@ -98,6 +104,11 @@ export class ProblemsView {
     this.visual = new ProblemsVisual(doc, client, sessionId, store);
     this.chart = new ProblemsChart(doc, client, sessionId, store, fixGroup, fixList);
     this.inspector = new FindingInspector(doc, client, store, fixOne, openExtensions);
+    this.inspector.element.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape" || this.doc.querySelector("dialog[open]")) return;
+      event.preventDefault(); event.stopPropagation();
+      this.store.select(null);
+    });
     this.master = el(doc, "div", "diag-master");
     const body = el(doc, "div", "diag-body");
     this.master.append(this.groupRow, this.list.element, this.visual.element);
@@ -124,6 +135,7 @@ export class ProblemsView {
 
   setTotal(total: number): void {
     this.total = total;
+    this.result.textContent = `Найдено: ${total.toLocaleString("ru")}`;
     this.bulk.textContent = total ? `Исправить по фильтру · ${total.toLocaleString("ru")}…` : "Исправить по фильтру…";
     this.bulk.title = "Все замечания текущих фильтров, а не только выбранная группа";
     this.bulk.disabled = total === 0;
@@ -138,8 +150,21 @@ export class ProblemsView {
   }
 
   showSelected(): void {
-    this.inspector.show(this.store.selected);
-    this.element.classList.toggle("has-detail", this.store.selected !== null && this.store.mode !== "chart");
+    const selected = this.store.selected;
+    const active = this.doc.activeElement;
+    if (selected !== null && active instanceof HTMLElement && this.list.element.contains(active)) {
+      this.findingOrigin = active;
+    }
+    // Only a person inside the inspector is taken back to the list; the terminal and the search keep the focus.
+    const inside = this.inspector.element.contains(active);
+    this.inspector.show(selected);
+    this.element.classList.toggle("has-detail", selected !== null && this.store.mode !== "chart");
+    if (selected === null && inside) {
+      const target = this.findingOrigin?.isConnected ? this.findingOrigin
+        : this.list.element.querySelector<HTMLElement>(".diag-item-open, .diag-group-toggle");
+      (target ?? this.search).focus({ preventScroll: true });
+    }
+    if (selected === null) this.findingOrigin = null;
   }
 
   private sync(): void {
@@ -176,7 +201,7 @@ export class ProblemsView {
       }, "diag-chip");
       chip.setAttribute("aria-label", `Убрать фильтр: ${label}`);
       return chip;
-    }), ...(active.length > 1 ? [button(this.doc, "Сбросить всё", () => {
+    }), ...(active.length > 0 ? [button(this.doc, "Сбросить всё", () => {
       this.store.setFilters({ severity: "", extension: "", check_id: "", rule: "", path: "", search: "",
         since_start: false });
     }, "diag-chip-clear")] : []));

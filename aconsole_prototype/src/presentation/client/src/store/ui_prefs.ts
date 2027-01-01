@@ -28,7 +28,8 @@ export const UI_PREFS_KEY = "aconsole.ui";
 /** The skin of 0.2.8–0.2.28; read once into ``layout``. */
 const LEGACY_SKIN_KEY = "aconsole.skin";
 
-const listeners = new Set<(prefs: UiPrefs) => void>();
+export type UiPrefsChange = "initial" | "local" | "external" | "system" | "storage-error";
+const listeners = new Set<(prefs: UiPrefs, reason: UiPrefsChange) => void>();
 let current: UiPrefs | null = null;
 let watching = false;
 
@@ -58,7 +59,7 @@ export function parseUiPrefs(raw: unknown, legacySkin: string | null = null): Ui
   };
 }
 
-function load(): UiPrefs {
+function load(migrate = true): UiPrefs {
   const store = storage();
   let raw: unknown = null;
   try {
@@ -66,8 +67,12 @@ function load(): UiPrefs {
   } catch {
     raw = null;
   }
-  const prefs = parseUiPrefs(raw, raw === null ? store?.getItem(LEGACY_SKIN_KEY) ?? null : null);
-  if (raw === null && store !== null) {
+  let legacy: string | null = null;
+  if (raw === null) {
+    try { legacy = store?.getItem(LEGACY_SKIN_KEY) ?? null; } catch { /* unavailable storage */ }
+  }
+  const prefs = parseUiPrefs(raw, legacy);
+  if (migrate && raw === null && store !== null) {
     try {
       store.setItem(UI_PREFS_KEY, JSON.stringify(prefs));
     } catch { /* private mode */ }
@@ -82,30 +87,37 @@ export function uiPrefs(): UiPrefs {
 
 export function setUiPrefs(change: Partial<UiPrefs>): UiPrefs {
   const next = parseUiPrefs({ ...uiPrefs(), ...change });
+  if (Object.keys(next).every((key) => next[key as keyof UiPrefs] === uiPrefs()[key as keyof UiPrefs])) return uiPrefs();
   current = next;
+  let saved = false;
   try {
-    storage()?.setItem(UI_PREFS_KEY, JSON.stringify(next));
+    const store = storage();
+    if (store !== null) { store.setItem(UI_PREFS_KEY, JSON.stringify(next)); saved = true; }
   } catch { /* private mode: the window still follows */ }
-  emit(next);
+  emit(next, saved ? "local" : "storage-error");
   return next;
 }
 
 /** Calls ``listener`` now and on every change, other windows of this browser included. */
-export function watchUiPrefs(listener: (prefs: UiPrefs) => void): () => void {
+export function watchUiPrefs(listener: (prefs: UiPrefs, reason: UiPrefsChange) => void): () => void {
   listeners.add(listener);
   if (!watching && typeof window !== "undefined") {
     watching = true;
     window.addEventListener("storage", (event) => {
-      if (event.key !== UI_PREFS_KEY) return;
-      current = null;
-      emit(uiPrefs());
+      if (event.key !== null && event.key !== UI_PREFS_KEY) return;
+      if (event.storageArea && event.storageArea !== storage()) return;
+      current = load(false);
+      emit(current, "external");
     });
     // «Тема: как в системе» follows the system while the page is open.
+    for (const query of MATERIAL_QUERIES) {
+      window.matchMedia?.(query).addEventListener("change", () => { emit(uiPrefs(), "system"); });
+    }
     systemLight()?.addEventListener("change", () => {
-      if (uiPrefs().mode === "system") emit(uiPrefs());
+      if (uiPrefs().mode === "system") emit(uiPrefs(), "system");
     });
   }
-  listener(uiPrefs());
+  listener(uiPrefs(), "initial");
   return () => { listeners.delete(listener); };
 }
 
@@ -114,9 +126,22 @@ export function applyUiPrefs(root: HTMLElement, prefs: UiPrefs): void {
   root.dataset.layout = prefs.layout;
   root.dataset.density = prefs.density;
   root.dataset.glass = prefs.glass;
+  const view = root.ownerDocument?.defaultView;
+  root.dataset.material = prefs.glass === "full" && transparencyReason(view) ? "reduced" : prefs.glass;
   root.dataset.motion = prefs.motion;
   if (root.dataset.theme !== prefs.theme) applySkin(root, skinOf(prefs.theme));
   root.dataset.mode = resolveMode(prefs.mode);
+}
+
+const MATERIAL_QUERIES = ["(prefers-reduced-transparency: reduce)", "(forced-colors: active)"];
+
+export function transparencyReason(view: (Window & typeof globalThis) | null | undefined): string {
+  if (MATERIAL_QUERIES.some((query) => view?.matchMedia?.(query).matches)) {
+    return "Выбрано стекло. Сейчас панели непрозрачны из-за настроек системы";
+  }
+  if (view?.CSS && !view.CSS.supports("backdrop-filter", "blur(1px)") &&
+    !view.CSS.supports("-webkit-backdrop-filter", "blur(1px)")) return "Браузер не поддерживает размытие";
+  return "";
 }
 
 function systemLight(): MediaQueryList | null {
@@ -130,8 +155,8 @@ export function resolveMode(choice: UiModeChoice): UiMode {
   return systemLight()?.matches === true ? "light" : "dark";
 }
 
-function emit(prefs: UiPrefs): void {
-  for (const listener of listeners) listener(prefs);
+function emit(prefs: UiPrefs, reason: UiPrefsChange): void {
+  for (const listener of listeners) listener(prefs, reason);
 }
 
 /** For tests: forget the cached value. */

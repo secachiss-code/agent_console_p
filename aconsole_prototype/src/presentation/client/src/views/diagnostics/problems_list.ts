@@ -45,6 +45,7 @@ export class ProblemsList {
     this.doc = doc;
     this.element = el(doc, "div", "diag-list");
     this.element.setAttribute("role", "tree");
+    this.element.tabIndex = -1;
     this.element.setAttribute("aria-label", "Замечания по группам");
   }
 
@@ -61,7 +62,13 @@ export class ProblemsList {
     try {
       await this.fill(host, first, request, 1);
     } catch (error) {
-      if (request === this.request) this.say(messageOf(error));
+      if (request === this.request) {
+        this.say(messageOf(error));
+        const retry = button(this.doc, "Повторить загрузку", () => { void this.reload(); }, "diag-more");
+        this.element.querySelector(".diag-retry")?.remove();
+        retry.classList.add("diag-retry");
+        this.element.prepend(retry);
+      }
       return;
     }
     if (request !== this.request) return;
@@ -69,8 +76,22 @@ export class ProblemsList {
       if (request !== this.request) return;
       const focused = this.doc.activeElement instanceof HTMLElement
         && this.element.contains(this.doc.activeElement) ? this.doc.activeElement.dataset.key : undefined;
+      const previous = Array.from(this.element.querySelectorAll(".diag-item-open"));
+      const position = previous.indexOf(this.doc.activeElement as Element);
+      const offset = this.element.scrollTop;
       this.element.replaceChildren(host);
-      if (focused) this.element.querySelector<HTMLElement>(`[data-key="${CSS.escape(focused)}"]`)?.focus();
+      this.element.scrollTop = offset;
+      const firstGroup = host.querySelector(".diag-group");
+      const complete = !host.querySelector(".diag-more, [aria-expanded=false]");
+      if (this.store.selected && !host.querySelector("[aria-current=true]") && (!firstGroup || complete)) {
+        this.store.select(null);
+      }
+      if (focused) {
+        const rows = this.element.querySelectorAll<HTMLElement>(".diag-item-open");
+        const match = this.element.querySelector<HTMLElement>(`[data-key="${CSS.escape(focused)}"]`);
+        const target = match ?? rows[Math.min(position, rows.length - 1)] ?? this.element;
+        target.focus({ preventScroll: Boolean(match) });
+      }
     });
   }
 

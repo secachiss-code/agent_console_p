@@ -1,0 +1,63 @@
+/* Derived from @atlaskit/tokens 20.18.0, Copyright 2019 Atlassian Pty Ltd, Apache-2.0. See LICENSE-atlaskit.txt */
+:root[data-mode="light"] {
+  --ac-canvas: #F8F8F8;
+  --ac-surface: #FFFFFF;
+  --ac-raised: #FFFFFF;
+  --ac-overlay: #FFFFFF;
+  --ac-hover: #F0F1F2;
+  --ac-pressed: #DDDEE1;
+  --ac-text: #292A2E;
+  --ac-muted: #505258;
+  --ac-line: #0B120E24;
+  --ac-edge: #8C8F97;
+  --ac-focus: #4688EC;
+  --ac-action: #1868DB;
+  --ac-actionHover: #1558BC;
+  --ac-actionPress: #144794;
+  --ac-onAction: #FFFFFF;
+  --ac-selected: #E9F2FE;
+  --ac-selectedText: #1868DB;
+  --ac-warning: #9E4C00;
+  --ac-warningBg: #FFF5DB;
+  --ac-danger: #AE2E24;
+  --ac-dangerBg: #FFECEB;
+  --ac-success: #4C6B1F;
+  --ac-successBg: #EFFFD6;
+  --ac-info: #1558BC;
+  --ac-infoBg: #E9F2FE;
+  --ac-chart: #357DE8;
+  --ac-chartHover: #1868DB;
+  --ac-series2: #82B536;
+  --ac-series3: #BF63F3;
+}
+:root[data-mode="dark"] {
+  --ac-canvas: #18191A;
+  --ac-surface: #1F1F21;
+  --ac-raised: #242528;
+  --ac-overlay: #2B2C2F;
+  --ac-hover: #242528;
+  --ac-pressed: #2B2C2F;
+  --ac-text: #CECFD2;
+  --ac-muted: #A9ABAF;
+  --ac-line: #E3E4F21F;
+  --ac-edge: #7E8188;
+  --ac-focus: #8FB8F6;
+  --ac-action: #669DF1;
+  --ac-actionHover: #8FB8F6;
+  --ac-actionPress: #ADCBFB;
+  --ac-onAction: #1F1F21;
+  --ac-selected: #1C2B42;
+  --ac-selectedText: #669DF1;
+  --ac-warning: #FBC828;
+  --ac-warningBg: #3A2C1F;
+  --ac-danger: #FD9891;
+  --ac-dangerBg: #42221F;
+  --ac-success: #B3DF72;
+  --ac-successBg: #28311B;
+  --ac-info: #8FB8F6;
+  --ac-infoBg: #1C2B42;
+  --ac-chart: #4688EC;
+  --ac-chartHover: #669DF1;
+  --ac-series2: #94C748;
+  --ac-series3: #C97CF4;
+}

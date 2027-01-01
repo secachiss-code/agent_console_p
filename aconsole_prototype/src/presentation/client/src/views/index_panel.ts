@@ -82,6 +82,28 @@ export class IndexPanel {
     });
     this.view = new DiagnosticsView(this.diagnostics, client, sessionId,
       (status) => { this.summarize(status); }, openExtensions, profiles);
+    const back = tab("‹ К замечанию", () => {
+      this.select(true);
+      back.hidden = true;
+      this.diagnostics.querySelector<HTMLElement>(".diag-inspector h3")?.focus({ preventScroll: true });
+    });
+    back.hidden = true;
+    top.append(back);
+    this.tabs.forEach((item) => item.addEventListener("click", () => { back.hidden = true; }));
+    this.diagnostics.addEventListener("aconsole:finding-code", (event) => {
+      const { path, line } = (event as CustomEvent<{ path: string; line: number }>).detail;
+      this.select(false);
+      this.codeView.element.hidden = false;
+      this.codeView.openFile(path, line);
+      back.hidden = false;
+      back.focus();
+    });
+    top.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && !event.defaultPrevented && !back.hidden) back.click();
+    });
+    this.code.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && !event.defaultPrevented && !back.hidden) back.click();
+    });
     attachSegmentThumb(bar);
     this.select(false);
     this.unlink = link.connect((filter: DiagnosticsFilter) => {
@@ -125,9 +147,14 @@ export class IndexPanel {
     const marks: HTMLElement[] = [];
     if (errors) marks.push(mark("error", "⨯", errors, `Ошибок: ${errors}`));
     if (warnings) marks.push(mark("warning", "⚠", warnings, `Предупреждений: ${warnings}`));
-    if (!marks.length) marks.push(mark("clean", "✓", total, total ? `Заметок: ${total}` : "Замечаний нет"));
+    if (!total && (status.freshness.health !== "clean" || status.failed_checks)) {
+      const unknown = mark("unknown", "—", 0, coverage);
+      unknown.textContent = status.freshness.health === "no_checks" ? "Нет проверок" : "Нет данных";
+      marks.push(unknown);
+    }
+    else if (!marks.length) marks.push(mark("clean", "✓", total, total ? `Заметок: ${total}` : "Замечаний нет"));
     this.count.replaceChildren(...marks);
-    this.count.dataset.level = (errors ?? 0) > 0 ? "error" : (warnings ?? 0) > 0 ? "warning" : "clean";
+    this.count.dataset.level = marks[0]?.dataset.level ?? "unknown";
     this.count.title = [errors ? `ошибок ${errors}` : "", warnings ? `предупреждений ${warnings}` : "",
       !errors && warnings ? "требуют внимания" : ""].filter(Boolean).join(", ");
     const broken = status.failed_checks > 0;

@@ -140,12 +140,12 @@ export const SEVERITY_WORDS: Readonly<Record<string, string>> = {
 
 const MODE_KEY = "aconsole.diagnostics.mode";
 
-/** The view of «Проблемы» a person used last; the chart on the first visit. */
+/** Restore the last view; the list is the first-visit default. */
 function savedMode(): ProblemsMode {
   try {
     const saved = globalThis.localStorage?.getItem(MODE_KEY);
-    return saved === "list" || saved === "visual" ? saved : "chart";
+    return saved === "list" || saved === "visual" || saved === "chart" ? saved : "list";
   } catch {
-    return "chart";
+    return "list";
   }
 }

@@ -371,6 +371,7 @@ select {
 
 .project-menu-error { margin: 0; color: var(--error); font-size: 0.76rem; }
 .project-menu-error:empty { display: none; }
+.project-menu-notice { margin: 0; color: var(--muted); font-size: 0.76rem; }
 
 .project-icon {
   flex: 0 0 auto;

@@ -50,7 +50,7 @@ export class DiagnosticsView {
   constructor(
     host: HTMLElement, private readonly client: WsClient, private readonly sessionId: string,
     private readonly summarized: (status: ProjectStatus) => void,
-    openExtensions: OpenExtensions, _profiles: readonly string[] = [],
+    private readonly openExtensions: OpenExtensions, _profiles: readonly string[] = [],
     private readonly batchesChanged: (batches: readonly FixBatchView[]) => void = () => {},
   ) {
     this.doc = host.ownerDocument;
@@ -202,6 +202,10 @@ export class DiagnosticsView {
       flag(`⚠ ${plural(warnings, "предупреждение", "предупреждения", "предупреждений")}`, "warning", () => { level("warning"); });
     }
     for (const node of flags) node.classList.add("diag-severity-link");
+    if (health === "no_checks") {
+      line.textContent = describeCoverage(status);
+      flag("Открыть расширения", "info", () => { this.openExtensions(); });
+    }
     if (status.failed_checks) flag(`Сбой анализатора: ${status.failed_checks}`, "failure", () => { this.show("failed"); });
     if (status.coverage.syntax_errors) {
       flag(`С ошибками синтаксиса: ${status.coverage.syntax_errors}`, "warning", () => { this.show("runs"); });
@@ -212,15 +216,21 @@ export class DiagnosticsView {
     this.summary.replaceChildren(line, ...flags);
   }
 
+  private problemRequest = 0;
+
   private async loadProblems(): Promise<void> {
+    const request = ++this.problemRequest;
     if (this.disposed || this.store.section !== "problems") return;
     try {
       const page = await this.client.request("analysis.groups", {
         session_id: this.sessionId, ...this.store.query(), group_by: "rule", limit: 1,
       } as unknown as Record<string, JsonValue>) as GroupsPage;
+      if (request !== this.problemRequest || this.disposed) return;
       this.problems.setTotal(page.total);
     } catch { /* The list says what went wrong. */ }
-    await this.problems.reload();
+    if (request === this.problemRequest && !this.disposed && this.store.section === "problems") {
+      await this.problems.reload();
+    }
   }
 
   private async loadCounts(): Promise<void> {

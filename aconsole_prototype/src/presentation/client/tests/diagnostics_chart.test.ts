@@ -44,7 +44,7 @@ test("the chart chooses a group, shows its findings and fixes only the kept ones
   expect(bars).toHaveLength(2);
   expect(bars[1]?.dataset.level).toBe("error");
   expect(chart.element.querySelector(".diag-donut text")?.textContent).toBe("26");
-  bars[1]?.click();
+  chart.element.querySelectorAll<HTMLButtonElement>(".diag-chart-preview")[1]?.click();
   await settle();
   expect(chart.element.classList.contains("has-pick")).toBe(true);
   expect(calls.find(([method]) => method === "analysis.findings")?.[1])
@@ -76,18 +76,18 @@ test("the overview expands the ranked groups, then returns to the selected row",
   await settle();
   const visible = () => chart.element.querySelectorAll(".diag-chart-row:not([hidden])").length;
   const more = chart.element.querySelector<HTMLButtonElement>(".diag-chart-card > .diag-more")!;
-  expect(visible()).toBe(7);
+  expect(visible()).toBe(8);
   more.click();
   expect(visible()).toBe(11);
   expect(more.getAttribute("aria-expanded")).toBe("true");
-  const last = chart.element.querySelectorAll<HTMLButtonElement>(".diag-chart-pick")[10]!;
+  const last = chart.element.querySelectorAll<HTMLButtonElement>(".diag-chart-preview")[10]!;
   last.click();
   await settle();
   expect(last.getAttribute("aria-pressed")).toBe("true");
   chart.element.querySelector<HTMLButtonElement>(".diag-pick-back")!.click();
   expect(document.activeElement).toBe(last);
   more.click();
-  expect(visible()).toBe(7);
+  expect(visible()).toBe(8);
   expect(chart.element.classList.contains("has-pick")).toBe(false);
 });
 
@@ -103,7 +103,7 @@ test("the selected finding keeps its line and code when a previous snippet arriv
   document.body.replaceChildren(chart.element);
   await chart.reload();
   await settle();
-  chart.element.querySelectorAll<HTMLButtonElement>(".diag-chart-pick")[1]!.click();
+  chart.element.querySelectorAll<HTMLButtonElement>(".diag-chart-preview")[1]!.click();
   await settle();
   const rows = chart.element.querySelectorAll<HTMLButtonElement>(".diag-pick-open");
   rows[1]!.click();
@@ -163,7 +163,7 @@ test.each([1, 50, 51, 80])("a group of %i: the button, the ticks and the sent fi
   document.body.replaceChildren(chart.element);
   await chart.reload();
   await settle();
-  chart.element.querySelector<HTMLButtonElement>(".diag-chart-pick")?.click();
+  chart.element.querySelector<HTMLButtonElement>(".diag-chart-preview")?.click();
   await settle();
   const primary = (): HTMLButtonElement => chart.element.querySelector<HTMLButtonElement>(".diag-pick-actions .diag-primary")!;
   expect(primary().textContent).toBe(`Исправить всю группу · ${count}…`);
@@ -195,4 +195,55 @@ test.each([1, 50, 51, 80])("a group of %i: the button, the ticks and the sent fi
   expect(primary().textContent).toBe(`Исправить всю группу · ${count}…`);
   primary().click();
   expect(whole).toEqual([count]);
+});
+
+test("an empty filtered chart explains the result and offers a reset", async () => {
+  const client = { request: async () => ({ ...GROUPS, total: 0, groups: 0, items: [],
+    totals: { errors: 0, warnings: 0, notes: 0 } }) } as unknown as WsClient;
+  const store = new DiagnosticsStore();
+  store.setFilters({ rule: "missing" });
+  const chart = new ProblemsChart(document, client, "s", store, () => {}, () => {});
+  document.body.replaceChildren(chart.element);
+  await chart.reload();
+  await settle();
+  expect(chart.element.textContent).toContain("Проблем по этому фильтру нет");
+  const reset = Array.from(chart.element.querySelectorAll<HTMLButtonElement>("button"))
+    .find((button) => button.textContent === "Сбросить фильтр");
+  reset?.click();
+  expect(store.filters.rule).toBe("");
+});
+
+
+test("a chart bar opens its filtered list without dropping other filters", async () => {
+  const client = { request: async () => GROUPS } as unknown as WsClient;
+  const store = new DiagnosticsStore();
+  store.setFilters({ role: "test" });
+  store.setMode("chart");
+  const chart = new ProblemsChart(document, client, "s", store, () => {}, () => {});
+  document.body.replaceChildren(chart.element);
+  await chart.reload();
+  await settle();
+  chart.element.querySelectorAll<HTMLButtonElement>(".diag-chart-pick")[1]?.click();
+  expect(store.mode).toBe("list");
+  expect(store.filters).toMatchObject({ role: "test", extension: "pyright", check_id: "types", rule: "x" });
+});
+
+test("Escape from the finding inspector returns focus to its opening row", async () => {
+  const { ProblemsView } = await import("../src/views/diagnostics/problems_view");
+  const client = { request: async () => ({ state: "ok", lines: [] }) } as unknown as WsClient;
+  const store = new DiagnosticsStore();
+  const view = new ProblemsView(document, client, "s", store, () => {}, () => {}, () => {}, () => {}, () => {});
+  document.body.replaceChildren(view.element);
+  const row = document.createElement("button");
+  row.className = "diag-item-open";
+  view.element.querySelector(".diag-list")?.append(row);
+  expect(row.isConnected).toBe(true);
+  store.subscribe(() => view.showSelected());
+  row.focus();
+  store.select(FINDINGS.items[0]!);
+  const inspector = view.element.querySelector<HTMLElement>(".diag-inspector")!;
+  expect(inspector.hidden).toBe(false);
+  inspector.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  expect(store.selected).toBeNull();
+  expect(document.activeElement).toBe(row);
 });

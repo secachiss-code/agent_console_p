@@ -293,7 +293,7 @@ export class ClientApplication {
     });
     this.approvalPanel = this.approvals !== null
       ? new ApprovalPanel(this.view.approvalHost, this.approvals, (id) =>
-          this.storeValue.list(this.projectId).find((session) => session.sessionId === id)?.title,
+          `${projectNameOf(bootstrap.projectRoot ?? "")} · ${this.storeValue.list(this.projectId).find((session) => session.sessionId === id)?.title ?? id}`,
         (id) => { this.openWorkspace(this.projectId, id); })
       : null;
     this.settingsMenu = live ? new SettingsMenu(
@@ -962,7 +962,21 @@ class ClientView {
     this.approvalHost.className = "client-approval";
     main.append(this.shellHost, this.approvalHost);
 
-    container.append(this.detail, sidebar, main, this.dialog);
+    const toggle = this.createElement("button");
+    toggle.type = "button";
+    toggle.className = "workspace-toggle";
+    toggle.setAttribute("aria-expanded", "true");
+    const updateToggle = (): void => {
+      const folded = sidebar.dataset.folded === "true";
+      toggle.textContent = `${folded ? "▸" : "▾"} ${this.projectName.textContent} · Сессии`;
+      toggle.setAttribute("aria-expanded", String(!folded));
+    };
+    toggle.addEventListener("click", () => {
+      sidebar.dataset.folded = String(sidebar.dataset.folded !== "true");
+      updateToggle();
+    });
+    updateToggle();
+    container.append(this.detail, toggle, sidebar, main, this.dialog);
     root.append(container);
   }
 
@@ -981,6 +995,8 @@ class ClientView {
     const trimmed = projectRoot.replace(/\/+$/, "");
     const cut = trimmed.lastIndexOf("/");
     this.projectName.textContent = projectNameOf(projectRoot);
+    const toggle = this.projectName.closest?.(".client")?.querySelector(".workspace-toggle");
+    if (toggle) toggle.textContent = `▾ ${this.projectName.textContent} · Сессии`;
     // The path is clipped from the left (rtl); the LRM keeps its slashes in place.
     this.projectPath.textContent = `\u200e${cut <= 0 ? "/" : trimmed.slice(0, cut)}\u200e`;
     this.projectPath.title = projectRoot;

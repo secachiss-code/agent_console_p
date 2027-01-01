@@ -61,6 +61,15 @@ export class FindingInspector {
         () => { copy.textContent = "Скопировано"; }, () => { copy.textContent = "Не удалось"; });
     }, "diag-small");
     place.append(el(doc, "code", "diag-place", `${item.path} · строка ${item.line}, столбец ${item.column}`), copy);
+    if (item.path && item.line > 0) {
+      place.append(button(doc, "Открыть код", () => {
+        this.element.dispatchEvent(new CustomEvent("aconsole:finding-code", {
+          bubbles: true, detail: { path: item.path, line: item.line },
+        }));
+      }, "diag-small"));
+    } else {
+      place.replaceChildren(el(doc, "span", "diag-muted", "Анализатор не указал положение в файле."));
+    }
     const message = el(doc, "section", "diag-message-full");
     message.append(el(doc, "h4", "", "Сообщение анализатора"), el(doc, "pre", "diag-original", item.message));
     if (item.truncated) message.append(el(doc, "p", "diag-muted", "Сообщение сокращено в отчёте."));
@@ -82,7 +91,8 @@ export class FindingInspector {
       : "Эта проверка не исправляет сама: исправление делает агент.");
     this.element.replaceChildren(head, place, message, status, code, actions, auto);
     title.focus({ preventScroll: true });
-    void this.snippet(item, code, request);
+    if (item.path && item.line > 0) void this.snippet(item, code, request);
+    else code.hidden = true;
   }
 
   private async snippet(item: FindingItem, host: HTMLElement, request: number): Promise<void> {
