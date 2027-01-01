@@ -42,28 +42,40 @@ class LoopbackWebSocket(WebSocketPort):
 
     @override
     async def receive(self) -> str | bytes | None:
-        """Return one complete text/binary message, or ``None`` on close."""
+        """Return one complete text/binary message, or ``None`` on close.
+
+        A message may come in several frames, with control frames between them."""
+        kind, parts = _OP_CONTINUATION, bytearray()
         while not self._closed:
             frame = await self._read_frame()
             if frame is None:
                 return None
-            opcode, payload = frame
+            final, opcode, payload = frame
             if opcode == _OP_CLOSE:
                 await self.close()
                 return None
             if opcode == _OP_PING:
                 await self._send_frame(_OP_PONG, payload)
                 continue
-            if opcode == _OP_PONG or opcode == _OP_CONTINUATION:
+            if opcode == _OP_PONG:
                 continue
-            if opcode == _OP_TEXT:
-                try:
-                    return payload.decode("utf-8")
-                except UnicodeDecodeError:
-                    await self.close()
-                    return None
-            if opcode == _OP_BINARY:
-                return payload
+            # A continuation needs a beginning, and a new message the end of the last one.
+            begins = opcode in (_OP_TEXT, _OP_BINARY)
+            if begins == (kind != _OP_CONTINUATION) or not (begins or opcode == _OP_CONTINUATION) \
+                    or len(parts) + len(payload) > MAX_MESSAGE_BYTES:
+                await self.close()
+                return None
+            kind = opcode if begins else kind
+            parts += payload
+            if not final:
+                continue
+            if kind == _OP_BINARY:
+                return bytes(parts)
+            try:
+                return parts.decode("utf-8")
+            except UnicodeDecodeError:
+                await self.close()
+                return None
         return None
 
     @override
@@ -87,7 +99,7 @@ class LoopbackWebSocket(WebSocketPort):
             pass
         await limits.finish(self._writer)
 
-    async def _read_frame(self) -> tuple[int, bytes] | None:
+    async def _read_frame(self) -> tuple[bool, int, bytes] | None:
         head = await self._readexactly(2)
         if head is None:
             return None
@@ -117,7 +129,7 @@ class LoopbackWebSocket(WebSocketPort):
         payload = await self._readexactly(length)
         if payload is None:
             return None
-        return (opcode, _unmask(payload, mask))
+        return (bool(first & 0x80), opcode, _unmask(payload, mask))
 
     async def _readexactly(self, size: int) -> bytes | None:
         if size == 0:
@@ -146,7 +158,9 @@ class LoopbackWebSocket(WebSocketPort):
 
 
 def _unmask(payload: bytes, mask: bytes) -> bytes:
-    return bytes(value ^ mask[index % 4] for index, value in enumerate(payload))
+    size = len(payload)
+    pattern = (mask * (size // 4 + 1))[:size]
+    return (int.from_bytes(payload) ^ int.from_bytes(pattern)).to_bytes(size)
 
 
 __all__ = ["LoopbackWebSocket"]

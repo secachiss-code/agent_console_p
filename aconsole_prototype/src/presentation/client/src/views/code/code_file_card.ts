@@ -182,6 +182,10 @@ export class CodeFileCard {
     const doc = this.doc;
     const box = el(doc, "section", "code-source");
     box.append(el(doc, "h4", "", "Исходник"));
+    if (!detail.text && detail.lines > 0) {
+      box.append(el(doc, "p", "diag-muted", "Текст не хранится: это файл данных больше 64 КБ."));
+      return box;
+    }
     const lines = detail.text.split("\n");
     const pre = el(doc, "pre", "code-lines");
     pre.tabIndex = 0;

@@ -15,8 +15,12 @@ from infrastructure.index.project_indexer_dto import IndexState, IndexStatus
 from infrastructure.persistence.code_index_reads import index_counts, line_hits
 from infrastructure.persistence.code_map_reads import path_hits
 from infrastructure.persistence.file_inventory_store import outdated_paths
+from infrastructure.persistence.keyed_loop_locks import KeyedLoopLocks
 from infrastructure.persistence.project_db_registry import ProjectResources
 from infrastructure.persistence.visible_projects_reads import all_hits
+
+_searches = KeyedLoopLocks()
+"""One search of a project at a time: the others must not take every read connection."""
 
 
 async def index_panel(
@@ -38,13 +42,20 @@ async def index_panel(
         return {"data": hits, "status": status, "notice":
                 f"Not searched: {describe_missing(missing)}." if missing else ""}
     project = resources.project_id
-    with resources.reads.connection() as connection:
-        stale = outdated_paths(connection)
-        found = tuple({**hit, "outdated": hit["path"] in stale}
-                      for hit in (*path_hits(connection, project, query),
-                                  *line_hits(connection, project, query)))
+    # A text that is in no word start needs a scan of the whole project.
+    async with _searches[project]:
+        found = await asyncio.to_thread(_find, resources, query)
     return {"data": found or await search_tracked(services.root(), project, query),
             "status": status}
+
+
+def _find(resources: ProjectResources, query: str) -> tuple[dict[str, object], ...]:
+    project = resources.project_id
+    with resources.reads.connection() as connection:
+        stale = outdated_paths(connection)
+        return tuple({**hit, "outdated": hit["path"] in stale}
+                     for hit in (*path_hits(connection, project, query),
+                                 *line_hits(connection, project, query)))
 
 
 def _status(resources: ProjectResources, services: WorkspaceServices) -> IndexStatus:

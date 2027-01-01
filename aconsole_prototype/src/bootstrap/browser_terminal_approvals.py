@@ -30,6 +30,8 @@ from infrastructure.pty.local_pty_launch import LocalPtyLaunch
 from infrastructure.pty.pty_session import PtySession
 
 _servers: dict[str, OpenCodeServer] = {}
+_stopping: set[asyncio.Task[None]] = set()
+"""Held until done: a forgotten task may be dropped and leave its server running."""
 
 
 async def prepare_launch(
@@ -115,7 +117,15 @@ def abandon(approvals: BrowserApprovals | None, agent: AgentLaunch | None,
         approvals.forget(agent)
         server = _servers.pop(agent.token, None)
         if server is not None:
-            _ = asyncio.create_task(server.stop())
+            task = asyncio.create_task(server.stop())
+            _stopping.add(task)
+            task.add_done_callback(_stopping.discard)
+
+
+async def servers_stopped(timeout: float) -> None:
+    """Wait for the servers of launches that failed; the daemon is closing."""
+    if _stopping:
+        _ = await asyncio.wait(tuple(_stopping), timeout=max(0.0, timeout))
 
 
 def follow_exit(

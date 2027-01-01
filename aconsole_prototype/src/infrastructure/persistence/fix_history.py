@@ -2,12 +2,14 @@
 
 Every change of an item appends its whole new version to ``history.jsonl``; the
 last version of an id wins. A diff and the model's answer live in their own
-files, so the list stays small even after thousands of fixes.
+files; only the newest finished fixes are kept.
 """
 
 from __future__ import annotations
 
+import contextlib
 import os
+from collections.abc import Iterable
 from pathlib import Path
 from typing import final
 
@@ -20,6 +22,9 @@ _DECODER = msgspec.json.Decoder(FixItem)
 _BATCH = msgspec.json.Decoder(FixBatch)
 _POINT = msgspec.json.Decoder(TrendPoint)
 _POINTS = 500
+_KEPT = 200
+_FINISHED = frozenset(("applied", "discarded", "failed", "cancelled", "conflict",
+                       "no_cli", "skipped"))
 _COMPACT_AT = 4 * 1024 * 1024
 
 
@@ -75,30 +80,43 @@ class FixHistory:
             return ""
 
     def _load(self) -> None:
-        try:
-            for line in self._batches.read_bytes().splitlines():
-                batch = _BATCH.decode(line)
-                self.batches[batch.batch_id] = batch
-        except (OSError, msgspec.DecodeError):
-            pass
-        try:
-            for line in self._trend.read_bytes().splitlines()[-_POINTS:]:
-                self.trend.append(_POINT.decode(line))
-        except (OSError, msgspec.DecodeError):
-            pass
-        try:
-            lines = self._log.read_bytes().splitlines()
-        except OSError:
-            return
-        for line in lines:
-            try:
-                item = _DECODER.decode(line)
-            except msgspec.DecodeError:
-                continue  # A line cut off by a crash.
+        self.batches = {batch.batch_id: batch for batch in _decoded(self._batches, _BATCH)}
+        self.trend = _decoded(self._trend, _POINT)[-_POINTS:]
+        for item in _decoded(self._log, _DECODER):
             self.items[item.fix_id] = item
+        self._forget_old()
+
+    def _forget_old(self) -> None:
+        """Keep the newest ``_KEPT`` finished fixes and every one that still waits."""
+        done = [item for item in self.items.values() if item.state in _FINISHED]
+        for item in done[:-_KEPT]:
+            del self.items[item.fix_id]
+            for path in (*self._folder.glob(f"{item.fix_id}.*"),
+                         *(self._folder / "events").glob(f"{item.fix_id}_*.jsonl")):
+                path.unlink(missing_ok=True)
+        if len(done) <= _KEPT:
+            return
+        self._compact()
+        used = {item.batch_id for item in self.items.values()}
+        self.batches = {key: batch for key, batch in self.batches.items() if key in used}
+        _write(self._batches, self.batches.values())
+        _write(self._trend, self.trend)
 
     def _compact(self) -> None:
-        temporary = self._log.with_suffix(".tmp")
-        _ = temporary.write_bytes(b"".join(
-            msgspec.json.encode(item) + b"\n" for item in self.items.values()))
-        os.replace(temporary, self._log)
+        _write(self._log, self.items.values())
+
+
+def _decoded[T](path: Path, decoder: msgspec.json.Decoder[T]) -> list[T]:
+    """Every whole line; one cut off by a crash does not hide those after it."""
+    found: list[T] = []
+    with contextlib.suppress(OSError):
+        for line in path.read_bytes().splitlines():
+            with contextlib.suppress(msgspec.DecodeError):
+                found.append(decoder.decode(line))
+    return found
+
+
+def _write(path: Path, values: Iterable[msgspec.Struct]) -> None:
+    temporary = path.with_suffix(".tmp")
+    _ = temporary.write_bytes(b"".join(msgspec.json.encode(value) + b"\n" for value in values))
+    os.replace(temporary, path)

@@ -28,6 +28,7 @@ from core.errors.aconsole_error import AconsoleError
 from core.errors.error_category import ErrorCategory
 from core.errors.error_code import ErrorCode
 from infrastructure.persistence.cache_db import CacheDb, open_cache
+from infrastructure.persistence.database_compaction import compact
 from infrastructure.persistence.keyed_loop_locks import KeyedLoopLocks
 from infrastructure.persistence.migration_lock import migrate
 from infrastructure.persistence.project_resources_dto import ProjectResources
@@ -53,7 +54,6 @@ type CacheFactory = Callable[[Path], CacheDb]
 
 
 class ProjectDbRegistry:
-    """Single-flight owner of the E1 persistence contour per project id."""
     def __init__(
         self,
         resolve_state_path: StatePathResolver,
@@ -120,7 +120,6 @@ class ProjectDbRegistry:
             await release(published, timeout=self._close_timeout)
 
     async def aclose(self, project_id: str) -> None:
-        """Async alias matching the lifecycle vocabulary."""
         await self.close(project_id)
 
     def get(self, project_id: str) -> ProjectResources | None:
@@ -147,6 +146,7 @@ class ProjectDbRegistry:
         cache: CacheDb | None = None
         try:
             _ = await self._migration(state_path)
+            _ = await asyncio.to_thread(compact, state_path)
             writer = self._writer_factory(state_path)
             writer.start()
             await await_writer_ready(writer)

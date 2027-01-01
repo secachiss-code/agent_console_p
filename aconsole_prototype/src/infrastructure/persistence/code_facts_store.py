@@ -8,6 +8,7 @@ file had before its first change, as the base of the local comparison.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import sqlite3
 import time
@@ -15,8 +16,10 @@ from contextlib import closing
 
 from domain.analysis.code_facts_dto import FileMetrics, RoleHints, Verdict
 from domain.analysis.file_roles import classify_role
+from infrastructure.persistence.stored_text_store import stored_text
 
 BASELINE_LIMIT = 100 * 1024 * 1024
+_EMPTY = hashlib.sha256(b"").hexdigest()
 
 
 def save_facts(
@@ -53,9 +56,8 @@ def note_change(
 ) -> None:
     """Record that ``path`` now has ``digest``; nothing when the saved file is equal."""
     with closing(connection.execute(
-        """SELECT body_hash, (SELECT content_snippet FROM files_fts WHERE files_fts.path = ?)
-        FROM code_files WHERE path = ?""", (path, path))) as cursor:
-        row: tuple[object, object] | None = cursor.fetchone()  # pyright: ignore[reportAny]
+        "SELECT body_hash FROM code_files WHERE path = ?", (path,))) as cursor:
+        row: tuple[object] | None = cursor.fetchone()  # pyright: ignore[reportAny]
     previous = "" if row is None else str(row[0])
     if previous == digest:
         return
@@ -63,23 +65,29 @@ def note_change(
     if base == digest:
         _forget(connection, path)
         return
-    if keep_text and row is not None and base is None and isinstance(row[1], str):
-        _keep(connection, path, previous, row[1])
+    if keep_text and row is not None and base is None:
+        _keep_stored(connection, path, previous)
     _record(connection, path, "modified" if row is not None else "added", digest, previous)
+
+
+def _keep_stored(connection: sqlite3.Connection, path: str, digest: str) -> None:
+    """An empty text of a file that is not empty was not stored: it is no base for a diff."""
+    text = stored_text(connection, path)
+    if text is not None and (text or digest == _EMPTY):
+        _keep(connection, path, digest, text)
 
 
 def note_removal(connection: sqlite3.Connection, path: str, *, track: bool = True,
                  keep_text: bool = False) -> None:
     with closing(connection.execute(
-        """SELECT body_hash, (SELECT content_snippet FROM files_fts WHERE files_fts.path = ?)
-        FROM code_files WHERE path = ?""", (path, path))) as cursor:
-        row: tuple[object, object] | None = cursor.fetchone()  # pyright: ignore[reportAny]
+        "SELECT body_hash FROM code_files WHERE path = ?", (path,))) as cursor:
+        row: tuple[object] | None = cursor.fetchone()  # pyright: ignore[reportAny]
     _ = connection.execute("DELETE FROM code_file_facts WHERE path = ?", (path,))
     _ = connection.execute("DELETE FROM code_functions WHERE path = ?", (path,))
     if row is None or not track:
         return
-    if keep_text and _baseline_hash(connection, path) is None and isinstance(row[1], str):
-        _keep(connection, path, str(row[0]), row[1])
+    if keep_text and _baseline_hash(connection, path) is None:
+        _keep_stored(connection, path, str(row[0]))
     _record(connection, path, "removed", "", str(row[0]))
 
 

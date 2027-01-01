@@ -54,7 +54,7 @@ class WebTools:
         if tool == "project_tree":
             return Found(await asyncio.to_thread(list_files, self.root, _text(args, "path")))
         if tool == "code_search":
-            return Found(self._search(_text(args, "query").strip()))
+            return Found(await asyncio.to_thread(self._search, _text(args, "query").strip()))
         if tool == "project_status":
             return Found(msgspec.json.encode(await self.read.status(None)).decode())
         if tool == "project_findings":
@@ -66,7 +66,8 @@ class WebTools:
                 names = ", ".join(self.skills) or "ни одного"
                 raise ValueError(f"Нет такого скилла. Есть: {names}")
             return Found(skill.body)
-        return Found(self._history(_text(args, "query").strip().casefold()))
+        return Found(await asyncio.to_thread(
+            self._history, _text(args, "query").strip().casefold()))
 
     def _search(self, query: str) -> str:
         if len(query) < 2:

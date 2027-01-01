@@ -6,6 +6,7 @@ import asyncio
 import hashlib
 import json
 import os
+from collections.abc import Iterable
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from time import time_ns
@@ -66,6 +67,16 @@ def read_dialog_cached(path: Path) -> dict[str, JsonValue]:
         _SNAPSHOTS[path] = known
     # Callers overwrite top-level keys of a stopped agent; the cached value stays intact.
     return dict(known[1])
+
+
+def forget_dialogs(
+    settings: Path, project: str, session: str, profiles: Iterable[str],
+) -> None:
+    """Remove what the agents of a deleted session said, whatever profile they used."""
+    for profile in profiles:
+        path = dialog_path(settings, project, session, profile)
+        _ = _SNAPSHOTS.pop(path, None)
+        path.unlink(missing_ok=True)
 
 
 @final
@@ -208,11 +219,12 @@ class DialogState:
         self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         with NamedTemporaryFile(dir=self.path.parent, delete=False) as stream:
             temporary = Path(stream.name)
-            _ = stream.write(raw)
-        try:
-            os.replace(temporary, self.path)
-        finally:
-            temporary.unlink(missing_ok=True)
+            try:
+                _ = stream.write(raw)
+                stream.flush()
+                os.replace(temporary, self.path)
+            finally:
+                temporary.unlink(missing_ok=True)
         # PTY output is a notification only. The daemon reads the atomic projection.
         if self.notify:
             print("update", flush=True)

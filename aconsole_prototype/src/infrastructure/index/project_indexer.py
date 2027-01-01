@@ -133,6 +133,8 @@ class ProjectIndexer:
             changed = bool(work.records or work.removed)
             if first or changed:
                 await self._publish(work, known)
+            if first:
+                await work.forget_data((self._files or {}).values())
         except BaseException as error:
             if work is not None:
                 # A part of the pass may be saved: the memory of this object is not true now.

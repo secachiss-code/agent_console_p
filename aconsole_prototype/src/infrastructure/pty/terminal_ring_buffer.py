@@ -1,13 +1,16 @@
 """Keep the newest 2 MiB of terminal bytes.
 
-``write`` appends a chunk and discards the oldest bytes once the tail
-exceeds capacity. A chunk larger than the capacity contributes only its
-own tail. ``snapshot`` returns the bytes currently retained.
+``write`` appends a chunk and drops whole old chunks, cutting only the oldest
+one that is left. So a full buffer costs as much as the chunk, not a copy of
+everything kept. ``snapshot`` joins the bytes currently retained.
 """
 
 from __future__ import annotations
 
+from collections import deque
+
 _CAPACITY = 2 * 1024 * 1024
+_JOIN = 4096  # small chunks are joined, so that one byte does not cost a whole object
 
 
 class TerminalRingBuffer:
@@ -15,15 +18,26 @@ class TerminalRingBuffer:
 
     def __init__(self, capacity: int = _CAPACITY) -> None:
         self._capacity: int = capacity
-        self._tail: bytearray = bytearray()
+        self._size: int = 0
+        self._chunks: deque[bytes] = deque()
 
     def write(self, data: bytes) -> None:
-        capacity = self._capacity
-        tail = self._tail
-        tail.extend(data[-capacity:])
-        if len(tail) > capacity:
-            tail = tail[-capacity:]
-            self._tail = tail
+        chunk = bytes(data[-self._capacity:]) if self._capacity else b""
+        if not chunk:
+            return
+        chunks = self._chunks
+        self._size += len(chunk)
+        if chunks and len(chunks[-1]) + len(chunk) <= _JOIN:
+            chunk = chunks.pop() + chunk
+        chunks.append(chunk)
+        while self._size > self._capacity:
+            oldest = chunks.popleft()
+            extra = self._size - self._capacity
+            if len(oldest) > extra:
+                chunks.appendleft(oldest[extra:])
+                self._size = self._capacity
+            else:
+                self._size -= len(oldest)
 
     def snapshot(self) -> bytes:
-        return bytes(self._tail)
+        return b"".join(self._chunks)

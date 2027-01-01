@@ -11,6 +11,7 @@ from uuid import UUID
 from application.use_cases.read_app_snapshot import Principal
 from bootstrap.browser_approvals import BrowserApprovals
 from bootstrap.browser_errors import invalid as _invalid
+from bootstrap.browser_terminal_approvals import servers_stopped
 from bootstrap.browser_terminal_entry import BrowserTerminal, TerminalKey, stopped_status
 from bootstrap.browser_terminal_launch import TerminalLauncher, manager_key
 from bootstrap.browser_terminal_profile import SessionHome
@@ -174,6 +175,7 @@ class BrowserTerminals:
         _ = await asyncio.gather(
             *(self._manager.stop(manager_key(key)) for key in tuple(self._sessions)))
         await self._exits.finish_before(deadline - _CLOSE_RESERVE_S)
+        await servers_stopped(deadline - _CLOSE_RESERVE_S - asyncio.get_running_loop().time())
         await self._limits.close()
 
     def _get(self, principal: Principal, session_id: str, terminal: UUID) -> BrowserTerminal:

@@ -19,12 +19,13 @@ from bootstrap.settings_lease import SettingsLease
 from bootstrap.web_delivery_coordinator import coordinator
 from contracts import browser_command_dto as dto
 from domain.entities.work_session import WorkSession
+from infrastructure.agents.dialog_state import forget_dialogs as forget_agent_dialogs
 from infrastructure.persistence.browser_session_store import (
     delete_session,
     set_status,
     set_title,
 )
-from infrastructure.persistence.local_workspace import list_sessions
+from infrastructure.persistence.local_workspace import list_profiles, list_sessions
 from infrastructure.persistence.project_db_registry import ProjectResources
 from infrastructure.persistence.session_repository import load_session
 from infrastructure.persistence.terminal_profile_store import forget_profile
@@ -83,6 +84,10 @@ class BrowserSessions:
                                    + "его в диалоге Web, затем удалите сессию.")
             with self._settings.connection as settings:
                 forget_profile(settings, project, session_id)
+                profiles = list_profiles(settings)
+            if self._settings.path is not None:
+                await asyncio.to_thread(
+                    forget_agent_dialogs, self._settings.path, project, session_id, profiles)
             folder = Path(session.worktree_path)
             if folder.name == session_id and folder.parent.name == "worktrees":
                 await asyncio.to_thread(_remove_folder, folder)

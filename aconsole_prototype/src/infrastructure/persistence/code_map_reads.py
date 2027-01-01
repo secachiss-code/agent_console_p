@@ -6,6 +6,8 @@ import json
 import sqlite3
 from contextlib import closing
 
+from infrastructure.persistence.stored_text_store import stored_text
+
 _MAP_LIMIT = 4000
 ROLE_FILTERS = ("source", "test", "ci", "all")
 
@@ -62,12 +64,11 @@ def file_detail(connection: sqlite3.Connection, path: str) -> dict[str, object] 
     functions = [{**row, "points": json.loads(str(row["points"]))} for row in _rows(
         connection, """SELECT qualname, name, line_start, line_end, complexity, points, test
         FROM code_functions WHERE path = ? ORDER BY line_start""", (path,))]
-    text = _rows(connection, "SELECT content_snippet AS text FROM files_fts WHERE path = ?",
-                 (path,))
+    text = stored_text(connection, path) or ""
     state = _rows(connection, "SELECT state, error FROM file_inventory WHERE path = ?", (path,))
     override = _rows(connection, "SELECT pattern, role FROM code_role_overrides")
     return {
-        **facts[0], "functions": functions, "text": text[0]["text"] if text else "",
+        **facts[0], "functions": functions, "text": text,
         "state": state[0] if state else None,
         "overrides": [row for row in override
                       if row["pattern"] == path or path.startswith(str(row["pattern"]))

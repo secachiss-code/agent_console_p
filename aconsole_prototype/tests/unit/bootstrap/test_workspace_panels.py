@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import sqlite3
+import time
 from contextlib import closing
 from pathlib import Path
 
@@ -16,6 +17,7 @@ from tests.unit.bootstrap.workspace_rig import (
 )
 
 from application.use_cases.token_usage_event import TokenUsageEvent
+from bootstrap import browser_terminal_approvals, workspace_index_panel
 from contracts.browser_command_dto import SessionRefParams
 from core.errors.aconsole_error import AconsoleError
 from infrastructure.agents.usage_log_dto import UsageLogKind, UsageSource
@@ -246,5 +248,49 @@ def test_index_covers_documents_skips_secrets_and_finds_parts_of_words(tmp_path:
             assert [row["path"] for row in rows_of({"data": changes["files"]})] == ["a.py"]
             with pytest.raises(AconsoleError):
                 _ = await rig.panel(session, "index", view="file", path="../etc/passwd")
+
+    asyncio.run(scenario())
+
+
+def test_a_slow_search_does_not_hold_the_daemon(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def slow(*_: object) -> tuple[dict[str, object], ...]:
+        time.sleep(0.4)
+        return ({"path": "a.py", "line": 1, "content_snippet": "x", "symbol_name": ""},)
+
+    monkeypatch.setattr(workspace_index_panel, "line_hits", slow)
+
+    async def scenario() -> None:
+        async with WorkspaceRig(tmp_path) as rig:
+            _ = rig.profile("codex", "")
+            session = await rig.session("Search", "codex")
+            found = [asyncio.create_task(rig.panel(session, "index", "zz")) for _ in range(2)]
+            longest, last = 0.0, time.monotonic()
+            while not all(task.done() for task in found):
+                await asyncio.sleep(0.01)
+                longest, last = max(longest, time.monotonic() - last), time.monotonic()
+            assert all(len(rows_of(task.result())) == 1 for task in found)
+            assert longest < 0.3
+
+    asyncio.run(scenario())
+
+
+def test_the_server_of_a_failed_launch_is_stopped_before_the_daemon_ends(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        async with WorkspaceRig(tmp_path) as rig:
+            agent = rig.approvals.register(rig.project, "s", "opencode", str(tmp_path), None, None)
+            ended: list[bool] = []
+
+            class Server:
+                async def stop(self) -> None:
+                    await asyncio.sleep(0.1)
+                    ended.append(True)
+
+            servers = browser_terminal_approvals.__dict__["_servers"]
+            servers[agent.token] = Server()
+            browser_terminal_approvals.abandon(rig.approvals, agent, None, None)
+            await rig.terminals.close_before(asyncio.get_running_loop().time() + 5)
+            assert ended == [True]
 
     asyncio.run(scenario())

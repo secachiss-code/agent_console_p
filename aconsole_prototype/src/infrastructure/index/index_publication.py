@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 import sqlite3
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from typing import final
 
 from domain.analysis.analysis_dto import FileRecord
@@ -35,6 +35,7 @@ from infrastructure.persistence.file_inventory_store import (
     save_record,
 )
 from infrastructure.persistence.sqlite_writer_thread import SqliteWriterThread
+from infrastructure.persistence.stored_text_store import forget_texts, keeps_text
 
 _PORTION_S = 0.1  # how long one commit of the index may hold the writer
 _MANY = 500  # changed files after which all links are drawn again
@@ -94,6 +95,15 @@ class IndexPublication:
 
         return await self._writer.submit(commit)
 
+    async def forget_data(self, records: Iterable[FileRecord]) -> None:
+        """Drop texts of data files saved by an earlier version; the revision stays."""
+        paths = [item.path for item in records if not keeps_text(item.path, item.size)]
+        while paths:
+            part = tuple(paths)
+            done = await self._writer.submit(
+                lambda connection, part=part: forget_texts(connection, part, _PORTION_S))
+            paths = paths[done:]
+
     async def _portions[T](
         self, items: Sequence[T], write: Callable[[sqlite3.Connection, T, int], None],
     ) -> None:
@@ -122,9 +132,10 @@ class IndexPublication:
         if result is not None:
             kind = language(path)
             before = declarations(connection, path)
+            keep = keeps_text(path, item.record.size)
             replace_file(connection, self._project, FileIndex.from_parse(
-                path, result, language=kind, content_snippet=item.text,
-                body_hash=item.record.digest))
+                path, result, language=kind, content_snippet=item.text if keep else "",
+                body_hash=item.record.digest, loc=None if keep else item.text.count("\n")))
             save_links(connection, path, kind, result)
             if declarations(connection, path) != before:
                 self._declared.add(kind)
