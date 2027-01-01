@@ -1,14 +1,14 @@
 """K01: two concept editors share one CAS-protected revision history.
 
 The test uses state revision 0004, the real project writer and read pool, and
-the K01 use case over the SQLite concept unit of work. Revision 1 is created
+the SQLite concept unit of work. Revision 1 is created
 first. Two editors then save with ``expected_revision=1``; exactly one commits
 revision 2 and the other receives ``CONCEPT_REVISION_CONFLICT``. Repeating the
 race at ``expected=2`` yields exactly one revision 3. The earlier revisions and
 a neighbouring concept remain unchanged.
 
 Two additional checks cover the card's boundaries: a path-like slug is refused
-before the unit of work is called, and a forced failure while advancing the
+before any row is written, and a forced failure while advancing the
 head rolls back the revision row inserted in the same transaction.
 """
 
@@ -19,17 +19,13 @@ import sqlite3
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import cast, override
+from typing import cast
 
 import pytest
 
-from application.use_cases.save_concept_revision import (
-    ConceptBody,
-    ConceptRevision,
-    ConceptRevisionUnitOfWork,
-    ConceptSource,
-    SaveConceptRevision,
-)
+from application.use_cases.concept_body import ConceptBody
+from application.use_cases.concept_revision import ConceptRevision
+from application.use_cases.concept_source import ConceptSource
 from core.errors.aconsole_error import AconsoleError
 from core.errors.error_code import ErrorCode
 from infrastructure.persistence.concept_revision_store import (
@@ -67,31 +63,6 @@ class _Rig:
     writer: SqliteWriterThread
     reads: SqliteReadPool
     uow: SqliteConceptRevisionUnitOfWork
-    use_case: SaveConceptRevision
-
-
-class _CountingUow(ConceptRevisionUnitOfWork):
-    """A unit of work that proves a rejected slug never reaches I/O."""
-
-    def __init__(self) -> None:
-        self.calls: int = 0
-
-    @property
-    @override
-    def project_id(self) -> str:
-        return _PROJECT
-
-    @override
-    async def append_revision(
-        self,
-        slug: str,
-        expected_revision: int,
-        body: ConceptBody,
-    ) -> ConceptRevision:
-        self.calls += 1
-        raise AssertionError(
-            f"append_revision must not be called for {slug!r} at {expected_revision}",
-        )
 
 
 @pytest.mark.thread_unsafe
@@ -107,14 +78,14 @@ def test_failed_head_shift_rolls_back_the_inserted_body(tmp_path: Path) -> None:
 
 
 @pytest.mark.thread_unsafe
-def test_path_slug_is_rejected_before_io(tmp_path: Path) -> None:
+def test_path_slug_is_rejected_without_a_row(tmp_path: Path) -> None:
     asyncio.run(_path_slug(tmp_path))
 
 
 async def _expected_one_race(tmp_path: Path) -> None:
     rig = await _open(tmp_path)
     try:
-        first = await rig.use_case.execute(_PROJECT, _SLUG, 0, _BODY)
+        first = await rig.uow.append_revision(_SLUG, 0, _BODY)
         assert first.revision_num == 1
         assert first.slug == _SLUG
         assert first.revision == 1
@@ -128,8 +99,7 @@ async def _expected_one_race(tmp_path: Path) -> None:
             summary="Neighbour concept",
             markdown_content="Parser baseline text.",
         )
-        neighbour = await rig.use_case.execute(
-            _PROJECT,
+        neighbour = await rig.uow.append_revision(
             _NEIGHBOUR,
             0,
             neighbour_body,
@@ -138,7 +108,7 @@ async def _expected_one_race(tmp_path: Path) -> None:
 
         # expected=0 creates; a second create for the same slug is a conflict.
         with pytest.raises(AconsoleError) as create_conflict:
-            _ = await rig.use_case.execute(_PROJECT, _SLUG, 0, _BODY)
+            _ = await rig.uow.append_revision(_SLUG, 0, _BODY)
         assert create_conflict.value.code == ErrorCode.CONCEPT_REVISION_CONFLICT
         assert create_conflict.value.details["current_revision"] == 1
 
@@ -153,8 +123,8 @@ async def _expected_one_race(tmp_path: Path) -> None:
             markdown_content="Revision two from the right editor.",
         )
         race = await asyncio.gather(
-            rig.use_case.execute(_PROJECT, _SLUG, 1, left),
-            rig.use_case.execute(_PROJECT, _SLUG, 1, right),
+            rig.uow.append_revision(_SLUG, 1, left),
+            rig.uow.append_revision(_SLUG, 1, right),
             return_exceptions=True,
         )
         winner, loser = _one_winner_and_one_conflict(race)
@@ -184,8 +154,8 @@ async def _expected_one_race(tmp_path: Path) -> None:
             markdown_content="Revision three from the right editor.",
         )
         race_three = await asyncio.gather(
-            rig.use_case.execute(_PROJECT, _SLUG, 2, left_three),
-            rig.use_case.execute(_PROJECT, _SLUG, 2, right_three),
+            rig.uow.append_revision(_SLUG, 2, left_three),
+            rig.uow.append_revision(_SLUG, 2, right_three),
             return_exceptions=True,
         )
         winner_three, loser_three = _one_winner_and_one_conflict(race_three)
@@ -216,8 +186,7 @@ async def _expected_one_race(tmp_path: Path) -> None:
             clock_ms=lambda: _NOW_MS + 10,
         )
         with pytest.raises(AconsoleError) as foreign_error:
-            _ = await SaveConceptRevision(foreign).execute(
-                _OTHER_PROJECT,
+            _ = await foreign.append_revision(
                 _SLUG,
                 3,
                 replace(_BODY, markdown_content="Foreign write."),
@@ -231,7 +200,7 @@ async def _expected_one_race(tmp_path: Path) -> None:
 async def _failed_head_shift(tmp_path: Path) -> None:
     rig = await _open(tmp_path)
     try:
-        created = await rig.use_case.execute(_PROJECT, "rollback-target", 0, _BODY)
+        created = await rig.uow.append_revision("rollback-target", 0, _BODY)
         assert created.revision_num == 1
 
         await rig.writer.submit(lambda connection: _execute(connection, _FAIL_HEAD_TRIGGER))
@@ -241,7 +210,7 @@ async def _failed_head_shift(tmp_path: Path) -> None:
             markdown_content="This body must not survive a failed head shift.",
         )
         with pytest.raises(sqlite3.IntegrityError):
-            _ = await rig.use_case.execute(_PROJECT, "rollback-target", 1, attempted)
+            _ = await rig.uow.append_revision("rollback-target", 1, attempted)
         await rig.writer.submit(
             lambda connection: _execute(
                 connection,
@@ -260,21 +229,10 @@ async def _failed_head_shift(tmp_path: Path) -> None:
 
 
 async def _path_slug(tmp_path: Path) -> None:
-    counting = _CountingUow()
-    with pytest.raises(AconsoleError) as before_io:
-        _ = await SaveConceptRevision(counting).execute(
-            _PROJECT,
-            "../outside",
-            0,
-            _BODY,
-        )
-    assert before_io.value.code == ErrorCode.SCOPE_VIOLATION
-    assert counting.calls == 0
-
     rig = await _open(tmp_path)
     try:
         with pytest.raises(AconsoleError) as real:
-            _ = await rig.use_case.execute(_PROJECT, "../outside", 0, _BODY)
+            _ = await rig.uow.append_revision("../outside", 0, _BODY)
         assert real.value.code == ErrorCode.SCOPE_VIOLATION
         assert _scalar(rig.reads, "SELECT COUNT(*) FROM concept_documents") == 0
         assert _scalar(rig.reads, "SELECT COUNT(*) FROM concept_revisions") == 0
@@ -303,7 +261,6 @@ async def _open(tmp_path: Path) -> _Rig:
         writer=writer,
         reads=reads,
         uow=uow,
-        use_case=SaveConceptRevision(uow),
     )
 
 

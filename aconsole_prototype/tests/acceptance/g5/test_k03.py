@@ -1,4 +1,4 @@
-from infrastructure.research.secret_redactor import redact_export
+from application.context.secret_redactor import redact_export
 
 
 def test_export_redacts_header_and_explicit_secret() -> None:

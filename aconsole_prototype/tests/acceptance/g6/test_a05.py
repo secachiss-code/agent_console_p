@@ -5,15 +5,14 @@ from collections.abc import Sequence
 from domain.entities.freeze_contract_item import FreezeContractItem
 from domain.entities.plan_topology import PlanTopology
 from domain.enums.domain_enums import ActorRole, TopologyPhase
-from domain.policies.gate_profile_spec import GateProfileSpec
 
-_GATE = GateProfileSpec(
-    format_argv=("ruff", "format"),
-    fix_argv=("ruff", "check", "--fix"),
-    lint_argv=("ruff", "check"),
-    types_argv=("basedpyright",),
-    tests_argv=("pytest",),
-).as_mapping()
+_GATE: dict[str, tuple[str, ...]] = {
+    "format": ("ruff", "format"),
+    "fix": ("ruff", "check", "--fix"),
+    "lint": ("ruff", "check"),
+    "types": ("basedpyright",),
+    "tests": ("pytest",),
+}
 
 _INVARIANT = "public surface stays stable"
 _ARTIFACT = "reports/check.md"

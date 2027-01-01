@@ -52,8 +52,6 @@ _SPECS: dict[Echelon, EchelonSpec] = {
         subsystems=(
             "profiling",
             "tracemalloc",
-            "png_validator",
-            "ci_parity",
             "devtools_extractors",
         ),
     ),

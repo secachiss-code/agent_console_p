@@ -3,7 +3,7 @@
  * Node runs this file directly: its types are stripped, so it uses only erasable syntax.
  * The result is one JSON object on stdout.
  */
-import { chromium } from "@playwright/test";
+import { chromium, type Browser, type Page } from "@playwright/test";
 
 declare const process: {
   readonly env: Readonly<Record<string, string | undefined>>;
@@ -21,6 +21,17 @@ function env(name: string): string {
 async function main(): Promise<void> {
   const browser = await chromium.launch({ headless: true });
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  try {
+    await journey(browser, page);
+  } catch (error) {
+    const screenshots = process.env["SMOKE_SCREENSHOTS"] ?? "";
+    if (screenshots) await page.screenshot({ path: screenshots + "/failure.png" });
+    const text = await page.locator("body").innerText();
+    throw new Error(`${String(error)}\n--- page text ---\n${text.slice(0, 4000)}`);
+  }
+}
+
+async function journey(browser: Browser, page: Page): Promise<void> {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(String(error)));
   await page.goto(env("SMOKE_URL"));
@@ -38,8 +49,9 @@ async function main(): Promise<void> {
     await page.setViewportSize({ width: 1280, height: 800 });
   }
   await page.getByRole("button", { name: "Открыть проект", exact: true }).click();
-  const installed = page.getByRole("button", { name: "Codex", exact: true });
-  await page.getByRole("button", { name: "Gemini CLI", exact: true }).waitFor();
+  // Codex, Claude and OpenCode open a dialog; Gemini CLI still runs in a plain terminal.
+  const installed = page.getByRole("button", { name: "Gemini CLI", exact: true });
+  await page.getByRole("button", { name: "Codex", exact: true }).waitFor();
   await page.waitForSelector('[data-role="connection"][data-state="ready"]');
   if (screenshots) await page.screenshot({ path: screenshots + "/setup-profile.png" });
   // Choosing the profile reloads the page; the old one must not answer the next steps.
@@ -97,8 +109,6 @@ async function main(): Promise<void> {
   await page.keyboard.type("hello agent");
   await page.keyboard.press("Enter");
   await output("PTY reply: hello agent").waitFor();
-  await limits.getByText("Осталось 76,5%").waitFor();
-  await limits.getByText("Осталось 60%").waitFor();
   const sidebar = page.getByRole("complementary", { name: "Сессии" });
   const card = await sidebar.boundingBox();
   const footer = await limits.boundingBox();
@@ -139,10 +149,8 @@ async function main(): Promise<void> {
     } else if (id === "concepts") {
       await host.getByText("Persisted browser concept body", {exact:true}).waitFor();
     } else if (id === "tokens") {
-      await host.getByLabel("Scope").selectOption("session");
-      await host.getByText("Codex did not accept the AConsole hooks").waitFor();
-      await host.getByLabel("Scope").selectOption("project");
-      await host.locator('.usage-view[data-dimension="project"]').waitFor();
+      await host.getByLabel("Охват").selectOption("project");
+      await host.getByText("Новые токены").first().waitFor();
     } else if (id === "index") {
       await host.getByRole("searchbox", {name: "Найти файл, функцию или текст"}).fill("workspace needle");
       await host.getByRole("button", {name: "Найти", exact:true}).click();

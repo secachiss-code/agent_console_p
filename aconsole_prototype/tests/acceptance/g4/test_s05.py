@@ -11,11 +11,13 @@ from pathlib import Path
 
 import pytest
 
-from application.interfaces.outbound.ci_profile_runner_protocol import VerifiedCiProfile
+from application.interfaces.outbound.ci_profile_runner_protocol import (
+    VerifiedCiProfile,
+    VerifiedCiStage,
+)
 from core.errors.aconsole_error import AconsoleError
 from core.errors.error_category import ErrorCategory
 from core.errors.error_code import ErrorCode
-from infrastructure.quality.ci_profile import CiProfile
 from infrastructure.runtime.execution_target import ExecutionTarget, build_target
 from infrastructure.runtime.process_wait import ProcessResult
 from infrastructure.security.independent_gate_verifier import GateRunResult, IndependentGateVerifier
@@ -28,6 +30,13 @@ _KIND = "verifier"
 _MARKER = "marker.txt"
 _HOME = "/aconsole/fixture/agent-home"
 _LIMIT = 30.0
+
+
+@dataclass(frozen=True, slots=True)
+class _Profile:
+    version: int = 1
+    fail_fast: bool = True
+    stages: tuple[VerifiedCiStage, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -245,7 +254,7 @@ def _verify(
     moment = asyncio.get_running_loop().time() + _LIMIT if deadline is None else deadline
     return asyncio.create_task(
         verifier.verify(
-            CiProfile(1, True, ()),
+            _Profile(),
             checkout_oid=checkout_oid or tree.oid,
             deadline=moment,
         )

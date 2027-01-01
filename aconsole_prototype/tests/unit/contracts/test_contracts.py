@@ -6,8 +6,6 @@ import msgspec
 import pytest
 
 from contracts.agent_kind_enum import AgentKind
-from contracts.lean_schema import LeanSchema
-from contracts.mcp_catalog import McpCatalog
 from contracts.rpc_catalog import RpcCatalog
 from contracts.snapshot_dto import AppSnapshot, NodeSnapshot, SessionSnapshot
 from gen_ts_contracts import main as generate_contracts
@@ -30,14 +28,6 @@ def test_live_catalog_has_no_dead_methods() -> None:
     generated = (_UI / "catalog.ts").read_text(encoding="utf-8")
     for dead in (*RpcCatalog.DEAD, *RpcCatalog.DEAD_EVENTS):
         assert dead not in generated
-
-
-def test_mcp_lean_schema_stays_under_six_kib() -> None:
-    assert McpCatalog.encoded_size() <= 6 * 1024
-    assert LeanSchema.encoded_size() > 0
-    names = {tool.name for tool in McpCatalog.TOOLS}
-    assert "node_claim" in names
-    assert "code_profile" in names
 
 
 def test_snapshot_roundtrip() -> None:

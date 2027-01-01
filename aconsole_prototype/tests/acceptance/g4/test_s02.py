@@ -7,15 +7,15 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
-
-from core.errors.aconsole_error import AconsoleError
-from core.errors.error_category import ErrorCategory
-from core.errors.error_code import ErrorCode
-from infrastructure.security.environment_fixtures import (
+from tests.acceptance.g4.environment_fixtures import (
     environment_snapshot,
     matching_environment,
     undeclared_home_environment,
 )
+
+from core.errors.aconsole_error import AconsoleError
+from core.errors.error_category import ErrorCategory
+from core.errors.error_code import ErrorCode
 from infrastructure.security.fail_closed_inspector import FailClosedInspector
 
 _KIND = "analysis"
@@ -24,7 +24,7 @@ _ARTIFICIAL_HOME = "/aconsole/fixture/agent-home"
 _SECURITY = Path(__file__).parents[3] / "src" / "infrastructure" / "security"
 _CHECKED_SOURCES = (
     _SECURITY / "fail_closed_inspector.py",
-    _SECURITY / "environment_fixtures.py",
+    Path(__file__).with_name("environment_fixtures.py"),
 )
 
 

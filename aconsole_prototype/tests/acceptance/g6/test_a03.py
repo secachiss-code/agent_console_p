@@ -4,7 +4,6 @@ import pytest
 
 from core.errors.aconsole_error import AconsoleError
 from core.errors.error_code import ErrorCode
-from domain.entities.node_attempt import NodeAttempt
 from domain.policies.scope_policy import ScopePolicy
 
 
@@ -37,15 +36,3 @@ def test_parent_component_is_scope_violation() -> None:
     with pytest.raises(AconsoleError) as contained:
         _ = ScopePolicy.scope_contains(("a",), ("./../a",))
     assert contained.value.code == ErrorCode.SCOPE_VIOLATION
-
-
-def test_node_attempt_filters_artifacts_by_component() -> None:
-    changed = {"src/a/b.py": "nested", "src/ab.py": "sibling"}
-    sibling_only = NodeAttempt.compute_state_hash({"src/ab.py": "sibling"}, ())
-    assert NodeAttempt.compute_state_hash(changed, ("src/a",)) == sibling_only
-    assert NodeAttempt.compute_state_hash(changed, ("src/ab",)) == NodeAttempt.compute_state_hash(
-        changed, ()
-    )
-    with pytest.raises(AconsoleError) as caught:
-        _ = NodeAttempt.compute_state_hash({"src/a.py": "digest"}, ("../a",))
-    assert caught.value.code == ErrorCode.SCOPE_VIOLATION

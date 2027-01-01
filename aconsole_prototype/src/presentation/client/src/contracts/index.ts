@@ -4,7 +4,6 @@ export * from "./snapshot";
 export * from "./command";
 export * from "./browser_command";
 export * from "./stream";
-export * from "./mcp";
 export * from "./cli_limits";
 export * from "./project_state";
 export * from "./finding_group";

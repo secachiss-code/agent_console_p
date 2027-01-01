@@ -44,6 +44,7 @@ run "ruff" "$RUFF" check src tests scripts main.py extensions/*/bin/run
 run "basedpyright" "$PYRIGHT"
 run "lint-imports" "$LINT_IMPORTS"
 run "granularity" "$PY" "$APP/scripts/check_granularity.py" --baseline scripts/granularity-baseline.txt
+run "reachable" "$PY" "$APP/scripts/check_reachable.py"
 run "no-raw-sql" "$PY" "$APP/scripts/check_no_raw_sql.py"
 run "no-js" "$PY" "$APP/scripts/check_no_js.py"
 run "tsc" "$TSC" --noEmit --strict --pretty false --project "$CLIENT/tsconfig.json"
@@ -61,7 +62,7 @@ run "pytest-free-threaded" env PYTHON_GIL=0 "$PY" -m pytest --parallel-threads=a
   tests/unit tests/acceptance "${settings_ignores[@]}" \
   --ignore=tests/unit/bootstrap/test_starter_extensions.py  # checked below, on the packages of this build
 run "pytest-sqlcipher" env PYTHON_GIL=1 "$PY" -m pytest "${settings_tests[@]}"
-run "pytest-release-g1" env PYTHON_GIL=0 "$PY" -m pytest tests/release/test_g1_kernel.py
+run "pytest-release-kernel" env PYTHON_GIL=0 "$PY" -m pytest tests/release/test_g0_baseline.py tests/release/test_g1_kernel.py
 run "client-tests" npm --prefix "$CLIENT" run test
 run "client-e2e" npm --prefix "$CLIENT" run test:e2e
 run "build" bash scripts/build.sh
@@ -78,13 +79,5 @@ candidate_e2e() {
   return "$status"
 }
 run "candidate-e2e" candidate_e2e
-release_status=0
-for gate in tests/release/test_g*.py tests/release/test_release_smoke.py; do
-  if [[ "$gate" == tests/release/test_g1_kernel.py ]]; then
-    continue
-  fi
-  if ! (run "$gate" env PYTHON_GIL=1 "$PY" -m pytest "$gate"); then
-    release_status=1
-  fi
-done
-exit "$release_status"
+run "pytest-release-g2" env PYTHON_GIL=1 "$PY" -m pytest tests/release/test_g2_persistence.py
+run "release-smoke" env PYTHON_GIL=1 "$PY" -m pytest tests/release/test_release_smoke.py

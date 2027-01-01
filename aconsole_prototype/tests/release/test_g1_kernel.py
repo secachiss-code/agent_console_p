@@ -1,4 +1,4 @@
-"""G1 kernel gate: E0, error JSON, five aggregates, and generated contracts.
+"""G1 kernel gate: E0, error JSON, three aggregates, and generated contracts.
 
 The gate runs under a free-threaded interpreter started with ``PYTHON_GIL=0``.
 E0 owns only the settings contour and one loopback listener. Project, agent,
@@ -30,20 +30,13 @@ from core.errors.error_category import ErrorCategory
 from core.errors.error_code import ErrorCode
 from core.tools.json_serializer import JsonSerializer
 from core.tools.json_text_parser import JsonValue
-from domain.entities.approval_record import ApprovalRecord
 from domain.entities.freeze_contract_item import FreezeContractItem
-from domain.entities.node_attempt import NodeAttempt
 from domain.entities.plan_node import PlanNode
 from domain.entities.plan_topology import PlanTopology
 from domain.entities.work_session import WorkSession
 from domain.enums.domain_enums import (
     ActorRole,
-    ApprovalDecision,
-    ApprovalStatus,
-    AttemptStatus,
-    L2StepCursor,
     NodeStatus,
-    RiskTag,
     SessionStatus,
     TopologyPhase,
 )
@@ -61,13 +54,17 @@ _EXPECTED_CONTRACT_FILES = (
     "command.ts",
     "concept.ts",
     "finding_fix.ts",
+    "finding_group.ts",
+    "fix_batch.ts",
+    "fix_command.ts",
     "index.ts",
-    "mcp.ts",
     "project_state.ts",
     "snapshot.ts",
     "stream.ts",
     "web.ts",
+    "web_catalog.ts",
     "web_queue.ts",
+    "web_work.ts",
 )
 _GATE_PROFILE: dict[str, tuple[str, ...]] = {
     "format": ("ruff", "format"),
@@ -80,7 +77,7 @@ _E1_E3_MODULE_PREFIXES = (
     "infrastructure.persistence.project_db_registry",
     "infrastructure.persistence.sqlite_writer_thread",
     "infrastructure.pty",
-    "infrastructure.quality.diagnostic_fixtures",
+    "infrastructure.quality.analysis_profile_runner",
     "presentation.transport.pty",
 )
 
@@ -218,12 +215,10 @@ def test_error_types_survive_json_roundtrip() -> None:
     assert checked == len(ErrorCode) * len(ErrorCategory)
 
 
-def test_five_aggregates_keep_their_existing_transitions() -> None:
+def test_aggregates_keep_their_existing_transitions() -> None:
     _work_session_transitions()
     _plan_topology_transitions()
     _plan_node_transitions()
-    _node_attempt_transitions()
-    _approval_transitions()
 
 
 def test_typescript_contract_generation_is_deterministic(
@@ -363,92 +358,6 @@ def _plan_node_transitions() -> None:
     cancelled = PlanNode("nod_g1_cancel", "pln_g1", "leaf", 1, ("src/c.py",))
     cancelled.cancel(ActorRole.HUMAN)
     assert cancelled.status == NodeStatus.CANCELLED
-
-
-def _node_attempt_transitions() -> None:
-    attempt = NodeAttempt("att_g1", "nod_g1", 1, "base-oid", "contract-sha")
-    assert attempt.get_cursor() == L2StepCursor.SPEC
-    for step in (L2StepCursor.SPEC, L2StepCursor.PATCH, L2StepCursor.TEST):
-        _ = attempt.record_step(step, f"delta-{step.value}")
-    with pytest.raises(AconsoleError) as early:
-        attempt.mark_passed()
-    assert early.value.code == ErrorCode.NODE_TRANSITION_INVALID
-    _ = attempt.record_step(L2StepCursor.VERIFY, "delta-verify", receipt_hash="receipt")
-    attempt.mark_passed()
-    assert attempt.status == AttemptStatus.PASSED
-
-    retry = NodeAttempt("att_g1_retry", "nod_g1", 2, "base-oid", "contract-sha")
-    assert retry.get_cursor() == L2StepCursor.PATCH
-    with pytest.raises(AconsoleError) as order:
-        _ = retry.record_step(L2StepCursor.SPEC, "delta-spec")
-    assert order.value.code == ErrorCode.NODE_TRANSITION_INVALID
-    retry.mark_failed()
-    retry.mark_abandoned()
-    assert retry.status == AttemptStatus.ABANDONED
-
-    with pytest.raises(AconsoleError) as bounded:
-        _ = NodeAttempt("att_g1_over", "nod_g1", NodeAttempt.MAX_ATTEMPTS + 1, "base", "sha")
-    assert bounded.value.code == ErrorCode.ATTEMPTS_EXHAUSTED
-
-
-def _approval_transitions() -> None:
-    assert (
-        _approval().decide(
-            ApprovalDecision.ALLOW,
-            "nonce",
-            remember_for_tab=True,
-            now_epoch_s=1_100.0,
-        )
-        == ApprovalStatus.APPROVED
-    )
-    assert (
-        _approval().decide(
-            ApprovalDecision.DENY,
-            "nonce",
-            now_epoch_s=1_100.0,
-        )
-        == ApprovalStatus.REJECTED
-    )
-    assert (
-        _approval().decide(
-            ApprovalDecision.RELEASE_TO_NATIVE,
-            "nonce",
-            now_epoch_s=1_100.0,
-        )
-        == ApprovalStatus.RELEASED_TO_NATIVE
-    )
-    assert (
-        _approval().decide(
-            ApprovalDecision.TIMEOUT,
-            "nonce",
-            now_epoch_s=1_100.0,
-        )
-        == ApprovalStatus.EXPIRED
-    )
-
-    with pytest.raises(AconsoleError) as nonce:
-        _ = _approval().decide(ApprovalDecision.ALLOW, "other", now_epoch_s=1_100.0)
-    assert nonce.value.code == ErrorCode.CONFIRM_TOKEN_INVALID
-
-    expired = _approval()
-    with pytest.raises(AconsoleError) as late:
-        _ = expired.decide(ApprovalDecision.DENY, "nonce", now_epoch_s=1_541.0)
-    assert late.value.code == ErrorCode.APPROVAL_EXPIRED
-    with pytest.raises(AconsoleError) as resolved:
-        _ = expired.decide(ApprovalDecision.DENY, "nonce", now_epoch_s=1_100.0)
-    assert resolved.value.code == ErrorCode.APPROVAL_NOT_FOUND
-
-
-def _approval() -> ApprovalRecord:
-    return ApprovalRecord(
-        approval_id="apr_g1",
-        nonce="nonce",
-        tab_id="tab_g1",
-        tool_name="shell",
-        input_sha256="abc",
-        risk_tags=(RiskTag.DESTRUCTIVE,),
-        created_at_epoch_s=1_000.0,
-    )
 
 
 def _contracts_digest(root: Path) -> str:

@@ -3,14 +3,7 @@
 from __future__ import annotations
 
 import pytest
-
-from core.errors.aconsole_error import AconsoleError
-from core.errors.error_category import ErrorCategory
-from core.errors.error_code import ErrorCode
-from domain.quality.actionable_finding import ActionableFinding
-from domain.quality.finding_enums import FindingCategory, FindingSeverity
-from infrastructure.quality.diagnostic_decode import MALFORMED_KIND, UNKNOWN_KIND
-from infrastructure.quality.diagnostic_fixtures import (
+from tests.acceptance.g8.diagnostic_fixtures import (
     BROKEN_ANALYZER_DOCUMENT,
     BROKEN_ANALYZER_ORIGIN,
     DIAGNOSTIC_FIXTURES,
@@ -21,6 +14,13 @@ from infrastructure.quality.diagnostic_fixtures import (
     DiagnosticFixture,
     FindingIdentity,
 )
+
+from core.errors.aconsole_error import AconsoleError
+from core.errors.error_category import ErrorCategory
+from core.errors.error_code import ErrorCode
+from domain.quality.actionable_finding import ActionableFinding
+from domain.quality.finding_enums import FindingCategory, FindingSeverity
+from infrastructure.quality.diagnostic_decode import MALFORMED_KIND, UNKNOWN_KIND
 from infrastructure.quality.finding_parser import FindingParser
 
 _FORMAT_MARK = {

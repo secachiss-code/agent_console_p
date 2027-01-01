@@ -1662,7 +1662,6 @@ def _verify_code_and_quality(
 
 async def _projects_case(root: Path, tmpfs: Path) -> dict[str, object]:
     from application.use_cases.read_app_snapshot import Principal
-    from application.use_cases.record_token_usage import RecordTokenUsage
     from bootstrap.project_lifecycle import ProjectLifecycle
     from infrastructure.persistence.project_db_registry import ProjectDbRegistry
     from infrastructure.persistence.token_usage_telemetry import SqliteTokenUsageTelemetry
@@ -1707,13 +1706,10 @@ async def _projects_case(root: Path, tmpfs: Path) -> dict[str, object]:
         )
 
         telemetry = SqliteTokenUsageTelemetry(first_a.writer, first_a.read_pool)
-        use_case = RecordTokenUsage(telemetry)
         event = _token_event("A")
-        first_usage = await use_case.execute("A", event)
-        replay_usage = await use_case.execute(
-            "A",
-            replace(event, event_id="tok-g2-replay"),
-        )
+        first_inserted = await telemetry.insert_if_absent(event.fingerprint, event)
+        replay = replace(event, event_id="tok-g2-replay")
+        replay_inserted = await telemetry.insert_if_absent(replay.fingerprint, replay)
         totals = await telemetry.usage_totals("A")
         telemetry_rows = _int(
             _scalar(
@@ -1814,8 +1810,8 @@ async def _projects_case(root: Path, tmpfs: Path) -> dict[str, object]:
         return {
             "revisions": revisions,
             "telemetry": {
-                "first_inserted": first_usage.inserted,
-                "replay_inserted": replay_usage.inserted,
+                "first_inserted": first_inserted,
+                "replay_inserted": replay_inserted,
                 "event_count": totals.event_count,
                 "fresh_input_tokens": totals.fresh_input_tokens,
                 "cache_read_tokens": totals.cache_read_tokens,
@@ -1863,7 +1859,7 @@ def _set_session_title(
 
 
 def _token_event(project_id: str) -> TokenUsageEvent:
-    from application.use_cases.record_token_usage import TokenUsageEvent
+    from application.use_cases.token_usage_event import TokenUsageEvent
 
     return TokenUsageEvent(
         event_id="tok-g2-first",

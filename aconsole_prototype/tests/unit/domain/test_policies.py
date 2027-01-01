@@ -7,19 +7,18 @@ from hypothesis import strategies as st
 from core.errors.aconsole_error import AconsoleError
 from core.errors.error_code import ErrorCode
 from domain.enums.domain_enums import QuotaSeverity
-from domain.policies.gate_profile_spec import GateProfileSpec
 from domain.policies.gate_profile_validator import GateProfileValidator
 from domain.policies.quota_policy import QuotaPolicy
 from domain.policies.quota_window_state import QuotaWindowState
 from domain.policies.scope_policy import ScopePolicy
 
-_GATE = GateProfileSpec(
-    format_argv=("ruff", "format"),
-    fix_argv=("ruff", "check", "--fix"),
-    lint_argv=("ruff", "check"),
-    types_argv=("basedpyright",),
-    tests_argv=("pytest",),
-)
+_GATE: dict[str, tuple[str, ...]] = {
+    "format": ("ruff", "format"),
+    "fix": ("ruff", "check", "--fix"),
+    "lint": ("ruff", "check"),
+    "types": ("basedpyright",),
+    "tests": ("pytest",),
+}
 
 
 def test_scope_contains_nested_child() -> None:
@@ -29,8 +28,8 @@ def test_scope_contains_nested_child() -> None:
 
 
 def test_gate_profile_requires_five_commands() -> None:
-    GateProfileValidator.require_complete("root", _GATE.as_mapping())
-    broken = dict(_GATE.as_mapping())
+    GateProfileValidator.require_complete("root", _GATE)
+    broken = dict(_GATE)
     broken["tests"] = ()
     with pytest.raises(AconsoleError) as caught:
         GateProfileValidator.require_complete("root", broken)

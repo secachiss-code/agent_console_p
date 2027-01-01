@@ -5,26 +5,22 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import inspect
-import json
 import os
 import signal
 import sys
 import time
-from collections.abc import Collection
 from dataclasses import dataclass
 from pathlib import Path
+
+from tests.acceptance.g8.diagnostic_fixtures import DIAGNOSTIC_FIXTURES
 
 from application.interfaces.outbound.analysis_target import AnalysisTarget
 from application.interfaces.outbound.ci_profile_runner_protocol import (
     ICiProfileRunner,
-    VerifiedCiProfile,
 )
 from application.interfaces.outbound.ports_protocol import ICheckProvider
-from application.use_cases.run_ci_profile import RunCiProfile
-from domain.quality.ci_profile_report_dto import CiProfileReport, CiRunStatus, CiStageResult
+from domain.quality.ci_profile_report_dto import CiProfileReport, CiRunStatus
 from infrastructure.quality.analysis_profile_runner import AnalysisProfileRunner
-from infrastructure.quality.ci_profile import CiProfile, CiProfileParser
-from infrastructure.quality.diagnostic_fixtures import DIAGNOSTIC_FIXTURES
 from infrastructure.quality.finding_parser import FindingParser
 from infrastructure.runtime.execution_target import ExecutionTarget, build_target
 from infrastructure.runtime.isolated_launcher import ChildStdio
@@ -55,47 +51,21 @@ _SLEEP_CODE = (
     "pathlib.Path(sys.argv[1]).write_text(str(os.getpid()), encoding='utf-8'); "
     "time.sleep(30)"
 )
-_DEADLINE = 1_800_000_000.25
 
 
 @dataclass(frozen=True, slots=True)
-class _Policy:
-    programs: frozenset[str]
-    sandboxes: frozenset[str] = frozenset({"bwrap_ro"})
-
-    def allowed_programs(self) -> Collection[str]:
-        return self.programs
-
-    def allowed_sandboxes(self) -> Collection[str]:
-        return self.sandboxes
+class _Stage:
+    name: str
+    argv: tuple[str, ...]
+    stack: str = "python"
+    sandbox: str = "bwrap_ro"
 
 
-class _FakeRunner:
-    """Returns tests before lint and a failed profile status."""
-
-    def __init__(self, report: CiProfileReport) -> None:
-        self.report: CiProfileReport = report
-        self.calls: int = 0
-        self.profile: VerifiedCiProfile | None = None
-        self.target: AnalysisTarget | None = None
-        self.deadline: float | None = None
-
-    async def run_profile(
-        self,
-        profile: VerifiedCiProfile,
-        *,
-        target: AnalysisTarget,
-        deadline: float,
-    ) -> CiProfileReport:
-        self.calls += 1
-        self.profile = profile
-        self.target = target
-        self.deadline = deadline
-        return self.report
-
-
-def test_timeout_keeps_lint_and_passes_the_analysis_target() -> None:
-    asyncio.run(_keeps_lint())
+@dataclass(frozen=True, slots=True)
+class _Profile:
+    stages: tuple[_Stage, ...]
+    version: int = 1
+    fail_fast: bool = False
 
 
 def test_adapter_reaps_the_timed_out_child(tmp_path: Path) -> None:
@@ -126,48 +96,6 @@ def test_profile_port_is_not_the_sync_check_provider() -> None:
     assert params["deadline"].kind is inspect.Parameter.KEYWORD_ONLY
 
 
-async def _keeps_lint() -> None:
-    sample = next(item for item in DIAGNOSTIC_FIXTURES if item.tool == "ruff")
-    finding = FindingParser.parse(sample.document, project_root=sample.project_root)[0]
-    lint = CiStageResult(
-        "lint",
-        CiRunStatus.FAILED,
-        1,
-        sample.document,
-        (finding,),
-    )
-    tests = CiStageResult("tests", CiRunStatus.TIMED_OUT, None, "", ())
-    runner = _FakeRunner(CiProfileReport(CiRunStatus.FAILED, (tests, lint)))
-    profile = _profile(
-        (
-            ("lint", ("ruff", "check", "--output-format", "json", "src")),
-            ("tests", ("pytest", "-q")),
-        ),
-        programs=frozenset({"ruff", "pytest"}),
-    )
-    target = AnalysisTarget(sample.project_root)
-    report = await RunCiProfile(runner).execute(profile, target=target, deadline=_DEADLINE)
-    assert runner.calls == 1
-    assert runner.profile is profile
-    assert runner.target is target
-    assert type(runner.target) is AnalysisTarget
-    assert runner.deadline == _DEADLINE
-    assert report.status is CiRunStatus.TIMED_OUT
-    assert report.stages[0] is lint
-    assert report.stages[1] is tests
-    assert [stage.name for stage in report.stages] == ["lint", "tests"]
-    assert report.stages[0].status is CiRunStatus.FAILED
-    assert report.stages[0].exit_code == 1
-    assert report.stages[0].output == sample.document
-    assert report.stages[0].findings == (finding,)
-    assert finding.path == "src/app.py"
-    assert finding.line_start == 1
-    assert report.stages[1].status is CiRunStatus.TIMED_OUT
-    assert report.stages[1].exit_code is None
-    assert report.stages[1].findings == ()
-    assert report.stages[0].status is not report.stages[1].status
-
-
 async def _reaps_child(tmp_path: Path) -> None:
     root = str(tmp_path)
     document = _ruff_document(root)
@@ -180,12 +108,11 @@ async def _reaps_child(tmp_path: Path) -> None:
             ("lint", (sys.executable, "-c", _LINT_CODE, str(diagnostic))),
             ("tests", (sys.executable, "-c", _SLEEP_CODE, str(pid_path), str(signal_path))),
         ),
-        programs=frozenset({sys.executable}),
     )
     started = time.monotonic()
     deadline = asyncio.get_running_loop().time() + 5.0
     task = asyncio.create_task(
-        RunCiProfile(_adapter()).execute(
+        _adapter().run_profile(
             profile,
             target=AnalysisTarget(root),
             deadline=deadline,
@@ -218,7 +145,6 @@ async def _caps_output(tmp_path: Path) -> None:
     code = f"import sys; sys.stdout.write('x'*{cap + 4096})"
     profile = _profile(
         (("lint", (sys.executable, "-c", code)),),
-        programs=frozenset({sys.executable}),
     )
     deadline = asyncio.get_running_loop().time() + 5.0
     report = await _adapter().run_profile(
@@ -234,25 +160,8 @@ async def _caps_output(tmp_path: Path) -> None:
     assert report.stages[0].findings == ()
 
 
-def _profile(
-    stages: tuple[tuple[str, tuple[str, ...]], ...],
-    *,
-    programs: frozenset[str],
-) -> CiProfile:
-    lines = ["[ci]", "version = 1", "fail_fast = false", ""]
-    for name, argv in stages:
-        rendered = ", ".join(json.dumps(item) for item in argv)
-        lines.extend(
-            [
-                "[[ci.stages]]",
-                f"name = {json.dumps(name)}",
-                'stack = "python"',
-                f"argv = [{rendered}]",
-                'sandbox = "bwrap_ro"',
-                "",
-            ]
-        )
-    return CiProfileParser.parse("\n".join(lines), _Policy(programs))
+def _profile(stages: tuple[tuple[str, tuple[str, ...]], ...]) -> _Profile:
+    return _Profile(tuple(_Stage(name, argv) for name, argv in stages))
 
 
 def _ruff_document(root: str) -> str:
