@@ -127,7 +127,9 @@ class LoopbackGateway:
                 return
             method, target, headers = request
             parsed = urlsplit(target)
-            if method == "POST" and parsed.path == HOOK_PATH:
+            if self._browser_access is not None and not self._browser_access.host_allowed(headers):
+                await respond(writer, HTTPStatus.MISDIRECTED_REQUEST, b"")
+            elif method == "POST" and parsed.path == HOOK_PATH:
                 if self.stopping:
                     await respond(writer, HTTPStatus.SERVICE_UNAVAILABLE, b"")
                 else:
@@ -166,7 +168,6 @@ class LoopbackGateway:
         finally:
             await limits.finish(writer)
             self._writers.discard(writer)
-
 
 def _static_root(client_dir: Path | None) -> Path | None:
     if client_dir is None:

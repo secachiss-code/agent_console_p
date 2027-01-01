@@ -1,16 +1,9 @@
 import re
 from dataclasses import dataclass
 
+from application.context.secret_rules import hide_secrets
+
 _MARKER = "[REDACTED]"
-_HEADER = re.compile(r"(?im)^(?:authorization|x-api-key)[ \t]*:[^\r\n]*")
-_NAMED = re.compile(
-    r"""(?i)\b(?:api[_-]?key|access[_-]?token|client[_-]?secret|password)""" +
-    r"""["']?\s*[:=]\s*(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s,;}]+)"""
-)
-_PEM = re.compile(
-    r"-----BEGIN ([A-Z ]*PRIVATE KEY)-----.*?-----END \1-----", re.DOTALL,
-)
-_TOKEN = re.compile(r"\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9_]{16,})\b")
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,14 +23,14 @@ def redact_export(
         raise ValueError("export exceeds input budget")
     secrets = sorted({value for value in explicit_secret_values if value},
                      key=lambda value: (-len(value), value))
-    rules: list[re.Pattern[str]] = [_PEM, _HEADER, _NAMED, _TOKEN]
-    if secrets:
-        rules.append(re.compile("|".join(map(re.escape, secrets))))
+    explicit = re.compile("|".join(map(re.escape, secrets))) if secrets else None
     clean: list[str] = []
     count = 0
     for field in fields:
-        for rule in rules:
-            field, matches = rule.subn(_MARKER, field)
+        field, matches = hide_secrets(field, _MARKER)
+        count += matches
+        if explicit is not None:
+            field, matches = explicit.subn(_MARKER, field)
             count += matches
         if any(value in field for value in secrets):
             raise ValueError("export redaction could not be completed")

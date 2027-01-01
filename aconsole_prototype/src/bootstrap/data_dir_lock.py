@@ -15,6 +15,8 @@ from pathlib import Path
 from types import TracebackType
 from typing import Self, final
 
+from infrastructure.persistence.private_files import private_folder
+
 LOCK_NAME = ".aconsole-daemon.lock"
 
 
@@ -44,6 +46,7 @@ class DataDirLock:
         except BaseException:
             os.close(descriptor)
             raise
+        private_folder(folder / "projects")
         return cls(descriptor, path)
 
     def release(self) -> None:

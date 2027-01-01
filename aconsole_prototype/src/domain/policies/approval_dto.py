@@ -35,6 +35,8 @@ class ToolRequest:
     """The agent's own bookkeeping (plans, questions); it touches nothing itself."""
     own: bool = False
     """A read-only project method of AConsole itself."""
+    linked: tuple[str, ...] = ()
+    """Real targets, outside the project, of links that a shell command names."""
 
     @property
     def summary(self) -> str:

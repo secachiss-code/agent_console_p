@@ -16,6 +16,7 @@ from core.tools.json_text_parser import JsonValue
 from domain.policies.approval_dto import ToolRequest
 from domain.policies.approval_enums import ActionKind
 from domain.policies.approval_paths import absolute
+from infrastructure.agents.linked_paths import linked_targets, linked_words
 
 _EDIT_TOOLS = frozenset(("edit", "multiedit", "write", "notebookedit", "apply_patch",
                          "applypatch", "patch"))
@@ -46,19 +47,20 @@ def from_hook(agent: str, payload: dict[str, JsonValue], root: str) -> ToolReque
     patch = _text(data.get("patch")) or _text(data.get("input"))
     if command.startswith("*** Begin Patch") or (kind is ActionKind.EDIT and patch):
         return ToolRequest(agent, tool, ActionKind.EDIT,
-                           paths=_patch_paths(command or patch, base), cwd=base)
+                           paths=_seen(_patch_paths(command or patch, base), root), cwd=base)
     if kind is ActionKind.SHELL:
         folder = _text(data.get("workdir"))
+        cwd = absolute(folder, base) if folder else base
         return ToolRequest(
-            agent, tool, kind, command=command, cwd=absolute(folder, base) if folder else base,
+            agent, tool, kind, command=command, cwd=cwd, linked=linked_words(command, cwd, root),
             recognized=bool(command), escalated=data.get("dangerouslyDisableSandbox") is True
             or data.get("sandbox_permissions") == "require_escalated")
     if kind in (ActionKind.EDIT, ActionKind.READ):
         paths = tuple(absolute(value, base) for key in _PATH_KEYS
                       if (value := _text(data.get(key))))
         detail = _text(data.get("pattern"))
-        return ToolRequest(agent, tool, kind, paths=paths or ((base,) if detail else ()),
-                           detail=detail, cwd=base)
+        paths = _seen(paths or ((base,) if detail else ()), root)
+        return ToolRequest(agent, tool, kind, paths=paths, detail=detail, cwd=base)
     detail = _text(data.get("url")) or _text(data.get("query")) or _text(data.get("description"))
     return ToolRequest(agent, tool, kind, detail=detail[:300], cwd=base,
                        recognized=isinstance(raw_input, dict),
@@ -73,11 +75,12 @@ def from_opencode(request: dict[str, JsonValue], root: str) -> ToolRequest:
         else ()
     kind = _kind(action)
     if kind is ActionKind.SHELL:
-        return ToolRequest("opencode", action, kind, command=" && ".join(resources), cwd=root,
-                           recognized=bool(resources))
+        command = " && ".join(resources)
+        return ToolRequest("opencode", action, kind, command=command, cwd=root,
+                           linked=linked_words(command, root, root), recognized=bool(resources))
     if kind in (ActionKind.EDIT, ActionKind.READ):
         paths = tuple(absolute(item, root) for item in resources if item and item != "*")
-        return ToolRequest("opencode", action, kind, paths=paths, cwd=root)
+        return ToolRequest("opencode", action, kind, paths=_seen(paths, root), cwd=root)
     return ToolRequest("opencode", action, kind, detail=" ".join(resources)[:300], cwd=root,
                        internal=action.lower() in _INTERNAL_TOOLS, own=action in _OWN_TOOLS,
                        question=action.lower() in _QUESTION_TOOLS)
@@ -105,6 +108,11 @@ def _patch_paths(patch: str, base: str) -> tuple[str, ...]:
         if name:
             found.append(absolute(name, base))
     return tuple(dict.fromkeys(found))
+
+
+def _seen(paths: tuple[str, ...], root: str) -> tuple[str, ...]:
+    """The named paths, and what they really point to when a link hides it."""
+    return (*paths, *linked_targets(paths, root))
 
 
 def _folder(cwd: str, root: str) -> str:

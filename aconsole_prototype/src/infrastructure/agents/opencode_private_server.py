@@ -17,6 +17,8 @@ import socket
 from collections.abc import Mapping
 from typing import final
 
+from infrastructure.agents.headless_answer import dict_of, json_object
+from infrastructure.agents.headless_fix import merge
 from infrastructure.agents.opencode_permission_client import OpenCodePermissions
 from infrastructure.pty.local_pty_launch import LocalPtyLaunch
 from infrastructure.runtime.process_wait import terminate_and_reap
@@ -44,7 +46,8 @@ class OpenCodeServer:
         self._child: asyncio.subprocess.Process | None = None
 
     def environment(self) -> tuple[tuple[str, str], ...]:
-        overlay = os.environ.get("OPENCODE_CONFIG_CONTENT") or json.dumps(self._overlay)
+        own = os.environ.get("OPENCODE_CONFIG_CONTENT", "")
+        overlay = json.dumps(with_own_settings(own, self._overlay))
         return (("OPENCODE_SERVER_PASSWORD", self.password),
                 ("OPENCODE_CONFIG_CONTENT", overlay))
 
@@ -76,6 +79,30 @@ class OpenCodeServer:
         child, self._child = self._child, None
         if child is not None and child.returncode is None:
             await terminate_and_reap(child)
+
+
+def with_own_settings(raw: str, overlay: Mapping[str, object]) -> dict[str, object]:
+    """The person's own inline settings with those of AConsole on top.
+
+    Their permissions stay only where they refuse: an ``allow`` there would take
+    the question away from AConsole."""
+    own = _refusals(json_object(raw) or {})
+    merged = merge(own, overlay)
+    refused, asked = dict_of(own.get("permission")), dict_of(overlay.get("permission"))
+    if refused and asked is not None:
+        merged["permission"] = {**asked, **refused}
+    return merged
+
+
+def _refusals(settings: Mapping[str, object]) -> dict[str, object]:
+    found: dict[str, object] = {}
+    for key, value in settings.items():
+        inner = dict_of(value)
+        if key == "permission":
+            found[key] = {name: rule for name, rule in (inner or {}).items() if rule == "deny"}
+        else:
+            found[key] = value if inner is None else _refusals(inner)
+    return found
 
 
 def _free_port() -> int:

@@ -27,10 +27,10 @@ from domain.policies.approval_rules import (
     match_segment,
     match_tool,
     preset_path,
-    safe_segment,
     suggest_segment,
 )
 from domain.policies.shell_plan import ShellPlan, parse_shell
+from domain.policies.shell_reads import only_reads
 
 _RANK = {Effect.ALLOW: 0, Effect.ASK: 1, Effect.DENY: 2}
 
@@ -62,8 +62,8 @@ def _saved_rules(request: ToolRequest, plan: ShellPlan | None, context: RequestC
         if plan is None:
             return (None,)
         base = request.cwd or context.root
-        return (*(_from_rule(match_segment(segment, mine), " ".join(segment))
-                  for segment in plan.segments),
+        return (*(_from_rule(match_segment(plan, index, mine), " ".join(segment))
+                  for index, segment in enumerate(plan.segments)),
                 *(_from_rule(match_path(path, ActionKind.EDIT, mine, context), path)
                   for path in (absolute(target, base) for target in plan.writes)))
     if request.kind in (ActionKind.EDIT, ActionKind.READ) and request.paths:
@@ -79,12 +79,14 @@ def _by_rules_and_presets(request: ToolRequest, plan: ShellPlan | None, context:
     parts: list[Verdict] = []
     if request.kind is ActionKind.SHELL:
         if plan is not None:
-            for segment in plan.segments:
-                parts.append(_from_rule(match_segment(segment, mine), " ".join(segment))
-                             or _preset(settings.auto_safe_shell and safe_segment(segment),
+            safe = settings.auto_safe_shell and not request.linked
+            base = request.cwd or context.root
+            for index, segment in enumerate(plan.segments):
+                parts.append(_from_rule(match_segment(plan, index, mine), " ".join(segment))
+                             or _preset(safe and only_reads(plan, index, base, context.root),
                                         "read-only command"))
             for target in plan.writes:
-                path = absolute(target, request.cwd or context.root)
+                path = absolute(target, base)
                 parts.append(_path_verdict(path, ActionKind.EDIT, mine, settings, context))
     elif request.kind in (ActionKind.EDIT, ActionKind.READ) and request.paths:
         parts.extend(_path_verdict(path, request.kind, mine, settings, context)

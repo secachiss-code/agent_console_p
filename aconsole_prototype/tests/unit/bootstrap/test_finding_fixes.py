@@ -30,7 +30,7 @@ _CLAUDE = """
 import json, os, pathlib, sys
 for path, text in json.loads(os.environ.get("FAKE_EDITS", "{}")).items():
     pathlib.Path(path).write_text(text)
-pathlib.Path(os.environ["FAKE_SEEN"]).write_text(json.dumps([os.getcwd(), sys.argv[1:]]))
+pathlib.Path(os.environ["FAKE_SEEN"]).write_text(json.dumps([os.getcwd(), sys.argv[1:], sys.stdin.read()]))
 print(json.dumps({"type": "result", "result": "Removed the unused variable", "is_error": False,
                   "total_cost_usd": 0.01, "usage": {"input_tokens": 10, "output_tokens": 5,
                   "cache_read_input_tokens": 3}}))
@@ -131,9 +131,10 @@ def test_model_fixes_in_a_fresh_session_on_a_copy_after_the_safe_fix_found_none(
             assert any(event.kind == "out" and '"result"' in event.text for event in log)
             fixed = "def run():\n    return 2\n"
             assert (rig.root / "calc.py").read_text(encoding="utf-8") == fixed
-            folder, argv = msgspec.json.decode(seen.read_bytes(), type=tuple[str, list[str]])
+            folder, argv, task = msgspec.json.decode(
+                seen.read_bytes(), type=tuple[str, list[str], str])
             assert folder != str(rig.root) and not Path(folder).exists()
-            assert argv[0] == "-p" and "F841" in argv[1] and "calc.py:2" in argv[1]
+            assert argv[0] == "-p" and "F841" in task and "calc.py:2" in task
             assert argv[argv.index("--model") + 1] == "haiku"
 
             # A change of two files waits for the person; then it goes in.

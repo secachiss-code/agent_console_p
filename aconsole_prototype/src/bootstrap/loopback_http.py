@@ -20,6 +20,12 @@ from bootstrap import loopback_limits as limits
 from bootstrap.loopback_limits import drain
 
 MAX_HEADERS = 16 * 1024
+_POLICY = "; ".join((
+    "default-src 'none'", "script-src 'self'", "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob:", "font-src 'self' data:",
+    "connect-src 'self' ws://127.0.0.1:* ws://localhost:*", "manifest-src 'self'",
+    "base-uri 'none'", "form-action 'none'", "frame-ancestors 'none'"))
+"""The client needs its own files and its socket. Inline styles are how xterm draws colours."""
 type ParsedRequest = tuple[str, str, dict[str, str]]
 
 _CONTENT_TYPES: dict[str, str] = {
@@ -93,7 +99,9 @@ async def respond(
         f"HTTP/1.1 {status.value} {status.phrase}\r\n"
         f"Content-Type: {content_type}\r\n"
         f"Content-Length: {len(body)}\r\n"
-        f"X-Content-Type-Options: nosniff\r\nConnection: close\r\n{extra_headers}\r\n"
+        f"X-Content-Type-Options: nosniff\r\nConnection: close\r\n{extra_headers}"
+        f"Content-Security-Policy: {_POLICY}\r\nX-Frame-Options: DENY\r\n"
+        "Referrer-Policy: no-referrer\r\nCross-Origin-Resource-Policy: same-origin\r\n\r\n"
     ).encode("ascii")
     writer.write(head + body)
     await drain(writer)

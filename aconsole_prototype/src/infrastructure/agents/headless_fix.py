@@ -1,17 +1,21 @@
 """Run one CLI agent without a terminal, in a fresh session, inside a work copy.
 
-Claude Code runs with ``-p``, Codex with ``exec``, OpenCode with ``run``. Each
-may read and edit files of the copy, never run commands, and answers in JSON
-lines from which the last words and the token counts are taken. Every line of
-stdout and stderr also goes to ``output`` as it comes, for the visible log.
+Claude Code runs with ``-p``, Codex with ``exec``, OpenCode with ``run``. The
+task goes through stdin, so other users do not see it in the process list. Claude
+Code and OpenCode may read and edit files of the copy but run no commands. Codex
+has no such switch: it runs commands in its own sandbox, which lets it write only
+into the copy and gives it no network. The last words and the token counts come
+from the JSON lines of the answer. Every line of stdout and stderr also goes to
+``output`` as it comes, for the visible log.
 """
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import os
-from collections.abc import Callable, Mapping
+from collections.abc import AsyncIterator, Callable, Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TypeGuard
@@ -19,6 +23,7 @@ from typing import TypeGuard
 from infrastructure.agents.headless_answer import AgentAnswer as AgentAnswer
 from infrastructure.agents.headless_answer import dict_of, json_object
 from infrastructure.agents.headless_answer import read_answer as read_answer
+from infrastructure.agents.headless_answer_lines import AnswerLines
 from infrastructure.agents.headless_events import describe
 from infrastructure.runtime.process_wait import terminate_and_reap
 
@@ -37,21 +42,22 @@ class AgentLaunch:
 
 
 def command(
-    kind: str, executable: Path, model: str, prompt: str, folder: Path,
+    kind: str, executable: Path, model: str, folder: Path,
     settings: dict[str, object] | None = None,
 ) -> list[str]:
     """``kind``: ``claude``, ``codex`` or ``opencode``."""
     chosen = ["--model", model] if model else []
     if kind == "claude":
         extra = ["--settings", json.dumps(settings)] if settings else []
-        return [str(executable), "-p", prompt, "--output-format", "stream-json", "--verbose",
+        return [str(executable), "-p", "--output-format", "stream-json", "--verbose",
                 *chosen, *extra,
                 "--permission-mode", "acceptEdits", "--allowedTools", "Read,Edit,Write,Glob,Grep",
                 "--disallowedTools", "Bash,WebFetch,WebSearch"]
     if kind == "codex":
         return [str(executable), "exec", "--json", "--skip-git-repo-check", "--sandbox",
-                "workspace-write", "-C", str(folder), *chosen, prompt]
-    return [str(executable), "run", "--format", "json", *chosen, prompt]
+                "workspace-write", "-C", str(folder), *chosen, "-"]
+    # The shared background service would not see the permissions of this run.
+    return [str(executable), "run", "--standalone", "--format", "json", *chosen]
 
 
 def opencode_config(extra: dict[str, object]) -> str:
@@ -83,43 +89,35 @@ async def run_agent(
     settings = launch.claude_settings if launch and kind == "claude" else None
     try:
         process = await asyncio.create_subprocess_exec(
-            *command(kind, executable, model, prompt, folder, settings), cwd=folder,
-            env=environment, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE,
+            *command(kind, executable, model, folder, settings), cwd=folder,
+            env=environment, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE, start_new_session=True, limit=_CAP)
     except OSError as error:
         return AgentAnswer(False, f"The CLI did not start: {error}")
-    lines: list[str] = []
+    said_last = AnswerLines(_CAP)
     errors: list[str] = []
     seen_ids: dict[str, str] = {}
 
     async def read_out() -> None:
-        stdout = process.stdout
-        if stdout is None:
-            return
-        while raw := await stdout.readline():
-            line = raw[:_LINE].decode("utf-8", "replace")
-            lines.append(line)
-            output("out", line.rstrip("\n"))
+        async for line in _lines(process.stdout):
+            output("out", line[:_LINE])
             event = json_object(line)
             if event is None:
                 continue
+            said_last.add(event, line)
             _identify(event, seen_ids)
             said = describe(event)
             if said:
                 seen(said)
 
     async def read_err() -> None:
-        stderr = process.stderr
-        if stderr is None:
-            return
-        while raw := await stderr.readline():
-            line = raw[:_LINE].decode("utf-8", "replace").rstrip("\n")
-            if sum(map(len, errors)) < _CAP:
-                errors.append(line)
-            output("err", line)
+        async for line in _lines(process.stderr):
+            if line.strip():
+                errors[:] = [line[:_LINE]]
+            output("err", line[:_LINE])
 
     async def follow() -> None:
-        _ = await asyncio.gather(read_out(), read_err())
+        _ = await asyncio.gather(_give(process.stdin, prompt), read_out(), read_err())
         _ = await process.wait()
 
     try:
@@ -131,14 +129,37 @@ async def run_agent(
     except BaseException:
         await terminate_and_reap(process)
         raise
-    answer = replace(read_answer("".join(lines)), session=seen_ids.get("session", ""),
+    answer = replace(read_answer(said_last.text()), session=seen_ids.get("session", ""),
                      model=seen_ids.get("model", ""), exit_code=process.returncode)
     if process.returncode != 0:
-        tail = [line for line in errors if line.strip()]
-        reason = tail[-1][:300] if tail else answer.text[:300]
+        reason = errors[-1][:300] if errors else answer.text[:300]
         return replace(answer, ok=False,
                        text=f"The agent exited with {process.returncode}: {reason}")
     return answer
+
+
+async def _give(stdin: asyncio.StreamWriter | None, prompt: str) -> None:
+    if stdin is None:
+        return
+    # A CLI that stops early closes its end; its exit code tells why.
+    with contextlib.suppress(ConnectionError):
+        stdin.write(prompt.encode())
+        await stdin.drain()
+    with contextlib.suppress(ConnectionError):
+        stdin.close()
+        await stdin.wait_closed()
+
+
+async def _lines(stream: asyncio.StreamReader | None) -> AsyncIterator[str]:
+    """Whole lines; one longer than the buffer is left out, the next are still read."""
+    while stream is not None:
+        try:
+            raw = await stream.readline()
+        except ValueError:
+            continue
+        if not raw:
+            return
+        yield raw.decode("utf-8", "replace").rstrip("\n")
 
 
 def _identify(event: dict[str, object], found: dict[str, str]) -> None:

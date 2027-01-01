@@ -14,21 +14,18 @@ from typing import final
 
 import msgspec
 
+from application.context.secret_rules import hide_secrets
 from contracts.fix_batch_dto import FixEvent
 
 _DECODER = msgspec.json.Decoder(FixEvent)
 _CAP = 4 * 1024 * 1024
 _TEXT = 4000
-_SECRET = re.compile(
-    r"(?i)(sk-[a-z0-9_-]{12,}|gh[pousr]_[a-z0-9]{20,}|xox[abp]-[a-z0-9-]{10,}"
-    r"|(?:api[_-]?key|token|secret|password|authorization)[\"']?\s*[:=]\s*[\"']?(?:bearer\s+)?"
-    r"[^\s\"',]{6,}|bearer\s+[a-z0-9._-]{12,})")
 _SAFE_ID = re.compile(r"[A-Za-z0-9_-]{1,80}")
 
 
 def redact(text: str) -> str:
     """Hide what looks like a key or a token before a line is kept or shown."""
-    return _SECRET.sub("•••", text)
+    return hide_secrets(text, "•••")[0]
 
 
 @final

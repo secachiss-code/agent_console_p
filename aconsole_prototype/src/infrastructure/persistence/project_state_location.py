@@ -13,6 +13,7 @@ import sqlite3
 from collections.abc import Callable
 from pathlib import Path
 
+from infrastructure.persistence.private_files import private_folder
 from infrastructure.persistence.project_db_registry import (
     STATE_DB_NAME,
     StatePathResolver,
@@ -83,6 +84,7 @@ def data_state_resolver(
         target = project_state_path(state_dir, project_id)
         adopt_legacy_state(legacy, target)
         target.parent.mkdir(parents=True, exist_ok=True)
+        private_folder(state_dir)
         return target
 
     return resolve

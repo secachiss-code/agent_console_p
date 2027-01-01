@@ -70,10 +70,13 @@ class FixApply:
         if problem:
             return steps.end(item, "failed", _russian(problem))
         item = msgspec.structs.replace(item, verified=True)
-        several = len(files) > 1 or any(changes[path] is None for path in files)
+        several = len(files) > 1
+        unusual = any(changes[path] is None or copy.made(path) for path in files)
         policy = item.apply or REVIEW_MODEL
         if several:
             return steps.end(item, "review", "Изменено несколько файлов — нужно решение")
+        if unusual:
+            return steps.end(item, "review", "Файл создан или удалён — нужно решение")
         if policy == ALWAYS_REVIEW or (policy == REVIEW_MODEL and by_model):
             return steps.end(item, "review", "Изменения агента ждут просмотра")
         return await self.apply(item)

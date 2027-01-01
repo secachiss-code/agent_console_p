@@ -38,6 +38,11 @@ class BrowserAccess:
     def origin_allowed(self, origin: str) -> bool:
         return origin in self._origins
 
+    def host_allowed(self, headers: Mapping[str, str]) -> bool:
+        """Refuse a page whose own name was pointed at this address (DNS rebinding)."""
+        host = headers.get("host")
+        return host is None or self.origin_allowed(f"http://{host}")
+
     def bootstrap(self, headers: Mapping[str, str]) -> dict[str, object] | None:
         origin = f"http://{headers.get('host', '')}"
         if not self.origin_allowed(origin) or headers.get("sec-fetch-site") != "same-origin":

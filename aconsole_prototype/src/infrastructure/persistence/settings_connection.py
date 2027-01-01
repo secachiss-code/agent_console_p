@@ -18,6 +18,7 @@ import sqlcipher3
 from core.errors.aconsole_error import AconsoleError
 from core.errors.error_category import ErrorCategory
 from core.errors.error_code import ErrorCode
+from infrastructure.persistence.private_files import private_database
 
 _Connector = Callable[[str], sqlite3.Connection]
 
@@ -29,8 +30,7 @@ def open_settings_connection(
     connect: _Connector | None = None,
 ) -> sqlite3.Connection:
     """Return a writable settings connection, or raise before touching ``path``."""
-    secret = _require_key(key)
-    opener = sqlcipher3.connect if connect is None else connect
+    secret, opener = _require_key(key), connect or sqlcipher3.connect
     _require_sqlcipher(opener, secret)
     existed = path.exists()
     connection = _connect_target(opener, path, secret, existed)
@@ -96,6 +96,7 @@ def _connect_target(
 
 
 def _prepare(connection: sqlite3.Connection, path: Path, key: str, existed: bool) -> None:
+    private_database(path)
     _apply_key(connection, key)
     _read_catalog(connection, key)
     if existed and path.stat().st_size > 0:

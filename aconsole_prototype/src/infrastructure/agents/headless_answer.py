@@ -29,7 +29,7 @@ def read_answer(output: str) -> AgentAnswer:
     text, ok = "", True
     tokens = [0, 0, 0, 0]
     cost = 0.0
-    for line in output.splitlines():
+    for line in output.split("\n"):
         event = json_object(line)
         if event is None:
             continue

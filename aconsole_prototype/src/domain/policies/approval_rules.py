@@ -13,18 +13,9 @@ from fnmatch import fnmatchcase
 from domain.policies.approval_dto import ApprovalRule, ApprovalSettings, RequestContext
 from domain.policies.approval_enums import ActionKind, Effect, RuleScope
 from domain.policies.approval_paths import absolute, inside, relative
-from domain.policies.shell_plan import command_name
+from domain.policies.shell_plan import ShellPlan, command_name
 
 _RANK = {Effect.ALLOW: 0, Effect.ASK: 1, Effect.DENY: 2}
-_SAFE = frozenset(("ls", "cat", "head", "tail", "wc", "grep", "egrep", "rg", "pwd", "echo",
-                   "printf", "which", "whereis", "file", "stat", "du", "df", "tree", "true",
-                   "false", "date", "whoami", "id", "uname", "printenv", "basename", "dirname",
-                   "realpath", "readlink", "sort", "uniq", "cut", "tr", "diff", "cmp", "jq",
-                   "nl", "column", "test", "["))
-_SAFE_GIT = frozenset(("status", "diff", "log", "show", "rev-parse", "ls-files", "blame",
-                       "describe", "grep", "shortlog"))
-_FIND_WRITES = frozenset(("-exec", "-execdir", "-ok", "-okdir", "-delete", "-fprint",
-                          "-fprintf", "-fls"))
 _SUBCOMMAND_TOOLS = frozenset(("git", "npm", "pnpm", "yarn", "bun", "cargo", "uv", "pip",
                                "pip3", "docker", "podman", "kubectl", "go", "dotnet", "make",
                                "gh", "poetry", "npx"))
@@ -48,16 +39,18 @@ def strongest(rules: list[ApprovalRule]) -> ApprovalRule | None:
     return max(rules, key=lambda rule: _RANK[rule.effect], default=None)
 
 
-def match_segment(segment: tuple[str, ...], rules: tuple[ApprovalRule, ...],
+def match_segment(plan: ShellPlan, index: int, rules: tuple[ApprovalRule, ...],
                   ) -> ApprovalRule | None:
+    """A rule may name the command itself or the way it is started (``timeout 5 make``)."""
     found: list[ApprovalRule] = []
+    spellings = (plan.segments[index], plan.spelled[index])
     for rule in rules:
         if rule.kind not in ("", ActionKind.SHELL.value):
             continue
         tokens = _pattern_tokens(rule.pattern)
-        if len(tokens) <= len(segment) and all(
-            fnmatchcase(word, token) for word, token in zip(segment, tokens, strict=False)
-        ):
+        if any(len(tokens) <= len(words) and all(
+            fnmatchcase(word, token) for word, token in zip(words, tokens, strict=False)
+        ) for words in spellings):
             found.append(rule)
     return strongest(found)
 
@@ -76,18 +69,6 @@ def match_tool(text: str, kind: ActionKind, rules: tuple[ApprovalRule, ...],
     found = [rule for rule in rules if rule.kind in ("", kind.value)
              and (not rule.pattern or fnmatchcase(text, rule.pattern))]
     return strongest(found)
-
-
-def safe_segment(segment: tuple[str, ...]) -> bool:
-    name = command_name(segment)
-    if name == "git":
-        sub = next((arg for arg in segment[1:] if not arg.startswith("-")), "")
-        return sub in _SAFE_GIT
-    if name == "find":
-        return not any(arg in _FIND_WRITES for arg in segment)
-    if name == "sed":
-        return not any(arg.startswith(("-i", "--in-place")) for arg in segment)
-    return name in _SAFE
 
 
 def preset_path(path: str, kind: ActionKind, settings: ApprovalSettings, root: str) -> bool:

@@ -57,9 +57,7 @@ _MATRIX = [
     (replace(_shell("ls"), escalated=True), _HIGH, _A, _Q, _Q),
     # Not fully known or built-in questions: only the allow mode runs these without a person.
     (_shell("echo $(id)"), _HIGH, _A, _Q, _Q),
-    (_shell("(sudo id)"), _HIGH, _A, _Q, _Q),
     (_shell("for f in a b; do rm $f; done"), _HIGH, _A, _Q, _Q),
-    (_shell("cd / && rm -rf home"), _HIGH, _A, _Q, _Q),
     (_shell("echo x > $HOME/.bashrc"), _HIGH, _A, _Q, _Q),
     (_shell("cp a .claude/settings.json"), _HIGH, _A, _Q, _Q),
     (_shell("cd .git/hooks && cp a pre-commit"), _HIGH, _A, _Q, _Q),
@@ -70,6 +68,8 @@ _MATRIX = [
     (replace(_shell(""), recognized=False), _HIGH, _A, _Q, _Q),
     # Built-in refusals.
     (_shell("ls; sudo id"), _HIGH, _D, _D, _D),
+    (_shell("(sudo id)"), _HIGH, _D, _D, _D),
+    (_shell("cd / && rm -rf home"), _HIGH, _D, _D, _D),
     (_shell("rm -rf .."), _HIGH, _D, _D, _D),
 ]
 

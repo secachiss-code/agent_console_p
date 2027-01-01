@@ -12,6 +12,7 @@ import pytest
 
 from bootstrap import loopback_limits as limits
 from bootstrap.app_config import AppConfig
+from bootstrap.browser_access import BrowserAccess
 from bootstrap.loopback_gateway import LoopbackGateway
 from bootstrap.loopback_websocket import LoopbackWebSocket
 from core.tools.json_text_parser import JsonValue
@@ -145,6 +146,67 @@ def test_closing_does_not_wait_for_a_blocked_client() -> None:
             writer.write(b"x" * (64 << 20))
             async with asyncio.timeout(2):
                 await limits.finish(writer)
+        server.close()
+
+    asyncio.run(scenario())
+
+
+def test_other_names_are_refused_and_answers_cannot_be_framed(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        gateway = LoopbackGateway(WsGateway(), browser_access=BrowserAccess("p"))
+        endpoint = await gateway.start(AppConfig(
+            settings_path=tmp_path / "settings.db", read_password=_password, port=0))
+
+        async def head(path: str, host: str) -> str:
+            client = await _ask(endpoint.port,
+                                f"GET {path} HTTP/1.1\r\nHost: {host}\r\n\r\n".encode())
+            return (await client.reader.read()).decode()
+
+        for path in ("/health", "/snapshot", "/bootstrap", "/"):
+            assert " 421 " in await head(path, "evil.example"), path
+            assert " 421 " in await head(path, f"evil.example:{endpoint.port}"), path
+        good = await head("/health", f"127.0.0.1:{endpoint.port}")
+        assert " 200 " in good and "frame-ancestors 'none'" in good
+        assert "X-Frame-Options: DENY" in good and "script-src 'self';" in good
+        await gateway.aclose()
+
+    asyncio.run(scenario())
+
+
+def _frame(first: int, payload: bytes) -> bytes:
+    mask = b"\x01\x02\x03\x04"
+    size = len(payload)
+    head = bytes((first, 0x80 | size)) if size < 126 else bytes((first, 0xFF)) + size.to_bytes(8)
+    return head + mask + bytes(value ^ mask[index % 4] for index, value in enumerate(payload))
+
+
+@pytest.mark.parametrize(("frames", "expected"), [
+    ((_frame(0x81, b"whole"),), "whole"),
+    ((_frame(0x01, "при".encode()[:3]), _frame(0x89, b"ping"), _frame(0x00, "при".encode()[3:]),
+      _frame(0x80, b"vet")), "приvet"),
+    ((_frame(0x02, b"\x00" * 130), _frame(0x80, b"\xff")), b"\x00" * 130 + b"\xff"),
+    ((_frame(0x80, b"no beginning"),), None),
+    ((_frame(0x01, b"a"), _frame(0x81, b"b")), None),
+    ((_frame(0x01, b"a" * 200_000), _frame(0x80, b"b" * 200_000)), None),
+])
+def test_a_message_in_several_frames_comes_whole(
+    frames: tuple[bytes, ...], expected: str | bytes | None,
+) -> None:
+    async def scenario() -> None:
+        accepted: asyncio.Future[LoopbackWebSocket] = asyncio.get_running_loop().create_future()
+
+        async def serve(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+            accepted.set_result(LoopbackWebSocket(reader, writer, origin="", token=""))
+
+        server = await asyncio.start_server(serve, "127.0.0.1", 0)
+        address: tuple[str, int] = server.sockets[0].getsockname()  # pyright: ignore[reportAny]
+        client = _Client(*await asyncio.open_connection(*address))
+        websocket = await accepted
+        for frame in frames:
+            client.writer.write(frame)
+        async with asyncio.timeout(5):
+            assert await websocket.receive() == expected
+            await websocket.close()
         server.close()
 
     asyncio.run(scenario())

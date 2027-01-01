@@ -80,12 +80,16 @@ class WorkCopy:
         changed: dict[str, bytes | None] = {}
         for path, before in self._before.items():
             target = self.folder / path
-            now = target.read_bytes() if target.is_file() else None
+            now = target.read_bytes() if target.is_file() and not target.is_symlink() else None
             if now != before:
                 changed[path] = now
         for path in self._new():
             changed[path] = (self.folder / path).read_bytes()
         return changed
+
+    def made(self, path: str) -> bool:
+        """The agent created this file: the project had no such one."""
+        return path not in self._before
 
     def diff(self, changes: dict[str, bytes | None]) -> str:
         parts: list[str] = []
@@ -106,7 +110,10 @@ class WorkCopy:
         for folder, names, files in os.walk(self.folder):
             names[:] = [name for name in names if name not in _SKIPPED]
             for name in files:
-                path = (Path(folder) / name).relative_to(self.folder).as_posix()
-                if path not in self._before:
+                found_at = Path(folder) / name
+                path = found_at.relative_to(self.folder).as_posix()
+                # A link could bring the content of a file outside the copy.
+                if path not in self._before and not found_at.is_symlink() \
+                        and found_at.is_file():
                     found.append(path)
         return found

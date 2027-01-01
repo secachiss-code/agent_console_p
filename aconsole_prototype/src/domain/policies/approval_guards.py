@@ -13,7 +13,7 @@ from domain.policies.approval_paths import absolute, inside, is_agent_control, i
 from domain.policies.shell_plan import ShellPlan, command_name
 
 _PRIVILEGED = frozenset(("sudo", "su", "doas", "pkexec", "shutdown", "reboot", "poweroff",
-                         "halt", "systemctl", "mount", "umount", "chroot"))
+                         "halt", "run0", "systemctl", "mount", "umount", "chroot"))
 _DOWNLOADERS = frozenset(("curl", "wget"))
 _INTERPRETERS = frozenset(("sh", "bash", "zsh", "dash", "python", "python3", "perl", "ruby",
                            "node", "fish"))
@@ -22,13 +22,15 @@ _WIDE_TARGETS = frozenset(("/", "~", "~/", "*", "/*", "$HOME", "${HOME}", "..", 
 GUARD_DESCRIPTIONS = (
     "sudo, su, systemctl, mount and other privileged commands are refused",
     "rm -r on /, ~, $HOME, '..', '*' or outside the project is refused",
-    "git push --force and git push +ref are refused",
+    "git push --force, --force-with-lease, --mirror and git push +ref are refused",
     "curl or wget piped into a shell or interpreter is refused",
     "dd or redirects to /dev/sd*, /dev/nvme* are refused",
     "secrets (.env, ~/.ssh, keys, tokens) ask, except in the allow mode",
-    "agent settings (.claude/, .codex/, opencode.json, .git/hooks) ask, except in the allow mode",
+    "agent settings and hooks (.claude/, .codex/, .mcp.json, .husky/, .git/) ask, except in the "
+    "allow mode",
     "edits outside the project ask, except in the allow mode",
-    "hidden commands ($(...), backticks, sh -c, eval) ask, except in the allow mode",
+    "hidden commands ($(...), backticks, heredocs, eval) ask; the allow mode runs them unread, so "
+    "the refusals above do not see what is inside",
 )
 
 
@@ -37,27 +39,46 @@ def guard(request: ToolRequest, plan: ShellPlan | None, root: str) -> Verdict:
     if request.kind is ActionKind.SHELL:
         if plan is None:
             return Verdict(Effect.ASK, "The command hides other commands", "guard")
-        shell = _shell_guard(plan, base, root)
+        bases = _folders(plan, base)
+        shell = _shell_guard(plan, bases, root)
         if shell.effect is not None:
             return shell
-        paths = tuple(absolute(path, base) for path in plan.writes)
-        written = _path_guard(paths, root, writing=True)
+        places = frozenset((*bases, base))
+        written = _path_guard(_from(plan.writes, places), root, writing=True)
         if written.effect is not None:
             return written
         args = [arg for segment in plan.segments for arg in segment[1:]
                 if not arg.startswith("-")]
-        read = tuple(absolute(arg, base) for arg in (*args, *plan.reads))
-        return _path_guard(read, root, writing=False)
+        return _path_guard((*_from((*args, *plan.reads), places), *request.linked), root,
+                           writing=False)
     return _path_guard(request.paths, root, writing=request.kind is ActionKind.EDIT)
 
 
-def _shell_guard(plan: ShellPlan, base: str, root: str) -> Verdict:
+def _folders(plan: ShellPlan, base: str) -> tuple[str, ...]:
+    """The folder each command runs in, as far as plain ``cd`` shows it."""
+    found: list[str] = []
+    for segment in plan.segments:
+        found.append(base)
+        if command_name(segment) in ("cd", "pushd"):
+            target = next((arg for arg in segment[1:] if not arg.startswith("-")), "~")
+            base = base if target.startswith("$") and target != "$HOME" else \
+                absolute("~" if target == "$HOME" else target, base)
+    return tuple(found)
+
+
+def _from(words: tuple[str, ...], places: frozenset[str]) -> tuple[str, ...]:
+    return tuple(absolute(word, place) for word in words for place in sorted(places))
+
+
+def _shell_guard(plan: ShellPlan, bases: tuple[str, ...], root: str) -> Verdict:
     for index, segment in enumerate(plan.segments):
         name = command_name(segment)
         if name in _PRIVILEGED or name.startswith("mkfs"):
             return _deny(f"'{name}' is a privileged command")
-        if name == "rm" and _recursive(segment) and _wide(segment[1:], base, root):
+        if name == "rm" and _recursive(segment) and _wide(segment[1:], bases[index], root):
             return _deny("Recursive rm outside the project")
+        if name == "rm" and _recursive(segment) and index in plan.fed:
+            return Verdict(Effect.ASK, "Recursive rm of files named by another command", "guard")
         if name == "git" and _force_push(segment):
             return _deny("Force push rewrites shared history")
         if name == "dd" and any(arg.startswith("of=/dev/") for arg in segment):
@@ -84,7 +105,7 @@ def _path_guard(paths: tuple[str, ...], root: str, *, writing: bool) -> Verdict:
 
 def _recursive(segment: tuple[str, ...]) -> bool:
     for arg in segment[1:]:
-        if arg == "--recursive":
+        if arg.startswith("--r"):
             return True
         if arg.startswith("-") and not arg.startswith("--") and ("r" in arg or "R" in arg):
             return True
@@ -106,8 +127,13 @@ def _wide(args: tuple[str, ...], base: str, root: str) -> bool:
 def _force_push(segment: tuple[str, ...]) -> bool:
     if "push" not in segment:
         return False
-    after = segment[segment.index("push") + 1:]
-    return any(arg in ("-f", "--force", "--mirror") or arg.startswith("+") for arg in after)
+    for arg in segment[segment.index("push") + 1:]:
+        if arg.startswith(("+", "--force", "--mi")):
+            return True
+        # -fu is -f -u; what follows -o is its value.
+        if arg.startswith("-") and not arg.startswith("--") and "f" in arg.partition("o")[0]:
+            return True
+    return False
 
 
 def _deny(reason: str) -> Verdict:

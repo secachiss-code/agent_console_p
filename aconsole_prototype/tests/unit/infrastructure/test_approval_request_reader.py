@@ -1,6 +1,10 @@
 from __future__ import annotations
 
-from domain.policies.approval_enums import ActionKind
+from pathlib import Path
+
+from domain.policies.approval_dto import ApprovalSettings, RequestContext, ToolRequest
+from domain.policies.approval_enums import ActionKind, Effect
+from domain.policies.approval_policy import evaluate
 from infrastructure.agents.approval_hook_launch import agent_kind, codex_hook_args
 from infrastructure.agents.approval_request_reader import from_hook, from_opencode
 
@@ -28,8 +32,6 @@ def test_opencode_requests() -> None:
 
 
 def test_launch_helpers() -> None:
-    from pathlib import Path
-
     assert agent_kind(Path("/home/u/.local/bin/codex"), "Codex") == "codex"
     assert agent_kind(Path("/x/opencode.exe"), "OpenCode") == "opencode"
     assert agent_kind(Path("/x/grok"), "Grok") is None
@@ -49,3 +51,36 @@ def test_working_folder_and_unknown_shapes() -> None:
         "command": "ls", "dangerouslyDisableSandbox": True}}, "/p")
     assert free.escalated
     assert from_hook("claude", {"tool_name": "TodoWrite", "tool_input": {}}, "/p").internal
+
+
+def test_a_link_out_of_the_project_is_named(tmp_path: Path) -> None:
+    root, outside = tmp_path / "project", tmp_path / "outside"
+    (root / "src").mkdir(parents=True)
+    outside.mkdir()
+    _ = (outside / "notes.txt").write_text("x", encoding="utf-8")
+    _ = (root / ".env").write_text("KEY=1", encoding="utf-8")
+    (root / "docs").symlink_to(outside)
+    (root / "same").symlink_to(root / "src")
+    (root / "plain.txt").symlink_to(root / ".env")
+    project = str(root)
+
+    def edit(path: str) -> tuple[str, ...]:
+        return from_hook("claude", {"tool_name": "Write", "cwd": project,
+                                    "tool_input": {"file_path": path}}, project).paths
+
+    assert edit("docs/new.md") == (f"{project}/docs/new.md", str(outside / "new.md"))
+    assert edit("same/a.py") == (f"{project}/same/a.py",)
+    assert edit("plain.txt")[1:] == (f"{project}/.env",)
+
+    def shell(command: str) -> ToolRequest:
+        return from_hook("claude", {"tool_name": "Bash", "cwd": project,
+                                    "tool_input": {"command": command}}, project)
+
+    context = RequestContext(project, "prj", "s1")
+    for command in ("cat docs/notes.txt", "cat src/../docs/notes.txt",
+                    "bash -lc 'cat docs/notes.txt'"):
+        request = shell(command)
+        assert request.linked == (str(outside / "notes.txt"),), command
+        assert evaluate(request, context, ApprovalSettings(), ()).effect is not Effect.ALLOW
+    assert evaluate(shell("cat plain.txt"), context, ApprovalSettings(), ()).effect is Effect.ASK
+    assert evaluate(shell("ls same"), context, ApprovalSettings(), ()).effect is Effect.ALLOW

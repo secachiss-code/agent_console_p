@@ -13,6 +13,7 @@ import errno
 import os
 import stat
 import weakref
+from collections.abc import Iterator
 from pathlib import Path, PurePosixPath
 from typing import final
 
@@ -32,18 +33,8 @@ class ProjectRoot:
 
     def open(self, relative: str) -> int:
         """Return a descriptor of a regular file; the caller closes it."""
-        *folders, name = PurePosixPath(relative).parts
-        if relative.startswith("/") or ".." in (*folders, name):
-            raise OSError(errno.EINVAL, "The path leaves the project")
-        here = self._folder
-        try:
-            for folder in folders:
-                deeper = os.open(folder, _FOLDER, dir_fd=here)
-                self._leave(here)
-                here = deeper
+        with self._folder_of(relative) as (here, name):
             found = os.open(name, _FILE, dir_fd=here)
-        finally:
-            self._leave(here)
         if not stat.S_ISREG(os.fstat(found).st_mode):
             os.close(found)
             raise OSError(errno.EINVAL, "Not a regular file")
@@ -54,26 +45,46 @@ class ProjectRoot:
         with open(self.open(relative), "rb") as stream:
             return stream.read(limit + 1)
 
-    def create(self, relative: str, data: bytes) -> None:
+    def create(self, relative: str, data: bytes, mode: int | None = None) -> None:
         """Write a new file, with the folders it needs; an existing one is an error."""
-        *folders, name = PurePosixPath(relative).parts
-        if relative.startswith("/") or ".." in (*folders, name):
-            raise OSError(errno.EINVAL, "The path leaves the project")
-        here = self._folder
-        try:
-            for folder in folders:
-                with contextlib.suppress(FileExistsError):
-                    os.mkdir(folder, dir_fd=here)
-                deeper = os.open(folder, _FOLDER, dir_fd=here)
-                self._leave(here)
-                here = deeper
+        with self._folder_of(relative, make=True) as (here, name):
             made = os.open(name, _NEW, 0o644, dir_fd=here)
             try:
                 with open(made, "wb") as stream:
                     _ = stream.write(data)
+                    if mode is not None:
+                        os.fchmod(stream.fileno(), mode)
             except OSError:
                 os.unlink(name, dir_fd=here)
                 raise
+
+    def rename(self, relative: str, new_name: str) -> None:
+        """Put a file in place of ``new_name`` of the same folder, in one step."""
+        if "/" in new_name or new_name in ("", ".", ".."):
+            raise OSError(errno.EINVAL, "Not a file name")
+        with self._folder_of(relative) as (here, name):
+            os.replace(name, new_name, src_dir_fd=here, dst_dir_fd=here)
+
+    def remove(self, relative: str) -> None:
+        """Remove a file; one that is gone already is not an error."""
+        with contextlib.suppress(FileNotFoundError), self._folder_of(relative) as (here, name):
+            os.unlink(name, dir_fd=here)
+
+    @contextlib.contextmanager
+    def _folder_of(self, relative: str, *, make: bool = False) -> Iterator[tuple[int, str]]:
+        *folders, name = PurePosixPath(relative).parts or ("",)
+        if relative.startswith("/") or not name or ".." in (*folders, name):
+            raise OSError(errno.EINVAL, "The path leaves the project")
+        here = self._folder
+        try:
+            for folder in folders:
+                if make:
+                    with contextlib.suppress(FileExistsError):
+                        os.mkdir(folder, dir_fd=here)
+                deeper = os.open(folder, _FOLDER, dir_fd=here)
+                self._leave(here)
+                here = deeper
+            yield here, name
         finally:
             self._leave(here)
 

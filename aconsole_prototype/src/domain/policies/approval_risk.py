@@ -49,6 +49,8 @@ def assess_request(request: ToolRequest, plan: ShellPlan | None,
                 and inside(absolute(segment[1], base), context.root)
             ):
                 return _unknown("The command leaves the project folder")
+    if request.linked:
+        return _high(f"A link leads outside the project: {request.linked[0]}")
     if request.escalated:
         return _high("The agent asks to run outside its sandbox")
     return _LOW
@@ -61,7 +63,9 @@ def assess_parts(request: ToolRequest, plan: ShellPlan | None,
     if request.kind is ActionKind.SHELL:
         if plan is None:
             return (_unknown("The command hides other commands"),)
-        grades = [_segment(segment, plan, base, root) for segment in plan.segments]
+        grades = [_segment(segment, plan, base, root) if index not in plan.fed
+                  else _unknown("Some arguments come from another command")
+                  for index, segment in enumerate(plan.segments)]
         grades.extend(_path(absolute(target, base), root, writing=True)
                       for target in plan.writes)
         return tuple(grades)

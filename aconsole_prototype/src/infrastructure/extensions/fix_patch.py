@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import base64
+import contextlib
 import hashlib
 import os
 import stat
+from collections.abc import Iterable
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import msgspec
 
@@ -50,65 +52,73 @@ def apply_changes(root: Path, raw: bytes) -> Applied:
     bytes read before; only when that fails too is the result ``partial``."""
     changes = _DECODER.decode(raw)
     project = ProjectRoot(root)
-    for path, (before, _) in changes.items():
-        if _digest(project, path) != before:
-            return Applied("conflict", f"{path} changed in the project since the fix was made")
-    staged: dict[str, Path | None] = {}
-    old: dict[str, bytes | None] = {}
+    old: dict[str, tuple[bytes, int] | None] = {}
     try:
-        for path, (before, after) in changes.items():
-            target = root / path
-            old[path] = target.read_bytes() if before is not None else None
-            if after is None:
-                staged[path] = None
-                continue
-            target.parent.mkdir(parents=True, exist_ok=True)
-            temporary = target.with_name(f".{target.name}.aconsole-fix")
-            _ = temporary.write_bytes(base64.b64decode(after))
-            if target.exists():
-                temporary.chmod(stat.S_IMODE(target.stat().st_mode))
-            staged[path] = temporary
+        for path, (before, _) in changes.items():
+            old[path] = found = _current(project, path)
+            if (None if found is None else hashlib.sha256(found[0]).hexdigest()) != before:
+                return Applied("conflict", f"{path} changed in the project since the fix was made")
     except OSError as error:
-        _discard(staged)
+        return Applied("failed", f"Could not read the project: {error}")
+    staged: dict[str, str] = {}
+    try:
+        for path, (_, after) in changes.items():
+            if after is not None:
+                was = old[path]
+                staged[path] = _stage(project, path, base64.b64decode(after),
+                                      None if was is None else was[1])
+    except OSError as error:
+        _discard(project, staged.values())
         return Applied("failed", f"Could not prepare the change: {error}")
     written: list[str] = []
     try:
-        for path, temporary in staged.items():
-            if temporary is None:
-                (root / path).unlink(missing_ok=True)
+        for path in changes:
+            if path in staged:
+                project.rename(staged[path], PurePosixPath(path).name)
             else:
-                os.replace(temporary, root / path)
+                project.remove(path)
             written.append(path)
     except OSError as error:
-        _discard(staged)
-        if _restore(root, written, old):
+        _discard(project, staged.values())
+        if _restore(project, written, old):
             return Applied("failed", f"Could not write the change, put back: {error}")
         return Applied("partial", f"Written only in part: {error}", tuple(written))
     return Applied("applied", "", tuple(written))
 
 
-def _discard(staged: dict[str, Path | None]) -> None:
-    for temporary in staged.values():
-        if temporary is not None:
-            temporary.unlink(missing_ok=True)
+def _current(project: ProjectRoot, path: str) -> tuple[bytes, int] | None:
+    """The bytes and the mode, or ``None`` when there is no such file. A link, a folder or
+    a file that cannot be read is an error: it must not pass for a missing one."""
+    try:
+        with open(project.open(path), "rb") as stream:
+            return stream.read(), stat.S_IMODE(os.fstat(stream.fileno()).st_mode)
+    except FileNotFoundError:
+        return None
 
 
-def _restore(root: Path, written: list[str], old: dict[str, bytes | None]) -> bool:
+def _stage(project: ProjectRoot, path: str, data: bytes, mode: int | None) -> str:
+    target = PurePosixPath(path)
+    temporary = target.with_name(f".{target.name}.aconsole-fix").as_posix()
+    project.remove(temporary)
+    project.create(temporary, data, mode)
+    return temporary
+
+
+def _discard(project: ProjectRoot, staged: Iterable[str]) -> None:
+    for temporary in staged:
+        with contextlib.suppress(OSError):
+            project.remove(temporary)
+
+
+def _restore(project: ProjectRoot, written: list[str],
+             old: dict[str, tuple[bytes, int] | None]) -> bool:
     try:
         for path in written:
             before = old[path]
             if before is None:
-                (root / path).unlink(missing_ok=True)
+                project.remove(path)
             else:
-                _ = (root / path).write_bytes(before)
+                project.rename(_stage(project, path, *before), PurePosixPath(path).name)
     except OSError:
         return False
     return True
-
-
-def _digest(project: ProjectRoot, path: str) -> str | None:
-    try:
-        with open(project.open(path), "rb") as stream:
-            return hashlib.file_digest(stream, "sha256").hexdigest()
-    except OSError:
-        return None
